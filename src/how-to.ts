@@ -119,6 +119,9 @@ export function showHowTo(shadow: ShadowRoot, path: string, fallbackTitle: strin
     // While it's open, keys belong to the pop-up, not the game behind it.
     const onKey = (e: KeyboardEvent): void => {
         if (e.target === box && e.key === " ") return;
+        // Typing in a text box elsewhere (the chat panel) isn't for this pop-up.
+        const typingIn = e.composedPath()[0];
+        if (typingIn instanceof HTMLElement && (typingIn.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(typingIn.tagName))) return;
         e.stopImmediatePropagation();
         if (e.key === "Enter" || e.key === "Escape" || (e.key === " " && e.target !== ok)) {
             e.preventDefault();

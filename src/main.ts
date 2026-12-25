@@ -6,6 +6,7 @@ import { renderHub } from "../components/hub/hub-view";
 import { mountGameHost, type GameBuilder } from "./game-shell";
 import { initSideMenu } from "../components/menu/side-menu";
 import { initAccountPanel } from "../components/account/account";
+import { initChatPanel } from "../components/chat/chat";
 import { initInstallBanner } from "../components/install-banner/install-banner";
 import { recordRecentGame } from "../shared/recent-games";
 import { recordPlay, flushPendingViews } from "./global-views";
@@ -329,6 +330,7 @@ document.getElementById("appLogoLink")?.addEventListener("click", (event) => {
 
 initSideMenu();
 initAccountPanel();
+initChatPanel();
 initInstallBanner();
 initGlobalClickSound();
 initGameDataSync();

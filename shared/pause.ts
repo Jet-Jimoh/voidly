@@ -14,6 +14,9 @@
 //
 // P or Esc toggles pause; switching to another tab pauses automatically.
 
+/** Fire this on document to pause whatever game is running (e.g. when the chat opens). */
+export const PAUSE_REQUEST = "voidly-pause-request";
+
 export interface Pause {
     readonly paused: boolean;
     pause: () => void;
@@ -201,6 +204,9 @@ export function createPause(
     resumeBtn.addEventListener("click", resume);
 
     const onKey = (e: KeyboardEvent): void => {
+        // Typing in a text box (the chat, say) isn't a game control.
+        const target = e.composedPath()[0];
+        if (target instanceof HTMLElement && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))) return;
         if (e.code !== "KeyP" && e.code !== "Escape") {
             // While paused, the game shouldn't react to its controls (key-ups
             // still go through so held keys don't get stuck).
@@ -216,9 +222,14 @@ export function createPause(
     const onHidden = (): void => {
         if (document.hidden) pause();
     };
+    // Something on top of the game (the chat panel) wants it paused.
+    const onPauseRequest = (): void => {
+        if (opts.isActive() && !paused) pause();
+    };
     // Capture phase so the game's own key handlers don't also act on P/Esc.
     document.addEventListener("keydown", onKey, true);
     document.addEventListener("visibilitychange", onHidden);
+    document.addEventListener(PAUSE_REQUEST, onPauseRequest);
 
     return {
         get paused() {
@@ -230,6 +241,7 @@ export function createPause(
             clearInterval(sync);
             document.removeEventListener("keydown", onKey, true);
             document.removeEventListener("visibilitychange", onHidden);
+            document.removeEventListener(PAUSE_REQUEST, onPauseRequest);
             btn.remove();
             screen.remove();
         },

@@ -6,6 +6,7 @@ import { AuthService } from '../service/auth.service';
 import { S3Service } from '../service/s3.service';
 import { UserProfileService } from '../service/user-profile.service';
 import { GameDataService } from '../service/game-data.service';
+import { ChatService } from '../service/chat.service';
 
 import { ApiResponse } from '../../model/shared.model';
 import { UserAuth } from '../../model/auth.model';
@@ -16,7 +17,7 @@ import { Config } from '../config/config';
 @Bootstrap()
 @AllowAnonymous()
 export class APIController extends BaseController {
-	constructor(private authService: AuthService, private userProfileService: UserProfileService, private s3Service: S3Service, private gameDataService: GameDataService) {
+	constructor(private authService: AuthService, private userProfileService: UserProfileService, private s3Service: S3Service, private gameDataService: GameDataService, private chatService: ChatService) {
 		super();
 	}
 
@@ -191,5 +192,22 @@ export class APIController extends BaseController {
 		const { highScores, recentGames, progress } = req.body;
 		const data = await this.gameDataService.saveGameData(AuthId(req.session.user.oid), highScores, recentGames, progress);
 		res.send(data);
+	}
+
+	// The chat room. Anyone can read and post; the name comes from the
+	// server's own session (your username, or Anonymous), never the browser.
+	@NoAuth()
+	@Get('chat/messages')
+	async getChatMessages(req: Request, res: Response) {
+		res.send(await this.chatService.getMessages(Number(req.query.after) || 0));
+	}
+
+	@NoAuth()
+	@Post('chat/messages')
+	async postChatMessage(req: Request, res: Response) {
+		const user = req.session.user && req.session.user.token ? req.session.user : null;
+		const forwarded = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
+		const posterKey = user ? 'user:' + user.oid : 'ip:' + (forwarded || req.socket.remoteAddress || '');
+		res.send(await this.chatService.post(req.body && req.body.text, user ? user.username : null, posterKey));
 	}
 }

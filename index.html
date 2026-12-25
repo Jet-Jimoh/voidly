@@ -15,6 +15,7 @@
     <link rel="stylesheet" href="/components/app-card/app-card.css">
     <link rel="stylesheet" href="/components/menu/menu.css">
     <link rel="stylesheet" href="/components/account/account.css">
+    <link rel="stylesheet" href="/components/chat/chat.css">
     <link rel="stylesheet" href="/components/install-banner/install-banner.css">
 </head>
 
@@ -29,6 +30,7 @@
                 <span class="menu-toggle-bar"></span>
                 <span class="menu-toggle-bar"></span>
             </button>
+            <button id="chatToggle" class="app-card-btn" aria-label="Open chat"><svg xmlns="http://www.w3.org/2000/svg" height="24px" viewBox="0 -960 960 960" width="24px" fill="#e3e3e3"><path d="M240-400h320v-80H240v80Zm0-120h480v-80H240v80Zm0-120h480v-80H240v80ZM80-80v-720q0-33 23.5-56.5T160-880h640q33 0 56.5 23.5T880-800v480q0 33-23.5 56.5T800-240H240L80-80Zm126-240h594v-480H160v525l46-45Zm-46 0v-480 480Z"/></svg><span id="chatBadge" class="chat-badge menu-hidden"></span></button>
             <button id="accountToggle" class="app-card-btn" aria-label="Open account"><svg xmlns="http://www.w3.org/2000/svg" height="24px" viewBox="0 -960 960 960" width="24px" fill="#e3e3e3"><path d="M367-527q-47-47-47-113t47-113q47-47 113-47t113 47q47 47 47 113t-47 113q-47 47-113 47t-113-47ZM160-160v-112q0-34 17.5-62.5T224-378q62-31 126-46.5T480-440q66 0 130 15.5T736-378q29 15 46.5 43.5T800-272v112H160Zm80-80h480v-32q0-11-5.5-20T700-306q-54-27-109-40.5T480-360q-56 0-111 13.5T260-306q-9 5-14.5 14t-5.5 20v32Zm296.5-343.5Q560-607 560-640t-23.5-56.5Q513-720 480-720t-56.5 23.5Q400-673 400-640t23.5 56.5Q447-560 480-560t56.5-23.5ZM480-640Zm0 400Z"/></svg></button>
         </div>
     </div>
@@ -53,6 +55,22 @@
             </div>
         </div>
     </aside>
+
+    <div id="chatBackdrop" class="menu-backdrop chat-backdrop"></div>
+
+    <div id="chatPanel" class="chat-panel" role="dialog" aria-label="Chat" aria-hidden="true">
+        <div class="account-panel-header">
+            <h2>Chat <span id="chatStatus" class="chat-status" title="Connecting"></span></h2>
+            <button id="chatClose" class="menu-close" aria-label="Close chat">&times;</button>
+        </div>
+        <div id="chatMessages" class="chat-messages" aria-live="polite"></div>
+        <form id="chatForm" class="chat-form" autocomplete="off">
+            <input id="chatInput" class="account-input" type="text" maxlength="300" placeholder="Say something..." aria-label="Message">
+            <button id="chatSend" class="panel-btn" type="submit">Send</button>
+        </form>
+        <p id="chatError" class="account-error menu-hidden"></p>
+        <p id="chatPostingAs" class="chat-posting-as"></p>
+    </div>
 
     <div id="accountBackdrop" class="menu-backdrop account-backdrop"></div>
 
