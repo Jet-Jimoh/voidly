@@ -1,0 +1,23 @@
+h1 + p {
+    margin-bottom: 1em;
+}
+
+.canvas-wrap {
+    position: relative;
+    width: 100%;
+    max-width: 360px;
+    margin: var(--space-md) auto 0;
+    container-type: inline-size;
+}
+
+canvas {
+    display: block;
+    width: 100%;
+    height: auto;
+    aspect-ratio: 9 / 11;
+    background-color: var(--bg-void);
+    border-radius: var(--radius);
+    border: var(--border-width) solid var(--accent-purple);
+    box-shadow: var(--shadow-glow);
+    touch-action: none;
+}

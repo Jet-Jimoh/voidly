@@ -1,0 +1,112 @@
+.wrap {
+    position: relative;
+    width: min(100%, 680px);
+    min-height: 540px;
+    margin: 0 auto;
+    display: flex;
+    flex-direction: column;
+    container-type: inline-size;
+}
+.top { display: flex; justify-content: space-between; padding: 0 8px; font-size: 1.05rem; }
+#moves { color: var(--text-secondary); }
+#message { min-height: 1.5em; margin: 4px 0; text-align: center; font-weight: 600; }
+
+.board {
+    --gap: clamp(8px, 2.6cqw, 20px);
+    display: flex;
+    flex: 1;
+    flex-wrap: wrap;
+    justify-content: center;
+    align-content: center;
+    gap: 34px var(--gap);
+    margin: 0 auto;
+    padding: 30px 4px 6px;
+    /* exactly --cols tubes on a row */
+    --tube: min(58px, calc((100cqw - 8px - (var(--cols) - 1) * var(--gap)) / var(--cols)));
+    width: calc(var(--cols) * var(--tube) + (var(--cols) - 1) * var(--gap) + 9px);
+}
+.tube, .tube:hover, .tube:active {
+    position: relative;
+    width: var(--tube);
+    height: 180px;
+    min-height: 0;
+    margin: 0;
+    padding: 0;
+    border-radius: 6px 6px 28px 28px;
+    background: none;
+    box-shadow: none;
+    transition: transform 0.24s ease;
+}
+.glass {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column-reverse;
+    padding-top: 14px;
+    border: 3px solid rgba(255, 255, 255, 0.6);
+    border-top-width: 4px;
+    border-radius: 6px 6px 28px 28px;
+    background: rgba(255, 255, 255, 0.07);
+    overflow: hidden;
+}
+.glass::after {
+    content: "";
+    position: absolute;
+    top: 10px;
+    bottom: 22px;
+    left: 5px;
+    width: 5px;
+    border-radius: 3px;
+    background: rgba(255, 255, 255, 0.3);
+}
+.layer {
+    display: grid;
+    place-items: center;
+    flex: none;
+    overflow: hidden;
+    font-style: normal;
+    font-size: 1.15rem;
+    color: #fff;
+    text-shadow: 0 0 3px #000, 0 0 3px #000;
+    transition: height 0.24s linear;
+}
+.tube.picked, .tube.picked:hover { transform: translateY(-22px); }
+.tube.picked .glass { border-color: #fde047; }
+.tube.done .glass { border-color: #34e5b0; box-shadow: 0 0 14px rgba(52, 229, 176, 0.5); }
+.tube.hinted .glass { border-color: #fde047; animation: glow 0.7s infinite alternate; }
+.tube.pouring { z-index: 3; }
+.stream { position: absolute; left: calc(50% - 3px); top: -26px; bottom: 6px; width: 6px; border-radius: 3px; opacity: 0.85; pointer-events: none; }
+.shake .glass { animation: shake 0.25s; }
+@keyframes glow { to { box-shadow: 0 0 20px #fde047; } }
+@keyframes shake { 25% { transform: translateX(-5px); } 75% { transform: translateX(5px); } }
+
+.tools { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+.tools button { margin: 0; padding: 0.45em 0.9em; font-size: 0.95rem; }
+.tools .on { outline: 2px solid #fde047; }
+button:disabled { opacity: 0.4; cursor: default; }
+
+.game-popup { z-index: 4; padding: 10px; }
+.game-popup-card { max-width: 640px; padding: 0; }
+.game-popup-card p { margin: 6px 0; }
+.big { font-size: 1.5rem; font-weight: 700; }
+.small { font-size: 0.85rem; color: var(--text-secondary); }
+.stars { font-size: 2rem; color: #facc15; }
+.row { display: flex; justify-content: center; }
+.levels { display: grid; grid-template-columns: repeat(auto-fill, minmax(52px, 1fr)); gap: 7px; padding: 4px; max-height: 270px; overflow-y: auto; }
+.levels button { display: flex; flex-direction: column; align-items: center; margin: 0; padding: 5px 0; line-height: 1.15; background: var(--bg-panel-alt); color: var(--text-primary); }
+.levels small { font-size: 0.65rem; color: var(--warning); }
+.levels .next { outline: 2px solid #fde047; }
+
+@media (prefers-reduced-motion: reduce) {
+    .tube, .layer, .tube.hinted .glass, .shake .glass { transition: none; animation: none; }
+}
+/* Clear the corner menu card on phones */
+@media (pointer: coarse) and (max-width: 560px) {
+    .top { padding: 6px 8px 14px 92px; }
+}
+@media (max-height: 480px) {
+    h1 { display: none; }
+    .wrap { min-height: 440px; }
+    .board { row-gap: 26px; padding-top: 24px; }
+    .tube, .tube:hover, .tube:active { height: 150px; }
+}

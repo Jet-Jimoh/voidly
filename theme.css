@@ -1,0 +1,329 @@
+/* ============================================================
+   Shared dark blue/purple theme for Voidly
+   Linked by every game's HTML page, alongside its own CSS file.
+   Spacing/sizing uses clamp()/fluid units so layouts stay tidy
+   from small phones up to wide desktop screens.
+   Bubbly/chunky (Roblox-ish) look: thick outlines, big rounded
+   corners, and a hard "3D press" shadow on buttons.
+   ============================================================ */
+
+@font-face {
+    font-family: "Fredoka";
+    src: url("/fonts/Fredoka.woff2") format("woff2");
+    font-weight: 400 700;
+    font-style: normal;
+    font-display: swap;
+}
+
+:root {
+    --bg-void: #0a0817;
+    --bg-deep: #120f24;
+    --bg-panel: #1a1633;
+    --bg-panel-alt: #221c42;
+    --border-soft: #362c60;
+
+    --accent-purple: #8b5cf6;
+    --accent-purple-dim: #6d4fd1;
+    --accent-purple-light: #b794f6;
+    --accent-blue: #3b82f6;
+    --accent-blue-light: #60a5fa;
+    --accent-cyan: #22d3ee;
+    --accent-pink: #ec4899;
+
+    --text-primary: #f2f0fb;
+    --text-secondary: #a8a3c9;
+    --text-dim: #6f6a93;
+
+    --success: #34e5b0;
+    --warning: #fbbf24;
+    --danger: #f4436e;
+
+    --shadow-glow: 0 0 20px rgba(139, 92, 246, 0.35);
+    --font-main: "Fredoka", "Segoe UI", Arial, sans-serif;
+
+    /* Fluid spacing scale: shrinks smoothly between small and large viewports */
+    --space-xs: clamp(4px, 1vw, 8px);
+    --space-sm: clamp(8px, 1.5vw, 14px);
+    --space-md: clamp(12px, 2.5vw, 24px);
+    --space-lg: clamp(20px, 4vw, 40px);
+
+    /* Bubbly: big rounded corners, thick chunky outlines everywhere.
+       Sized off the nearest container (cqw), not the browser window (vw) —
+       so a board/card's border and corner radius track its own rendered
+       width and stay put once that element hits its own max-width, instead
+       of continuing to shrink or grow with the window after that. Needs a
+       `container-type: inline-size` ancestor somewhere above the element
+       actually using these — see .page-shell below and each game's own
+       board/canvas wrapper. */
+    --radius: clamp(12px, 1.6cqw, 22px);
+    --border-width: clamp(3px, 0.5cqw, 5px);
+    --press-shadow: rgba(8, 6, 20, 0.6);
+}
+
+*,
+*::before,
+*::after {
+    box-sizing: border-box;
+}
+
+/* No grey/dark flash over whatever you tap (canvases, game areas, buttons).
+   theme.css is also injected into every game's shadow root, so this covers games too. */
+html,
+:host,
+* {
+    -webkit-tap-highlight-color: transparent;
+}
+
+html {
+    /* Slightly smaller root size on very narrow screens keeps rem-based
+       spacing/typography proportional instead of overflowing. */
+    font-size: clamp(14px, 1.6vw + 8px, 17px);
+}
+
+/* Themed scrollbars (page and any scrolling panel) */
+html,
+* {
+    scrollbar-width: thin;
+    scrollbar-color: var(--accent-purple) var(--bg-void);
+}
+
+::-webkit-scrollbar {
+    width: 12px;
+    height: 12px;
+}
+
+::-webkit-scrollbar-track {
+    background: var(--bg-void);
+}
+
+::-webkit-scrollbar-thumb {
+    background: linear-gradient(180deg, var(--accent-purple), var(--accent-blue));
+    border: 3px solid var(--bg-void);
+    border-radius: 999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+    background: linear-gradient(180deg, var(--accent-purple-light), var(--accent-blue));
+}
+
+::-webkit-scrollbar-corner {
+    background: var(--bg-void);
+}
+
+body {
+    margin: 0;
+    min-height: 100vh;
+    font-family: var(--font-main);
+    font-weight: 500;
+    color: var(--text-primary);
+    text-align: center;
+    padding: var(--space-md);
+    overflow-x: hidden;
+    /* Outermost fallback query container for --radius/--border-width (see
+       :root) — a container can't resolve cqw on its own box, only on
+       descendants, so this guarantees every element in the document (in
+       any shadow root or in the light-DOM chrome alike) has at least one
+       valid ancestor container even where nothing narrower applies. More
+       specific containers (.page-shell, each game's board/canvas wrapper)
+       take over for their own descendants automatically since they're
+       nearer. */
+    container-type: inline-size;
+    background:
+        radial-gradient(circle at 15% 20%, rgba(139, 92, 246, 0.18), transparent 45%),
+        radial-gradient(circle at 85% 80%, rgba(59, 130, 246, 0.20), transparent 45%),
+        linear-gradient(160deg, #0a0817 0%, #120f24 45%, #1a1030 100%);
+}
+
+h1 {
+    display: inline-block;
+    margin-top: var(--space-md);
+    margin-bottom: var(--space-sm);
+    font-size: clamp(1.5rem, 1rem + 2vw, 2.4rem);
+    font-weight: 700;
+    background: linear-gradient(90deg, var(--accent-purple-light), var(--accent-blue-light));
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    -webkit-text-stroke: 1.5px rgba(8, 6, 20, 0.5);
+    letter-spacing: 1px;
+}
+
+p {
+    color: var(--text-secondary);
+    font-size: clamp(0.85rem, 0.75rem + 0.4vw, 1rem);
+}
+
+/* Every game's intro/instructions line sits directly under its <h1> —
+   whatever its id (or none at all) — so drop its own margin entirely.
+   Games that want their bottom spacing back override margin-bottom
+   themselves (see e.g. pong.css, sudoku.css). */
+h1 + p {
+    margin: 0;
+}
+
+img,
+canvas,
+video {
+    max-width: 100%;
+}
+
+button {
+    font-family: var(--font-main);
+    font-weight: 600;
+    font-size: clamp(0.9rem, 0.8rem + 0.4vw, 1.1rem);
+    padding: var(--space-sm) var(--space-md);
+    margin: var(--space-xs) var(--space-xs) calc(var(--space-xs) + 5px);
+    border-radius: var(--radius);
+    border: var(--border-width) solid rgba(8, 6, 20, 0.55);
+    background: linear-gradient(135deg, var(--accent-purple), var(--accent-blue));
+    color: #fff;
+    cursor: pointer;
+    box-shadow:
+        inset 0 2px 0 rgba(255, 255, 255, 0.3),
+        0 5px 0 var(--press-shadow),
+        0 8px 14px rgba(0, 0, 0, 0.35);
+    transition: transform 0.1s ease, box-shadow 0.1s ease, filter 0.15s ease;
+}
+
+button:hover {
+    filter: brightness(1.1);
+}
+
+button:active {
+    transform: translateY(5px);
+    box-shadow:
+        inset 0 2px 0 rgba(255, 255, 255, 0.2),
+        0 0 0 var(--press-shadow),
+        0 2px 6px rgba(0, 0, 0, 0.3);
+}
+
+button.btn-danger {
+    background: linear-gradient(135deg, var(--danger), var(--accent-pink));
+}
+
+button.btn-secondary {
+    background: linear-gradient(135deg, var(--accent-blue), var(--accent-cyan));
+    color: var(--bg-void);
+}
+
+/* Full-width button used inside slide-out panels/drawers (side menu,
+   account panel) — flatter than the default chunky button since it's
+   stacked among other rows rather than standing alone. */
+button.panel-btn {
+    width: 100%;
+    margin: 0;
+    background: var(--bg-panel-alt);
+}
+
+input,
+select {
+    font-family: var(--font-main);
+    font-weight: 500;
+    font-size: clamp(0.85rem, 0.8rem + 0.3vw, 1rem);
+    padding: var(--space-sm);
+    margin: var(--space-xs);
+    border-radius: var(--radius);
+    border: var(--border-width) solid var(--border-soft);
+    background: var(--bg-panel);
+    color: var(--text-primary);
+}
+
+input:focus,
+select:focus {
+    outline: none;
+    border-color: var(--accent-purple-light);
+    box-shadow: 0 0 0 3px rgba(139, 92, 246, 0.25);
+}
+
+/* Generic responsive wrapper: centers game content and caps its width
+   so panels/canvases never fight the viewport on small screens. Also the
+   fallback container-query context for --radius/--border-width (see
+   :root) — anything not inside a more specific board/canvas wrapper (which
+   establish their own, narrower container) sizes off this instead. */
+.page-shell {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    /* Up to 1240px on wide screens, keeping ~120px each side clear for the
+       floating nav button; never narrower than the old 900px cap. */
+    width: min(100%, max(900px, 100% - 240px), 1240px);
+    margin: 0 auto;
+    padding-inline: var(--space-sm);
+    container-type: inline-size;
+}
+
+.controls-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-xs) var(--space-md);
+}
+
+/* "Best: ..." style high score readouts, shared across games */
+.high-score {
+    font-size: clamp(0.85rem, 0.8rem + 0.3vw, 1rem);
+    color: var(--accent-purple-light);
+    margin: 0 0 var(--space-xs);
+}
+
+/* Menu screen covering the whole game area (pre-start / game-over),
+   holding its message + high score + start/restart button in one place
+   instead of a persistent panel below or beside the game. It replaces the
+   game view entirely rather than floating over it as a small pop-up. */
+.game-popup {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background:
+        radial-gradient(circle at 50% 30%, rgba(139, 92, 246, 0.18), transparent 60%),
+        var(--bg-panel);
+    border-radius: var(--radius);
+    z-index: 2;
+    text-align: center;
+    padding: var(--space-md);
+    overflow-y: auto;
+}
+
+.game-popup.hidden {
+    display: none;
+}
+
+.game-popup-card {
+    width: 100%;
+    max-width: 560px;
+    margin: auto;
+    padding: var(--space-md);
+}
+
+.game-popup-card p {
+    margin: 0 0 var(--space-sm);
+}
+
+.game-popup-card .high-score {
+    margin-bottom: var(--space-md);
+}
+
+.high-score.is-new-record {
+    color: var(--accent-cyan);
+    font-weight: bold;
+}
+
+/* "Reset progress" link at the bottom of games that keep progress. */
+.progress-reset {
+    display: flex;
+    justify-content: center;
+    margin-top: var(--space-lg, 24px);
+}
+
+button.progress-reset-btn {
+    font-size: 0.8rem;
+    padding: 6px 14px;
+    opacity: 0.75;
+}
+
+button.progress-reset-btn:hover {
+    opacity: 1;
+}

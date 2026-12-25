@@ -1,0 +1,38 @@
+#modeHint {
+    margin-bottom: 1em;
+}
+
+.canvas-wrap {
+    position: relative;
+    width: 100%;
+    max-width: 600px;
+    margin: var(--space-md) auto 0;
+    container-type: inline-size;
+}
+
+canvas {
+    display: block;
+    width: 100%;
+    height: auto;
+    aspect-ratio: 3 / 2;
+    background-color: var(--bg-void);
+    border-radius: var(--radius);
+    border: var(--border-width) solid var(--accent-purple);
+    box-shadow: var(--shadow-glow);
+    touch-action: none;
+}
+
+#tally {
+    color: var(--text-secondary);
+    font-size: clamp(0.8rem, 0.75rem + 0.3vw, 0.95rem);
+    margin: var(--space-xs) 0 0;
+}
+
+.mode-btn.active {
+    outline: var(--border-width) solid var(--accent-purple-light);
+    outline-offset: 2px;
+}
+
+#difficultyRow.hidden {
+    display: none;
+}

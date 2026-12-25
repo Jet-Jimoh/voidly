@@ -1,0 +1,136 @@
+.page-shell {
+    /* Fluid card size (rather than a fixed 60px) so the 7-wide tableau
+       always fits within the viewport width — no horizontal scroll needed
+       on phones. Height and gap scale proportionally with it. */
+    --card-w: clamp(30px, 11vw, 60px);
+    --card-h: calc(var(--card-w) * 1.4);
+    --pile-gap: clamp(3px, 1vw, 8px);
+}
+
+.board-wrap {
+    position: relative;
+}
+
+.sol-top-row {
+    display: flex;
+    gap: var(--pile-gap);
+    width: fit-content;
+    max-width: 96vw;
+    margin: var(--space-md) auto 0;
+    overflow-x: auto;
+    padding-bottom: 4px;
+}
+
+.sol-spacer {
+    width: calc(var(--card-w) * 1.2);
+    flex-shrink: 0;
+}
+
+.sol-pile {
+    width: var(--card-w);
+    height: var(--card-h);
+    flex-shrink: 0;
+    display: flex;
+}
+
+.sol-tableau {
+    display: flex;
+    gap: var(--pile-gap);
+    width: fit-content;
+    max-width: 96vw;
+    margin: var(--space-sm) auto 0;
+    overflow-x: auto;
+    padding-bottom: var(--space-sm);
+}
+
+.sol-column {
+    position: relative;
+    width: var(--card-w);
+    flex-shrink: 0;
+    min-height: var(--card-h);
+}
+
+.card {
+    width: var(--card-w);
+    height: var(--card-h);
+    border-radius: 10px;
+    box-sizing: border-box;
+    flex-shrink: 0;
+}
+
+.card.empty-slot {
+    border: 3px dashed var(--border-soft);
+    background: transparent;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--text-dim);
+    font-size: calc(var(--card-w) * 0.32);
+    cursor: default;
+}
+
+.card.face-down {
+    background: linear-gradient(135deg, var(--accent-purple), var(--accent-blue));
+    border: 3px solid var(--bg-panel);
+    cursor: pointer;
+}
+
+.card.face-up {
+    background: #f2f0fb;
+    border: 3px solid var(--border-soft);
+    position: relative;
+    cursor: pointer;
+    font-family: Georgia, serif;
+    box-sizing: border-box;
+}
+
+.card.face-up.red {
+    color: #d1265b;
+}
+
+.card.face-up.black {
+    color: #241c40;
+}
+
+.card.selected {
+    outline: 3px solid var(--accent-cyan);
+    outline-offset: 1px;
+    box-shadow: var(--shadow-glow);
+}
+
+.corner {
+    position: absolute;
+    font-size: calc(var(--card-w) * 0.19);
+    font-weight: bold;
+    line-height: 1;
+}
+
+.corner.top {
+    top: 4px;
+    left: 4px;
+}
+
+.corner.bottom {
+    bottom: 4px;
+    right: 4px;
+    transform: rotate(180deg);
+}
+
+.suit-big {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    font-size: calc(var(--card-w) * 0.42);
+}
+
+.mode-btn.active {
+    outline: var(--border-width) solid var(--accent-purple-light);
+    outline-offset: 2px;
+}
+
+#moves {
+    color: var(--text-secondary);
+    font-size: clamp(0.8rem, 0.75rem + 0.3vw, 0.95rem);
+    margin: var(--space-xs) 0 0;
+}

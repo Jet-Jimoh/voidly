@@ -1,0 +1,101 @@
+h1 + p {
+    margin-bottom: 1em;
+}
+
+.board-wrap {
+    position: relative;
+}
+
+.ms-board {
+    display: grid;
+    grid-template-columns: repeat(var(--size, 9), 1fr);
+    grid-template-rows: repeat(var(--size, 9), 1fr);
+    gap: 2px;
+    width: min(94vw, 450px);
+    aspect-ratio: 1;
+    margin: var(--space-md) auto 0;
+    padding: clamp(6px, 2vw, 10px);
+    background: var(--bg-panel);
+    border: var(--border-width) solid var(--border-soft);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow-glow);
+}
+
+.ms-cell {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--bg-panel-alt);
+    border-radius: calc(var(--radius) * 0.4);
+    cursor: pointer;
+    font-size: clamp(0.75rem, 3.2vw, 1.1rem);
+    font-weight: bold;
+    user-select: none;
+    transition: background 0.15s ease;
+}
+
+.ms-cell:hover {
+    background: var(--bg-panel);
+    box-shadow: 0 0 0 1px var(--accent-purple-light) inset;
+}
+
+.ms-cell.revealed {
+    background: var(--bg-void);
+    cursor: default;
+}
+
+.ms-cell.revealed:hover {
+    box-shadow: none;
+}
+
+.ms-cell.mine {
+    background: var(--danger);
+}
+
+.ms-cell.mine.exploded {
+    background: var(--accent-pink);
+    box-shadow: var(--shadow-glow);
+}
+
+.ms-cell.n1 {
+    color: var(--accent-cyan);
+}
+
+.ms-cell.n2 {
+    color: var(--accent-blue-light);
+}
+
+.ms-cell.n3 {
+    color: var(--accent-blue);
+}
+
+.ms-cell.n4 {
+    color: var(--accent-purple-light);
+}
+
+.ms-cell.n5 {
+    color: var(--accent-purple);
+}
+
+.ms-cell.n6 {
+    color: var(--accent-pink);
+}
+
+.ms-cell.n7 {
+    color: var(--warning);
+}
+
+.ms-cell.n8 {
+    color: var(--danger);
+}
+
+#timer {
+    font-size: clamp(0.9rem, 0.8rem + 0.4vw, 1.1rem);
+    color: var(--text-primary);
+    margin: 0;
+}
+
+.mode-btn.active {
+    outline: var(--border-width) solid var(--accent-purple-light);
+    outline-offset: 2px;
+}

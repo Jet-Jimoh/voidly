@@ -1,0 +1,129 @@
+#hint {
+    margin-bottom: 0.5em;
+}
+
+.canvas-wrap {
+    position: relative;
+    width: 100%;
+    max-width: min(1200px, calc((100vh - 200px) * (16 / 9)));
+    max-width: min(1200px, calc((100dvh - 200px) * (16 / 9)));
+    margin: var(--space-md) auto 0;
+    container-type: inline-size;
+}
+
+canvas#gameCanvas {
+    display: block;
+    width: 100%;
+    height: auto;
+    aspect-ratio: 16 / 9;
+    background-color: var(--bg-void);
+    border-radius: var(--radius);
+    border: var(--border-width) solid var(--accent-purple);
+    box-shadow: var(--shadow-glow);
+    touch-action: none;
+}
+
+/* --- Start / retry screen --- */
+
+.game-popup-card {
+    max-width: 760px;
+    padding: 0;
+}
+
+#popupMessage {
+    font-size: 1.3rem;
+    font-weight: 700;
+    margin-bottom: 4px;
+}
+
+.game-popup-card #popupSub {
+    margin-bottom: 6px;
+}
+
+#levelInfo {
+    margin: 6px 0 0;
+    font-size: 0.78rem;
+    color: var(--text-secondary, #b8b3d6);
+}
+
+.level-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(58px, 1fr));
+    gap: 6px;
+    max-height: 30cqw;
+    margin: 10px auto 0;
+    padding: 4px;
+    overflow-y: auto;
+}
+
+.level-btn {
+    --tint: #5ec24a;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 1px;
+    min-height: 0;
+    margin: 0;
+    padding: 5px 2px;
+    line-height: 1.15;
+    background: color-mix(in srgb, var(--tint) 55%, #1a1633);
+}
+
+.level-btn span {
+    font-size: 0.72rem;
+    letter-spacing: 1px;
+}
+
+.level-btn i { font-style: normal; color: rgba(8, 6, 20, 0.5); text-shadow: none; }
+.level-btn i.got { color: #ffe14a; text-shadow: 0 0 2px #000, 0 1px 2px #000; }
+.level-btn i:not(.got) { color: rgba(255, 255, 255, 0.5); }
+
+.level-btn.world-canyon { --tint: #f97345; }
+.level-btn.world-frost { --tint: #60a5fa; }
+.level-btn.world-works { --tint: #94a3b8; }
+.level-btn.world-void { --tint: #c026d3; }
+
+.level-btn.active {
+    outline: 3px solid #fff;
+    outline-offset: 1px;
+}
+
+.level-btn:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+}
+
+.level-btn.special b { color: #fde047; }
+
+/* The car you'll drive, next to the start button. */
+.start-row {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 14px;
+}
+
+.start-row button { margin: 0; }
+#carIcon { width: 140px; height: 80px; }
+
+/* Touch screens have buttons, not arrow keys; short screens need the room. */
+@media (pointer: coarse) {
+    #hint { display: none; }
+}
+
+/* Upright phones: clear the menu card in the corner. */
+@media (pointer: coarse) and (max-width: 560px) {
+    .canvas-wrap { margin-top: 44px; }
+}
+
+@media (max-height: 480px) {
+    #hint, h1 { display: none; }
+    .canvas-wrap { margin-top: 0; }
+}
+
+@container (max-width: 640px) {
+    .start-row button { min-height: 0; padding: 0.4em 0.9em; font-size: 0.9rem; }
+    #carIcon { width: 84px; height: 48px; }
+    .level-grid { max-height: none; grid-template-columns: repeat(auto-fill, minmax(50px, 1fr)); }
+    #popupMessage { font-size: 1.05rem; }
+}

@@ -1,0 +1,145 @@
+h1 + p {
+    margin-bottom: 1em;
+}
+
+.board-wrap {
+    position: relative;
+    margin: var(--space-sm) auto 0;
+    /* Room for the start/finish screen even before a puzzle is drawn. */
+    min-width: min(94vw, 560px);
+    min-height: 330px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+/* Cell size fits the widest board into the viewport; --cols/--rows are set from the puzzle. */
+.cm-board {
+    /* Board width budget minus padding/border, shared out across columns (each also loses a 2px gap). */
+    /* As big as both the screen width and height allow (title, tiles and buttons need ~360px). */
+    --cell: min(calc((min(94vw, 680px) - 24px) / var(--cols) - 2px), calc((100dvh - 380px) / var(--rows) - 2px), 58px);
+    display: grid;
+    grid-template-columns: repeat(var(--cols), var(--cell));
+    grid-template-rows: repeat(var(--rows), var(--cell));
+    gap: 2px;
+    width: max-content;
+    margin: 0 auto;
+    padding: 6px;
+    background: var(--bg-panel);
+    border: var(--border-width) solid var(--accent-purple);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow-glow);
+}
+
+.cm-cell {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 6px;
+    font-size: calc(var(--cell) * 0.42);
+    font-weight: bold;
+    user-select: none;
+    transition: background 0.15s, color 0.15s;
+}
+
+.cm-cell.void {
+    background: transparent;
+}
+
+.cm-cell.given {
+    background: var(--bg-panel-alt);
+    border: 1px solid var(--border-soft);
+    color: var(--text-primary);
+}
+
+.cm-cell.sym {
+    color: var(--accent-purple-light);
+    font-size: calc(var(--cell) * 0.5);
+}
+
+.cm-cell.blank {
+    background: rgba(96, 165, 250, 0.08);
+    border: 2px dashed var(--accent-blue-light);
+    color: var(--accent-blue-light);
+    cursor: pointer;
+}
+
+.cm-cell.blank.selected {
+    background: rgba(139, 92, 246, 0.4);
+    border-style: solid;
+    border-color: var(--accent-purple-light);
+}
+
+.cm-cell.ok {
+    color: var(--success);
+}
+
+.cm-cell.given.ok,
+.cm-cell.blank.ok {
+    background: rgba(52, 229, 176, 0.14);
+    border-color: var(--success);
+}
+
+.cm-cell.bad {
+    color: var(--danger);
+}
+
+.cm-cell.given.bad,
+.cm-cell.blank.bad {
+    background: rgba(244, 67, 110, 0.16);
+    border-color: var(--danger);
+}
+
+.cm-bank {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: var(--space-xs);
+    width: min(94vw, 520px);
+    margin: var(--space-md) auto 0;
+}
+
+.cm-bank .cm-tile {
+    width: 46px;
+    height: 42px;
+    margin: 0;
+    padding: 0;
+    font-size: 1.05rem;
+}
+
+.cm-bank .cm-tile:disabled {
+    opacity: 0.2;
+    cursor: default;
+}
+
+/* Start / finish screen: one tidy row of difficulty buttons, then Start. */
+.board-wrap .game-popup-card .controls-row {
+    flex-wrap: wrap;
+    gap: var(--space-xs);
+    margin-bottom: var(--space-sm);
+}
+
+.board-wrap .game-popup-card .controls-row button {
+    margin: 0;
+    min-width: 6em;
+}
+
+/* Number tiles and the puzzle buttons only make sense once a puzzle is on. */
+.page-shell:has(#popup:not(.hidden)) .cm-bank,
+.page-shell:has(#popup:not(.hidden)) > .controls-row {
+    visibility: hidden;
+}
+
+#timer {
+    margin: 0;
+    font-weight: 700;
+}
+
+.page-shell > .controls-row {
+    margin-top: var(--space-sm);
+}
+
+.diff-btn.active {
+    outline: var(--border-width) solid var(--accent-purple-light);
+    outline-offset: 2px;
+}

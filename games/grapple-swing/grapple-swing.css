@@ -1,0 +1,85 @@
+#hint {
+    margin-bottom: 0.5em;
+}
+
+#levelLine {
+    font-size: clamp(1rem, 0.9rem + 0.5vw, 1.2rem);
+    font-weight: bold;
+    margin: var(--space-xs) 0 0;
+}
+
+.canvas-wrap {
+    position: relative;
+    width: 100%;
+    max-width: 800px;
+    margin: var(--space-md) auto 0;
+    container-type: inline-size;
+}
+
+canvas {
+    display: block;
+    width: 100%;
+    height: auto;
+    aspect-ratio: 16 / 9;
+    background-color: var(--bg-void);
+    border-radius: var(--radius);
+    border: var(--border-width) solid var(--accent-purple);
+    box-shadow: var(--shadow-glow);
+    touch-action: none;
+    cursor: pointer;
+}
+
+.level-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+    gap: var(--space-xs);
+    max-width: 800px;
+    margin: var(--space-md) auto 0;
+}
+
+.level-btn {
+    margin: 0;
+    font-size: 0.85rem;
+}
+
+.level-btn.active {
+    outline: var(--border-width) solid var(--accent-purple-light);
+    outline-offset: 2px;
+}
+
+.level-btn:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+}
+
+/* Level select lives on the popup (start / after a win or a fall). */
+.game-popup-card:has(.level-grid) {
+    max-width: 820px;
+}
+
+.game-popup-card .levels-label {
+    margin: var(--space-sm) 0 4px;
+    font-size: 0.8rem;
+    font-weight: 700;
+    opacity: 0.7;
+}
+
+.game-popup-card .level-grid {
+    width: 100%;
+    max-height: 26cqw;
+    overflow-y: auto;
+    margin: 0 auto;
+    padding: 4px;
+    grid-template-columns: repeat(auto-fill, minmax(118px, 1fr));
+    gap: 6px;
+}
+
+.game-popup-card .level-btn {
+    font-size: 0.72rem;
+    padding: 5px 6px;
+    line-height: 1.25;
+}
+
+.game-popup-card .world-head {
+    font-size: 0.8rem;
+}

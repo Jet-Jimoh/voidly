@@ -1,0 +1,259 @@
+/* Airline Captain looks like an airport: pale sky, navy ink, an orange accent,
+   a black departures board and paper boarding passes. */
+:host { background: linear-gradient(#bfe3f7, #eef7fb 55%, #f7ead7); }
+
+.ac-app {
+    --ink: #1d2b45;
+    --soft: #5a6a85;
+    --paper: #fffdf8;
+    --line: #cbd8e6;
+    --orange: #f26a1b;
+    --text-primary: var(--ink);
+    --text-secondary: var(--soft);
+    --bg-panel: var(--paper);
+    --border-soft: var(--line);
+    position: relative;
+    color: var(--ink);
+    padding-top: 8px;
+}
+.ac-app p { color: var(--soft); margin: 0; }
+.ac-app .bad { color: #c62a2a; }
+.ac-screen { position: relative; display: flex; flex-direction: column; gap: 10px; width: 100%; height: calc(100dvh - 26px); min-height: 0; }
+.ac-app .progress-reset { display: none; }
+.ac-app[data-screen="airport"][data-tab="shop"] .progress-reset { display: flex; margin: 0; position: absolute; right: 10px; bottom: 0; }
+
+.ac-app button { margin: 0; padding: 7px 14px; border: 0; border-radius: 9px; box-shadow: none; font-size: 0.95rem; color: var(--ink); background: #e2ebf4; }
+.ac-app button:active { transform: translateY(1px); }
+.ac-app button:disabled { opacity: 0.45; cursor: default; filter: none; }
+.ac-app button.main { background: var(--orange); color: #fff; }
+.ac-app button.plain { background: #dfe8f2; }
+.ac-app button:focus-visible { outline: 3px solid #2f7bd6; outline-offset: 2px; }
+
+.ac-top { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
+.ac-top h1 { margin: 0; font-size: 1.7rem; background: none; color: var(--ink); -webkit-text-stroke: 0; letter-spacing: 0; }
+.ac-facts { display: flex; gap: 22px; }
+.ac-facts span { display: flex; flex-direction: column; text-align: left; line-height: 1.2; }
+.ac-facts small { font-size: 0.75rem; color: var(--soft); }
+.ac-facts b { font-size: 1.15rem; }
+.ac-stars { display: inline-block; font-size: 1.05rem; line-height: 1.25; letter-spacing: 1px; background: linear-gradient(90deg, #f0a114 var(--n), #c3cfdd var(--n)); -webkit-background-clip: text; background-clip: text; color: transparent !important; }
+
+.ac-tabs { display: flex; gap: 5px; border-bottom: 3px solid var(--ink); }
+.ac-tabs button { flex: 1; border-radius: 10px 10px 0 0; background: rgba(255, 255, 255, 0.55); white-space: nowrap; }
+.ac-tabs .on { background: var(--ink); color: #fff; }
+.ac-page { flex: 1; min-height: 0; display: flex; gap: 14px; }
+
+/* Departures */
+.ac-fly { flex-direction: column; justify-content: center; }
+.ac-board { background: #14181f; border-radius: 12px; padding: 8px; display: flex; flex-direction: column; gap: 4px; box-shadow: 0 8px 22px rgba(29, 43, 69, 0.3); }
+.ac-row { display: grid; grid-template-columns: 1.3fr 1.4fr 1fr 1fr 0.9fr; gap: 10px; align-items: center; text-align: left; padding: 5px 12px; color: #8f98a8; font-size: 0.82rem; }
+.ac-app button.ac-row { background: #1f252f; color: #ffd45c; border-radius: 6px; padding: 10px 12px; font-size: 1rem; font-weight: 500; }
+.ac-app button.ac-row.on { background: #ffd45c; color: #14181f; }
+.ac-row b { font-size: 1.1rem; }
+.ac-row em { font-style: normal; font-size: 0.7rem; margin-left: 8px; padding: 1px 7px; border-radius: 9px; background: var(--orange); color: #fff; }
+.ac-row i { font-style: normal; }
+.ac-row > :last-child { text-align: right; font-weight: 700; }
+
+.ac-pass, .ac-ticket { background: var(--paper); border-radius: 14px; box-shadow: 0 6px 18px rgba(29, 43, 69, 0.16); }
+.ac-pass { display: grid; grid-template-columns: auto 1fr auto; gap: 6px 26px; align-items: center; padding: 16px 22px; }
+.ac-pass p { grid-column: 1 / -1; text-align: left; border-top: 2px dashed var(--line); padding-top: 9px; }
+.ac-route { display: flex; align-items: center; justify-content: center; gap: 16px; }
+.ac-route div { display: flex; flex-direction: column; }
+.ac-route small { color: var(--soft); font-size: 0.8rem; }
+.ac-route b { font-size: 2.1rem; line-height: 1; letter-spacing: 1px; }
+.ac-route i { font-style: normal; font-size: 1.6rem; color: var(--orange); }
+.ac-pass dl { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 20px; margin: 0; text-align: left; }
+.ac-pass dt { font-size: 0.75rem; color: var(--soft); }
+.ac-pass dd { margin: 0; font-size: 0.95rem; line-height: 1.2; }
+.ac-go { display: flex; flex-direction: column; gap: 7px; }
+.ac-go .main { font-size: 1.1rem; padding: 10px 20px; }
+
+/* Hangar and shop */
+.ac-hangar, .ac-shop { flex-direction: column; justify-content: center; }
+.ac-cards { display: grid; gap: 12px; }
+.ac-cards.four { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.ac-cards.five { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.ac-card { display: flex; flex-direction: column; align-items: center; gap: 5px; padding: 14px 12px; background: var(--paper); border-radius: 14px; box-shadow: 0 4px 14px rgba(29, 43, 69, 0.13); }
+.ac-card small { color: var(--soft); font-size: 0.82rem; line-height: 1.25; }
+.ac-card b { font-size: 1.08rem; }
+.ac-card button { width: 100%; font-size: 0.88rem; padding: 6px 5px; }
+.ac-card > small:last-of-type { flex: 1; }
+.ac-card.now { outline: 3px solid var(--orange); }
+.ac-card svg { width: 100%; max-width: 170px; }
+.ac-icon { font-size: 1.9rem; line-height: 1.1; }
+.ac-small .ac-icon { font-size: 1.4rem; }
+.ac-meter { width: 100%; height: 12px; border-radius: 9px; background: #dbe5ef; overflow: hidden; }
+.ac-meter i { display: block; height: 100%; background: #2fa866; }
+.ac-meter.mid i { background: #e9a21b; }
+.ac-meter.low i { background: #d63c3c; }
+.ac-num { font-weight: 700; }
+.ac-ok { color: #1f8a50; font-weight: 600; font-size: 0.9rem; padding: 5px 0; }
+.ac-skill { color: var(--orange); letter-spacing: 2px; font-size: 0.85rem; }
+
+/* Crew */
+.ac-half { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: center; }
+.ac-half h2 { margin: 0 0 8px; font-size: 1.1rem; text-align: left; }
+.ac-half h2 small { font-weight: 500; font-size: 0.85rem; color: var(--soft); }
+.ac-people { display: flex; flex-direction: column; gap: 8px; min-height: 290px; text-align: left; }
+.ac-person { display: flex; align-items: center; gap: 12px; padding: 9px 12px; background: var(--paper); border-radius: 12px; box-shadow: 0 3px 10px rgba(29, 43, 69, 0.12); }
+.ac-person > div { flex: 1; min-width: 0; }
+.ac-person small { display: block; color: var(--soft); font-size: 0.82rem; line-height: 1.2; }
+.ac-person .ac-skill { margin-left: 8px; }
+.ac-person button { white-space: nowrap; font-size: 0.88rem; }
+.ac-face { flex: none; width: 38px; height: 38px; border-radius: 50%; background: radial-gradient(circle at 38% 58%, var(--ink) 2px, transparent 2.6px), radial-gradient(circle at 64% 58%, var(--ink) 2px, transparent 2.6px), linear-gradient(var(--hair) 38%, var(--skin) 38%); }
+
+/* Fixing a part, and the ticket at the end */
+.ac-over { position: absolute; inset: 0; z-index: 5; display: flex; align-items: center; justify-content: center; background: rgba(29, 43, 69, 0.5); border-radius: 14px; }
+.ac-job, .ac-ticket { width: min(94%, 430px); padding: 18px 22px; display: flex; flex-direction: column; gap: 10px; background: var(--paper); border-radius: 16px; }
+.ac-job b { font-size: 1.25rem; }
+.ac-gauge { position: relative; height: 34px; border-radius: 8px; background: #dbe5ef; overflow: hidden; }
+.ac-gauge i { position: absolute; top: 0; bottom: 0; background: #37b873; }
+.ac-gauge u { position: absolute; top: 0; bottom: 0; width: 6px; margin-left: -3px; background: var(--ink); }
+.ac-bolts { display: flex; justify-content: center; gap: 12px; }
+.ac-bolts span { width: 34px; height: 34px; line-height: 34px; border-radius: 50%; background: #dbe5ef; color: #fff; font-weight: 700; }
+.ac-bolts .ok { background: #37b873; }
+.ac-bolts .no { background: #d63c3c; }
+.ac-ticket h2 { margin: 0; font-size: 1.25rem; }
+.ac-ticket .ac-stars { font-size: 1.7rem; line-height: 1.1; align-self: center; }
+.ac-ticket dl { margin: 0; padding: 8px 0; border-block: 2px dashed var(--line); }
+.ac-ticket dl div { display: flex; justify-content: space-between; line-height: 1.5; }
+.ac-ticket dd { margin: 0; }
+.ac-ticket .sum { font-weight: 700; font-size: 1.15rem; }
+
+/* In the air */
+.ac-sky { position: relative; flex: 1; min-height: 0; border-radius: 16px; overflow: hidden; user-select: none; -webkit-user-select: none; box-shadow: 0 8px 24px rgba(29, 43, 69, 0.3); }
+.ac-sky canvas { position: absolute; inset: 0; display: block; width: 100%; height: 100%; max-width: none; touch-action: none; }
+.ac-hud { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; width: min(620px, 96%); padding: 6px 16px; border-radius: 99px; background: rgba(255, 253, 248, 0.94); pointer-events: none; }
+.ac-way { --p: 0%; position: relative; flex: 1; height: 6px; border-radius: 9px; background: linear-gradient(90deg, var(--orange) var(--p), #cbd8e6 var(--p)); }
+.ac-way span { position: absolute; left: var(--p); top: 50%; transform: translate(-50%, -54%); font-size: 1.3rem; }
+.ac-tips { white-space: nowrap; font-weight: 600; font-size: 0.9rem; }
+.ac-notes { position: absolute; top: 58px; left: 0; right: 0; display: flex; flex-direction: column; align-items: center; gap: 5px; pointer-events: none; }
+.ac-notes span { max-width: 94%; padding: 5px 14px; border-radius: 99px; background: #fff; font-weight: 600; font-size: 0.95rem; box-shadow: 0 2px 8px rgba(29, 43, 69, 0.25); }
+.ac-notes .good { background: #1f8a50; color: #fff; }
+.ac-notes .bad { background: #c62a2a; color: #fff; }
+.ac-start { position: absolute; left: 50%; top: 34%; transform: translate(-50%, -50%); width: min(92%, 420px); padding: 16px 20px; border-radius: 16px; background: var(--paper); display: flex; flex-direction: column; gap: 9px; }
+.ac-start[hidden] { display: none; }
+.ac-start b { font-size: 1.2rem; }
+.ac-stick { position: absolute; right: 14px; bottom: 70px; display: none; flex-direction: column; gap: 10px; }
+.steering .ac-stick { display: flex; }
+.ac-stick button { width: 74px; height: 66px; font-size: 1.5rem; background: rgba(255, 253, 248, 0.92); touch-action: none; }
+.ac-bar { position: absolute; left: 12px; right: 12px; bottom: 12px; display: flex; align-items: center; justify-content: flex-end; gap: 9px; pointer-events: none; }
+.ac-bar button { pointer-events: auto; padding: 10px 16px; background: rgba(255, 253, 248, 0.95); }
+.ac-belts.on { background: #ffd45c !important; }
+.ac-seat { background: var(--orange) !important; color: #fff !important; }
+.ac-hands { display: flex; gap: 7px; margin-right: auto; }
+.ac-hands button, .ac-hands span { width: 46px; height: 46px; padding: 0 !important; border-radius: 12px; font-size: 1.4rem; }
+.ac-hands span { border: 2px dashed rgba(255, 255, 255, 0.85); background: rgba(29, 43, 69, 0.25); }
+
+@media (max-width: 640px) {
+    .ac-app { padding-inline: 8px; }
+    .ac-top { flex-direction: column; align-items: flex-end; gap: 2px; min-height: 80px; justify-content: center; }
+    .ac-top h1 { font-size: 1.15rem; }
+    .ac-facts { gap: 12px; }
+    .ac-facts b { font-size: 0.95rem; }
+    .ac-facts small { font-size: 0.68rem; }
+    .ac-stars { font-size: 0.85rem; letter-spacing: 0; }
+    .ac-screen { gap: 7px; }
+    .ac-tabs button { padding: 7px 2px; font-size: 0.82rem; }
+    .ac-row { grid-template-columns: 1.25fr 1.3fr 0.4fr 0.95fr; gap: 6px; padding: 3px 8px; }
+    .ac-row > :nth-child(4) { display: none; }
+    .ac-row.head > :nth-child(3) { visibility: hidden; }
+    .ac-app button.ac-row { padding: 8px; font-size: 0.8rem; }
+    .ac-row b { font-size: 0.92rem; }
+    .ac-row i { display: none; }
+    .ac-row em { margin-left: 4px; padding: 0 5px; }
+    .ac-pass { grid-template-columns: 1fr; padding: 11px 14px; gap: 9px; }
+    .ac-route b { font-size: 1.7rem; }
+    .ac-pass dd { font-size: 0.85rem; }
+    .ac-go { flex-direction: row; }
+    .ac-go button { flex: 1; font-size: 0.95rem !important; padding: 9px 6px !important; }
+    .ac-pass p, .ac-lead { font-size: 0.82rem; }
+    .ac-page { gap: 9px; }
+    .ac-cards.four { grid-template-columns: 1fr 1fr; gap: 8px; }
+    .ac-cards.five { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 5px; }
+    .ac-card { padding: 8px 7px; gap: 3px; border-radius: 11px; }
+    .ac-card small { font-size: 0.7rem; }
+    .ac-card b { font-size: 0.9rem; }
+    .ac-card button { font-size: 0.74rem; padding: 5px 2px; }
+    .ac-card.small b { font-size: 0.68rem; line-height: 1.1; flex: 1; }
+    .ac-card.small > small { display: none; }
+    .ac-icon { font-size: 1.4rem; }
+    .ac-card svg { max-width: 100px; }
+    .ac-crew { flex-direction: column; justify-content: center; gap: 10px; }
+    .ac-half { flex: none; }
+    .ac-half h2 { font-size: 0.95rem; margin-bottom: 4px; }
+    .ac-people { min-height: 0; gap: 5px; }
+    .ac-person { padding: 5px 8px; gap: 8px; font-size: 0.88rem; }
+    .ac-person small { font-size: 0.7rem; }
+    .ac-face { width: 29px; height: 29px; }
+    .ac-person button { font-size: 0.76rem; padding: 5px 9px; }
+    .ac-hud { top: 84px; gap: 7px; padding: 4px 11px; font-size: 0.85rem; }
+    .ac-notes { top: 124px; }
+    .ac-notes span { font-size: 0.82rem; padding: 4px 11px; }
+    .ac-bar button { padding: 9px 11px; font-size: 0.86rem; }
+    .ac-hands button, .ac-hands span { width: 40px; height: 40px; }
+    .ac-ticket { padding: 12px 16px; gap: 7px; }
+}
+@media (max-width: 640px) and (max-height: 640px) {
+    .ac-screen { gap: 5px; }
+    .ac-card > small { display: none; }
+    .ac-person small { font-size: 0.66rem; }
+    .ac-person { padding: 3px 7px; }
+    .ac-person button { padding: 3px 8px; }
+    .ac-pass { padding: 7px 11px; gap: 5px; }
+    .ac-pass > p, .ac-lead { display: none; }
+    .ac-app button.ac-row { padding: 6px 8px; }
+    .ac-start { top: 42%; }
+}
+@media (max-height: 480px) and (orientation: landscape) {
+    .ac-app { padding-left: 110px; padding-top: 3px; }
+    .ac-app[data-screen="flight"] { padding-left: 8px; width: 100%; }
+    .ac-screen { height: calc(100dvh - 20px); gap: 5px; }
+    .ac-top h1 { font-size: 1.05rem; }
+    .ac-facts span { flex-direction: row; align-items: center; gap: 5px; }
+    .ac-facts b { font-size: 0.9rem; }
+    .ac-stars { font-size: 0.85rem; }
+    .ac-tabs button { padding: 3px; font-size: 0.85rem; }
+    .ac-page { gap: 7px; }
+    .ac-board { padding: 5px; gap: 3px; }
+    .ac-row.head { display: none; }
+    .ac-app button.ac-row { padding: 4px 10px; font-size: 0.84rem; }
+    .ac-row b { font-size: 0.92rem; }
+    .ac-pass { padding: 6px 14px; gap: 3px 18px; }
+    .ac-pass p { font-size: 0.76rem; padding-top: 4px; }
+    .ac-route b { font-size: 1.4rem; }
+    .ac-route small { font-size: 0.7rem; }
+    .ac-pass dl { gap: 1px 14px; }
+    .ac-pass dt { font-size: 0.66rem; line-height: 1.1; }
+    .ac-pass dd { font-size: 0.8rem; }
+    .ac-go .main, .ac-go button { font-size: 0.88rem; padding: 5px 13px; }
+    .ac-lead { font-size: 0.8rem; }
+    .ac-card { padding: 5px 7px; gap: 2px; }
+    .ac-card small { font-size: 0.7rem; line-height: 1.1; }
+    .ac-card b { font-size: 0.86rem; line-height: 1.15; }
+    .ac-card button { font-size: 0.76rem; padding: 3px; }
+    .ac-card svg { height: 34px; }
+    .ac-card.plane small:nth-of-type(2) { display: none; }
+    .ac-ok { padding: 1px 0; font-size: 0.76rem; }
+    .ac-icon { font-size: 1.15rem; }
+    .ac-skill { font-size: 0.68rem; line-height: 1; }
+    .ac-people { min-height: 0; gap: 4px; }
+    .ac-half { justify-content: flex-start; }
+    .ac-half h2 { margin-bottom: 3px; font-size: 0.88rem; }
+    .ac-person { padding: 3px 8px; gap: 8px; font-size: 0.84rem; line-height: 1.15; }
+    .ac-person small { font-size: 0.68rem; }
+    .ac-person button { font-size: 0.76rem; padding: 4px 9px; }
+    .ac-face { width: 27px; height: 27px; }
+    .ac-hud { top: 6px; padding: 3px 14px; width: min(520px, 62%); font-size: 0.85rem; }
+    .ac-notes { top: 40px; }
+    .ac-notes span { font-size: 0.82rem; padding: 3px 12px; }
+    .ac-start { top: 40%; padding: 9px 16px; gap: 5px; }
+    .ac-stick { bottom: 60px; }
+    .ac-stick button { height: 54px; width: 66px; }
+    .ac-bar button { padding: 7px 13px; font-size: 0.86rem; }
+    .ac-hands button, .ac-hands span { width: 38px; height: 38px; }
+    .ac-ticket { width: min(96%, 620px); padding: 8px 18px; gap: 3px; }
+    .ac-ticket .ac-route { display: none; }
+    .ac-ticket h2 { font-size: 1rem; }
+    .ac-ticket .ac-stars { font-size: 1.2rem; }
+    .ac-ticket dl { display: grid; grid-template-columns: 1fr 1fr; column-gap: 24px; padding: 3px 0; font-size: 0.86rem; }
+}

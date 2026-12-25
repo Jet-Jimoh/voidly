@@ -1,0 +1,109 @@
+/* Iron Rails looks like an old railway map: parchment land, a pale blue sea,
+   dark ink and brass. */
+:host { background: radial-gradient(circle at 50% 0%, #4a3423, #24170f 70%); }
+
+.ir-app {
+    --ink: #2a1d12;
+    --paper: #f6efdc;
+    --brass: #c8963e;
+    --green: #2f6b3a;
+    --red: #b5332c;
+    --text-primary: #f6efdc;
+    --text-secondary: #d9c7a3;
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    height: calc(100dvh - 24px);
+    min-height: 320px;
+    padding-top: 6px;
+    color: var(--paper);
+    font-family: "Segoe UI", system-ui, sans-serif;
+}
+.ir-app .progress-reset { position: absolute; right: 24px; bottom: 22px; margin: 0; z-index: 3; }
+.ir-app:not([data-sheet="goals"]) .progress-reset { display: none; }
+.ir-sheet { padding-bottom: 56px !important; }
+.ir-app .hidden { display: none !important; }
+
+.ir-app button { margin: 0; padding: 6px 12px; border: 1px solid #6b4a2c; border-radius: 8px; background: #3b2818; color: var(--paper); font-size: 0.92rem; box-shadow: 0 2px 0 #1a100a; cursor: pointer; }
+.ir-app button:active { transform: translateY(1px); box-shadow: none; }
+.ir-app button:disabled { opacity: 0.45; cursor: default; }
+.ir-app button.main { background: var(--green); border-color: #1f4a27; color: #fff; }
+.ir-app button.danger { background: #6e2a22; border-color: #4a1a14; }
+.ir-app button.plain { background: #e9dfc6; color: var(--ink); border-color: #b9a682; box-shadow: 0 2px 0 #9c8a68; }
+.ir-app button.locked { opacity: 0.6; }
+
+.ir-top { display: flex; align-items: center; gap: 14px; width: 100%; box-sizing: border-box; padding-left: 96px; min-height: 46px; }
+.ir-top h1 { margin: 0; font: 700 1.6rem Georgia, serif; color: var(--paper); background: none; -webkit-text-stroke: 0; letter-spacing: 0.02em; white-space: nowrap; }
+.ir-facts { display: flex; gap: 18px; margin-left: auto; }
+.ir-facts span { display: flex; flex-direction: column; line-height: 1.15; min-width: 64px; }
+.ir-facts small { font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--text-secondary); }
+.ir-facts b { font: 700 1.1rem Georgia, serif; color: #f3d38a; font-variant-numeric: tabular-nums; }
+.ir-tools { display: flex; gap: 6px; }
+.ir-tools button { position: relative; }
+#goalDot { position: absolute; top: -4px; right: -4px; width: 11px; height: 11px; border-radius: 50%; background: #f3b33d; border: 2px solid #24170f; }
+
+.ir-map { position: relative; flex: 1; width: 100%; min-height: 0; border-radius: 12px; overflow: hidden; border: 3px solid #6b4a2c; box-shadow: inset 0 0 0 1px #1a100a, 0 6px 18px rgba(0, 0, 0, 0.4); }
+.ir-map canvas { position: absolute; inset: 0; display: block; width: 100%; height: 100%; touch-action: none; cursor: grab; }
+.ir-map canvas:active { cursor: grabbing; }
+
+.ir-banner { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); max-width: calc(100% - 24px); padding: 7px 16px; border-radius: 999px; background: rgba(42, 29, 18, 0.88); color: var(--paper); font-size: 0.92rem; text-align: center; pointer-events: none; }
+
+.ir-card { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); width: min(440px, calc(100% - 20px)); padding: 12px 14px; border-radius: 12px; background: var(--paper); color: var(--ink); box-shadow: 0 8px 26px rgba(0, 0, 0, 0.4); border: 2px solid #b9a682; text-align: left; }
+.ir-card h3 { margin: 0; font: 700 1.15rem Georgia, serif; color: var(--ink); }
+.ir-card p { margin: 4px 0; color: #4a3a2a; font-size: 0.9rem; }
+.ir-card .sub { color: #7a6650; font-size: 0.82rem; }
+.ir-card .hint { color: #7a6650; font-style: italic; }
+.ir-card .bad { color: var(--red); }
+.ir-card .lock { color: #7a6650; font-size: 0.85rem; align-self: center; }
+.ir-card .row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.ir-card > button { margin-top: 6px; }
+.ir-load { height: 9px; margin: 6px 0 2px; border-radius: 5px; background: #ddd0b3; overflow: hidden; }
+.ir-load i { display: block; height: 100%; background: var(--green); }
+.ir-load i.busy { background: var(--brass); }
+.ir-load i.over { background: var(--red); }
+
+.ir-sheet { position: absolute; top: 10px; right: 10px; bottom: 10px; width: min(380px, calc(100% - 20px)); overflow-y: auto; padding: 12px 14px; border-radius: 12px; background: var(--paper); color: var(--ink); box-shadow: 0 8px 26px rgba(0, 0, 0, 0.45); border: 2px solid #b9a682; text-align: left; z-index: 2; }
+.ir-sheet-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
+.ir-sheet h3 { margin: 0; font: 700 1.2rem Georgia, serif; color: var(--ink); }
+.ir-sheet-head button { padding: 3px 10px; }
+.ir-europe { display: flex; flex-direction: column; gap: 6px; padding: 10px; margin-bottom: 10px; border-radius: 10px; background: #e9dfc6; }
+.ir-europe span { font-size: 0.85rem; color: #5b4630; }
+.ir-goals { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 3px; }
+.ir-goals li { display: flex; align-items: center; gap: 8px; padding: 5px 6px; border-radius: 7px; font-size: 0.88rem; color: #6d5a45; }
+.ir-goals li span { flex: none; width: 22px; height: 22px; display: grid; place-items: center; border-radius: 50%; background: #ddd0b3; font-size: 0.75rem; font-weight: 700; }
+.ir-goals li small { margin-left: auto; color: #8a7458; font-weight: 600; white-space: nowrap; }
+.ir-goals li.done { color: #3d5a3f; }
+.ir-goals li.done span { background: var(--green); color: #fff; }
+.ir-goals li.now { background: #fff7e2; color: var(--ink); font-weight: 600; outline: 2px solid var(--brass); }
+.ir-stat { margin: 10px 0 0; font-size: 0.8rem; color: #7a6650; }
+.ir-help { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 7px; font-size: 0.9rem; color: #4a3a2a; }
+
+.ir-toasts { position: absolute; top: 52px; left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 6px; pointer-events: none; width: calc(100% - 20px); }
+.ir-toast { padding: 7px 14px; border-radius: 10px; background: rgba(42, 29, 18, 0.92); color: var(--paper); font-size: 0.9rem; animation: ir-in 0.25s ease; max-width: 100%; }
+.ir-toast.good { background: rgba(47, 107, 58, 0.95); }
+.ir-toast.goal { background: rgba(200, 150, 62, 0.97); color: #24170f; font-weight: 700; }
+@keyframes ir-in { from { opacity: 0; transform: translateY(-6px); } }
+
+@media (max-width: 760px) {
+    .ir-top { flex-wrap: wrap; gap: 6px 10px; padding-left: 88px; }
+    .ir-top h1 { font-size: 1.25rem; }
+    .ir-facts { gap: 10px; margin-left: 0; order: 3; width: 100%; justify-content: space-between; }
+    .ir-facts span { min-width: 0; }
+    .ir-tools { margin-left: auto; }
+    .ir-tools .bn { display: none; }
+    .ir-app button { padding: 6px 10px; }
+}
+@media (max-height: 480px) and (orientation: landscape) {
+    .ir-top { padding-left: 108px; min-height: 0; }
+    .ir-top h1 { display: none; }
+    .ir-facts { margin-left: 0; }
+    .ir-tools .bn { display: none; }
+    .ir-card { left: auto; right: 8px; bottom: 8px; transform: none; width: min(320px, calc(100% - 16px)); padding: 8px 12px; }
+    .ir-card p { margin: 2px 0; font-size: 0.85rem; }
+    .ir-card .hint { display: none; }
+    .ir-card h3 { font-size: 1rem; }
+    .ir-toasts { top: 8px; left: 96px; transform: none; align-items: flex-start; width: auto; max-width: 55%; }
+    .ir-toast { font-size: 0.8rem; padding: 5px 10px; }
+    .ir-banner { top: auto; bottom: 8px; left: 8px; transform: none; max-width: 50%; font-size: 0.8rem; }
+}

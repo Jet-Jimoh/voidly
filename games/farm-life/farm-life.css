@@ -1,0 +1,120 @@
+#hint { margin-bottom: 0.5em; }
+
+.canvas-wrap {
+    position: relative;
+    width: 100%;
+    max-width: min(1200px, calc((100dvh - 200px) * (16 / 9)));
+    margin: var(--space-md) auto 0;
+    container-type: inline-size;
+}
+
+#gameCanvas {
+    display: block;
+    width: 100%;
+    height: auto;
+    aspect-ratio: 16 / 9;
+    background: #3a5a2e;
+    border-radius: var(--radius);
+    border: var(--border-width) solid var(--accent-purple);
+    box-shadow: var(--shadow-glow);
+    touch-action: none;
+}
+
+.canvas-wrap:not(.walking) .tpad { display: none !important; }
+
+/* Tool bar along the bottom of the picture */
+.bar {
+    position: absolute;
+    left: 50%;
+    bottom: 8px;
+    z-index: 1;
+    display: flex;
+    gap: 4px;
+    padding: 4px;
+    transform: translateX(-50%);
+    border-radius: 12px;
+    background: rgba(27, 21, 48, 0.82);
+}
+.bar.hidden { display: none; }
+.slot {
+    position: relative;
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    margin: 0;
+    padding: 0;
+    font-size: 1.25rem;
+    border-radius: 9px;
+    background: rgba(255, 255, 255, 0.1);
+    box-shadow: none;
+}
+.slot.on { outline: 3px solid #fde047; background: rgba(253, 224, 71, 0.2); }
+.slot small { position: absolute; right: 2px; bottom: 0; font-size: 0.62rem; color: #fff; }
+.dot { display: inline-block; width: 16px; height: 16px; margin-right: 6px; vertical-align: middle; border-radius: 50%; border: 2px solid #1b1530; }
+.slot .dot { margin: 0; width: 20px; height: 20px; }
+
+.talkbox { position: absolute; left: 10px; right: 10px; bottom: 64px; z-index: 1; }
+.talkbox.hidden { display: none; }
+.talkbox button {
+    position: relative;
+    width: 100%;
+    margin: 0;
+    padding: 12px 40px 12px 16px;
+    text-align: left;
+    font-size: 1.05rem;
+    font-weight: 600;
+    color: #1b1530;
+    background: #fffaf0;
+    border: 4px solid #1b1530;
+    border-radius: 14px;
+}
+.talkbox span { position: absolute; right: 14px; bottom: 8px; }
+
+/* Menus */
+.game-popup { padding: 10px; }
+.game-popup-card { max-width: 780px; padding: 0; }
+.game-popup-card p { margin: 4px 0; }
+.big { font-size: 1.45rem; font-weight: 700; color: var(--text-primary); }
+.small, small { font-size: 0.8rem; color: var(--text-secondary); }
+.cash { color: #fbbf24; font-weight: 700; }
+.row { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin: 8px 0; }
+.row button { margin: 0; }
+button:disabled { opacity: 0.45; cursor: default; }
+.tabs { margin: 0 0 10px; }
+.tab { padding: 0.35em 0.9em; font-size: 0.9rem; background: var(--bg-panel-alt); }
+.tab.on { background: linear-gradient(135deg, var(--accent-purple), var(--accent-blue)); }
+.list { display: grid; gap: 6px; text-align: left; }
+.line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 6px 10px; border-radius: 12px; background: rgba(255, 255, 255, 0.06); }
+.line b { min-width: 150px; }
+.line small { flex: 1; min-width: 150px; }
+.line button { margin: 0; padding: 0.3em 0.8em; font-size: 0.85rem; }
+.line button.on { background: #15803d; }
+.line.done { opacity: 0.75; }
+.line.done b { color: #4ade80; }
+.hearts { color: #f472b6; letter-spacing: 1px; }
+.hearts i { color: rgba(255, 255, 255, 0.18); font-style: normal; }
+
+@media (pointer: coarse) {
+    #hint { display: none; }
+    .talkbox { bottom: 10px; }
+}
+@media (pointer: coarse) and (max-width: 560px) {
+    .canvas-wrap { margin-top: 44px; }
+}
+@media (max-height: 480px) {
+    #hint, h1 { display: none; }
+    .canvas-wrap { margin-top: 0; }
+}
+@container (max-width: 640px) {
+    .slot { width: 36px; height: 36px; font-size: 1rem; }
+    .talkbox button { font-size: 0.9rem; padding: 8px 34px 8px 12px; }
+    .big { font-size: 1.1rem; }
+}
+/* Narrow portrait: tools and talk sit below the picture */
+@container (max-width: 560px) {
+    .bar:not(.hidden) { position: static; transform: none; justify-content: center; flex-wrap: wrap; margin-top: 6px; }
+    /* keep the stick and buttons on the picture, clear of the tool bar */
+    .canvas-wrap .tpad { inset: 0 0 56px 0; }
+    .talkbox:not(.hidden) { position: static; margin-top: 6px; }
+}

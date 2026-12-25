@@ -1,0 +1,84 @@
+.hm-canvas-wrap {
+    width: 100%;
+    max-width: 220px;
+    margin: var(--space-md) auto 0;
+    container-type: inline-size;
+}
+
+canvas {
+    display: block;
+    width: 100%;
+    height: auto;
+    aspect-ratio: 1;
+    background-color: var(--bg-panel);
+    border: var(--border-width) solid var(--accent-purple);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow-glow);
+}
+
+#word {
+    font-size: clamp(1.4rem, 6vw, 2.2rem);
+    font-weight: bold;
+    letter-spacing: 0.3em;
+    margin: var(--space-md) 0 0;
+    color: var(--text-primary);
+}
+
+.hm-keyboard {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    width: min(94vw, 480px);
+    margin: var(--space-md) auto 0;
+}
+
+.hm-key-row {
+    display: flex;
+    justify-content: center;
+    gap: 5px;
+}
+
+.hm-key {
+    flex: 1;
+    max-width: 40px;
+    min-width: 24px;
+    height: 46px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border: none;
+    border-radius: calc(var(--radius) * 0.6);
+    background: var(--bg-panel-alt);
+    color: var(--text-primary);
+    font-size: 0.9rem;
+    font-weight: bold;
+    cursor: pointer;
+    margin: 0;
+    padding: 0;
+    text-transform: uppercase;
+}
+
+.hm-key.correct {
+    background: linear-gradient(135deg, var(--success), var(--accent-cyan));
+    color: var(--bg-void);
+}
+
+.hm-key.wrong {
+    background: var(--bg-void);
+    color: var(--text-dim);
+}
+
+.hm-key:disabled {
+    cursor: not-allowed;
+}
+
+#message {
+    min-height: 1.75em;
+    font-weight: bold;
+}
+
+#stats {
+    color: var(--text-secondary);
+    font-size: clamp(0.8rem, 0.75rem + 0.3vw, 0.95rem);
+    margin: var(--space-sm) 0 0;
+}

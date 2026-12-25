@@ -1,0 +1,120 @@
+#hint { margin-bottom: 0.5em; }
+
+.canvas-wrap {
+    position: relative;
+    width: 100%;
+    max-width: min(1200px, calc((100dvh - 200px) * (16 / 9)));
+    margin: var(--space-md) auto 0;
+    container-type: inline-size;
+}
+
+#gameCanvas {
+    display: block;
+    width: 100%;
+    height: auto;
+    aspect-ratio: 16 / 9;
+    background: #1d6b34;
+    border-radius: var(--radius);
+    border: var(--border-width) solid var(--accent-purple);
+    box-shadow: var(--shadow-glow);
+    touch-action: none;
+}
+
+.game-popup { padding: 10px; }
+.game-popup-card { max-width: 760px; padding: 0; }
+.game-popup-card p { margin: 4px 0; }
+.big { font-size: 1.45rem; font-weight: 700; color: var(--text-primary); }
+.label { font-weight: 700; margin-top: 10px !important; }
+.small { font-size: 0.8rem; color: var(--text-secondary); }
+.final { font-size: 1.1rem; color: var(--text-primary); }
+.final b { font-size: 1.7rem; margin: 0 8px; }
+.cash { color: #fbbf24; font-weight: 700; }
+
+.row {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 8px;
+    margin: 8px 0;
+}
+.row button { margin: 0; }
+button:disabled { opacity: 0.45; cursor: default; }
+
+.kit {
+    width: 46px;
+    height: 46px;
+    padding: 0;
+    background: linear-gradient(90deg, var(--a) 60%, var(--b) 60%);
+}
+.kit.active { outline: 3px solid #fff; outline-offset: 2px; }
+
+.club-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 14px; align-items: baseline; }
+.tabs { margin: 6px 0 10px; }
+.tab { padding: 0.35em 0.9em; font-size: 0.9rem; background: var(--bg-panel-alt); }
+.tab.active { background: linear-gradient(135deg, var(--accent-purple), var(--accent-blue)); }
+
+.versus { display: flex; align-items: center; justify-content: center; gap: 24px; margin: 8px 0; }
+.versus > div { display: flex; flex-direction: column; align-items: center; gap: 4px; width: 170px; }
+.shirt {
+    width: 54px;
+    height: 48px;
+    background: linear-gradient(var(--a) 72%, var(--b) 72%);
+    clip-path: polygon(22% 0, 38% 8%, 62% 8%, 78% 0, 100% 24%, 86% 42%, 78% 34%, 78% 100%, 22% 100%, 22% 34%, 14% 42%, 0 24%);
+}
+.rate { color: #fde047; font-weight: 700; }
+.rate::before { content: "★ "; }
+
+.list { display: grid; gap: 6px; text-align: left; }
+.pro {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 10px;
+    padding: 6px 10px;
+    border-radius: 10px;
+    background: rgba(255, 255, 255, 0.06);
+}
+.pro > button { margin: 0 0 4px auto; padding: 0.3em 0.8em; font-size: 0.85rem; }
+.pos { padding: 1px 7px; border-radius: 6px; font-size: 0.75rem; font-weight: 700; background: #64748b; }
+.pos.GK { background: #a16207; }
+.pos.DF { background: #1d4ed8; }
+.pos.MF { background: #15803d; }
+.pos.FW { background: #b91c1c; }
+.stats { display: flex; flex-wrap: wrap; gap: 6px; margin-left: auto; }
+.stats button {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    min-width: 72px;
+    margin: 0 0 3px;
+    padding: 2px 6px;
+    font-size: 0.95rem;
+    line-height: 1.15;
+}
+.stats small { font-size: 0.65rem; opacity: 0.85; }
+.stats em { font-style: normal; font-size: 0.65rem; color: #fde047; }
+
+table { width: 100%; border-collapse: collapse; font-size: 0.88rem; }
+th, td { padding: 3px 6px; text-align: center; }
+td:nth-child(2), th:nth-child(2) { text-align: left; }
+tr.me { background: rgba(139, 92, 246, 0.35); font-weight: 700; }
+tr.up td:first-child { box-shadow: inset 4px 0 #34e5b0; }
+tr.down td:first-child { box-shadow: inset 4px 0 #f4436e; }
+
+@media (pointer: coarse) {
+    #hint, .keys { display: none; }
+}
+@media (pointer: coarse) and (max-width: 560px) {
+    .canvas-wrap { margin-top: 44px; }
+}
+@media (max-height: 480px) {
+    #hint, h1 { display: none; }
+    .canvas-wrap { margin-top: 0; }
+}
+@container (max-width: 640px) {
+    .row button { padding: 0.4em 0.8em; font-size: 0.85rem; }
+    .big { font-size: 1.1rem; }
+    .stats { margin-left: 0; }
+    .stats button { min-width: 64px; }
+    .versus > div { width: 120px; font-size: 0.85rem; }
+}

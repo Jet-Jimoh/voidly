@@ -1,0 +1,194 @@
+#hint {
+    margin-bottom: 0.4em;
+}
+
+.cafe-bar {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-wrap: wrap;
+    gap: var(--space-sm);
+    font-weight: 700;
+    max-width: 800px;
+    margin: 0 auto;
+}
+
+.cash {
+    font-size: 1.35rem;
+    color: var(--success);
+    font-variant-numeric: tabular-nums;
+}
+
+.cash.broke {
+    color: var(--danger);
+}
+
+.speed {
+    display: inline-flex;
+    gap: 4px;
+}
+
+.speed button,
+.tabs button {
+    margin: 0;
+    padding: 4px 12px;
+    font-size: 0.85rem;
+    background: var(--bg-panel-alt);
+    color: var(--text-primary);
+}
+
+.speed button.active,
+.tabs button.active {
+    background: var(--accent-purple);
+    color: #fff;
+}
+
+.canvas-wrap {
+    position: relative;
+    width: 100%;
+    max-width: 800px;
+    margin: var(--space-sm) auto 0;
+    container-type: inline-size;
+}
+
+canvas {
+    display: block;
+    width: 100%;
+    height: auto;
+    aspect-ratio: 16 / 9;
+    background-color: var(--bg-void);
+    border-radius: var(--radius);
+    border: var(--border-width) solid var(--accent-purple);
+    box-shadow: var(--shadow-glow);
+}
+
+.report-card h2 {
+    margin: 0 0 0.3em;
+}
+
+.grade {
+    color: var(--warning);
+    font-weight: 700;
+}
+
+.books {
+    margin: 0.5em auto;
+    border-collapse: collapse;
+    min-width: 260px;
+    font-variant-numeric: tabular-nums;
+}
+
+.books td {
+    padding: 2px 10px;
+    text-align: left;
+}
+
+.books td:last-child {
+    text-align: right;
+}
+
+.books tr.total td {
+    border-top: 1px solid rgba(255, 255, 255, 0.3);
+    font-weight: 800;
+}
+
+.pos {
+    color: var(--success);
+}
+
+.neg {
+    color: var(--danger);
+}
+
+.hint-line {
+    font-size: 0.85rem;
+    opacity: 0.85;
+}
+
+.tabs {
+    display: flex;
+    justify-content: center;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin-top: var(--space-sm);
+}
+
+.panel {
+    max-width: 800px;
+    margin: var(--space-xs) auto 0;
+    background: var(--bg-panel);
+    border: 1px solid var(--border-soft);
+    border-radius: var(--radius);
+    padding: var(--space-sm);
+}
+
+.panel .row {
+    display: flex;
+    align-items: center;
+    gap: var(--space-sm);
+    padding: 6px 4px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+    flex-wrap: wrap;
+}
+
+.panel .ic {
+    font-size: 1.5rem;
+    width: 1.6em;
+    text-align: center;
+}
+
+.panel .nm {
+    flex: 1 1 150px;
+    font-weight: 700;
+    text-align: left;
+}
+
+.panel small {
+    display: block;
+    font-weight: 500;
+    font-size: 0.75rem;
+    opacity: 0.75;
+}
+
+.panel input[type="range"] {
+    flex: 1 1 160px;
+    accent-color: var(--accent-purple);
+}
+
+.panel .pr {
+    min-width: 8.5em;
+    text-align: right;
+    font-weight: 800;
+    font-variant-numeric: tabular-nums;
+}
+
+.panel button.buy {
+    margin: 0;
+    padding: 5px 12px;
+    font-size: 0.85rem;
+}
+
+.panel .owned {
+    color: var(--success);
+    font-weight: 700;
+}
+
+.panel .note {
+    font-size: 0.8rem;
+    opacity: 0.75;
+    margin: 0.5em 0 0;
+}
+
+button.reset-cafe {
+    margin-top: var(--space-sm);
+    font-size: 0.75rem;
+    padding: 4px 10px;
+    opacity: 0.7;
+    background: linear-gradient(135deg, var(--danger), var(--accent-pink));
+}
+
+.panel button:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+    filter: grayscale(0.6);
+}

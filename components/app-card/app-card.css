@@ -1,0 +1,94 @@
+/* Poki-style corner widget: app logo on top, Menu + Settings split evenly
+   underneath by a divider — replaces the old standalone hamburger button. */
+
+.app-card {
+    position: fixed;
+    top: var(--space-md);
+    left: var(--space-md);
+    z-index: 1000;
+    display: flex;
+    flex-direction: column;
+    width: clamp(64px, 16vw, 84px);
+    border-radius: calc(var(--radius) * 1.1);
+    overflow: hidden;
+    background: var(--bg-panel);
+    border: var(--border-width) solid rgba(8, 6, 20, 0.55);
+    box-shadow:
+        0 5px 0 var(--press-shadow),
+        0 8px 14px rgba(0, 0, 0, 0.35);
+}
+
+.app-card-logo {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: var(--space-sm) 0;
+}
+
+/* The wordmark is a wide graphic (not a square badge), so it's sized by
+   width with height following to keep its own proportions — a fixed square
+   box would squish it. No border-radius: it's transparent-background
+   artwork, not a filled square that needs corner-rounding. */
+.app-card-logo img {
+    display: block;
+    width: 88%;
+    height: auto;
+}
+
+.app-card-actions {
+    flex: 1;
+    display: flex;
+    border-top: 2px solid var(--border-soft);
+}
+
+.app-card-btn {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    background: transparent;
+    border: none;
+    margin: 0;
+    padding: var(--space-xs) 0;
+    box-shadow: none;
+    border-radius: 0;
+    font-size: 1.4rem;
+    line-height: 1;
+}
+
+.app-card-btn:not(:last-child) {
+    border-right: 2px solid var(--border-soft);
+}
+
+.app-card-btn:hover {
+    background: var(--bg-panel-alt);
+    filter: none;
+}
+
+.app-card-btn:active {
+    transform: none;
+}
+
+/* On the hub, the card is moved into .game-grid as its first tile (see
+   hub-view.ts) instead of floating fixed over the corner — sized like any
+   other 1x1 tile instead of its own small clamp() width. Everything else
+   (logo size, the even logo/actions split, button size) matches the fixed
+   corner widget exactly, so the card looks the same in both places. */
+.app-card.in-grid {
+    position: static;
+    width: 100%;
+    height: 100%;
+}
+
+#menuToggle {
+    flex-direction: column;
+}
+
+.menu-toggle-bar {
+    width: 40%;
+    height: 4px;
+    border-radius: 2px;
+    background: var(--text-primary);
+}

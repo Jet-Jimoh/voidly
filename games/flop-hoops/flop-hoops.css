@@ -1,0 +1,51 @@
+#modeHint {
+    margin-bottom: 0.5em;
+}
+
+#score {
+    font-size: clamp(1.4rem, 1.2rem + 1vw, 2rem);
+    font-weight: bold;
+    margin: var(--space-xs) 0 0;
+}
+
+.canvas-wrap {
+    position: relative;
+    width: 100%;
+    /* Fill the space freed by moving the touch controls onto the game:
+       as wide as the window height allows. */
+    max-width: min(1200px, calc((100vh - 300px) * (16 / 9)));
+    max-width: min(1200px, calc((100dvh - 300px) * (16 / 9)));
+    margin: var(--space-md) auto 0;
+    container-type: inline-size;
+}
+
+canvas {
+    display: block;
+    width: 100%;
+    height: auto;
+    aspect-ratio: 16 / 9;
+    background-color: var(--bg-void);
+    border-radius: var(--radius);
+    border: var(--border-width) solid var(--accent-purple);
+    box-shadow: var(--shadow-glow);
+    touch-action: none;
+}
+
+#tally {
+    color: var(--text-secondary);
+    font-size: clamp(0.8rem, 0.75rem + 0.3vw, 0.95rem);
+    margin: var(--space-xs) 0 0;
+}
+
+.mode-btn.active {
+    outline: var(--border-width) solid var(--accent-purple-light);
+    outline-offset: 2px;
+}
+
+#difficultyRow.hidden {
+    display: none;
+}
+
+#quitBtn.hidden {
+    display: none;
+}

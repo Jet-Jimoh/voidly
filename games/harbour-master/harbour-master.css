@@ -1,0 +1,30 @@
+#hint { margin-bottom: 0.4em; }
+.canvas-wrap { position: relative; width: 100%; max-width: 560px; margin: var(--space-sm) auto 0; container-type: inline-size; }
+canvas { display: block; width: 100%; height: auto; aspect-ratio: 1; border-radius: var(--radius); border: var(--border-width) solid var(--accent-purple); box-shadow: var(--shadow-glow); touch-action: none; background: #3a9bd5; }
+
+.game-popup-card { max-height: 97%; overflow-y: auto; width: min(94%, 520px); padding: 10px 12px; gap: 4px; }
+.game-popup-card .big { font-size: 1.25rem; font-weight: 800; margin: 0; }
+.game-popup-card .small { margin: 0; font-size: 0.8rem; opacity: 0.85; }
+.game-popup-card h3 { margin: 4px 0 0; font-size: 0.85rem; width: 100%; text-align: left; }
+.game-popup-card h3 small { font-weight: 500; opacity: 0.7; font-size: 0.7rem; }
+.hm-cash { margin: 2px 0; font-size: 1.15rem; font-weight: 900; color: #15803d; }
+.hm-cash small { font-size: 0.72rem; color: var(--text-secondary); font-weight: 600; }
+.hm-berths, .hm-ups, .hm-ports { display: grid; gap: 4px; width: 100%; }
+.hm-berths { grid-template-columns: repeat(auto-fill, minmax(78px, 1fr)); }
+.hm-ups { grid-template-columns: repeat(3, 1fr); }
+.hm-ports { grid-template-columns: repeat(5, 1fr); }
+.game-popup-card button.hm-berth, .game-popup-card button.hm-up, .game-popup-card button.hm-port {
+    margin: 0; padding: 4px 4px; font-size: 0.72rem; line-height: 1.15; display: flex; flex-direction: column; align-items: center; min-height: 0;
+}
+.hm-berth { border-left: 6px solid var(--c, #94a3b8) !important; }
+.hm-berth.empty { opacity: 0.85; border-left-style: dashed !important; }
+.hm-berth b { font-size: 0.8rem; }
+.hm-up small, .hm-port small { font-size: 0.62rem; opacity: 0.85; font-weight: 600; }
+.hm-up span { font-size: 0.7rem; font-weight: 800; }
+.hm-port.here { outline: 3px solid #f2b705; outline-offset: 1px; }
+.game-popup-card #go { margin: 2px 0 4px; }
+
+@container (max-width: 420px) {
+    .hm-ups { grid-template-columns: repeat(2, 1fr); }
+    .hm-ports { grid-template-columns: repeat(3, 1fr); }
+}

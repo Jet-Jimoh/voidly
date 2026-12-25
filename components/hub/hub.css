@@ -1,0 +1,118 @@
+/* Hub fills the whole window edge-to-edge — no page padding, no title. */
+body.hub-open {
+    padding: 0;
+}
+
+.hub-shell {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    width: 100%;
+}
+
+/* Masonry-style catalog grid (Poki-esque): most tiles are uniform 1x1
+   squares, a handful of "featured" games span 2x2 or 3x3. `dense` packs
+   normal tiles into any gaps a bigger tile leaves behind instead of
+   leaving holes. */
+.game-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
+    grid-auto-rows: 130px;
+    grid-auto-flow: dense;
+    gap: var(--space-xs);
+    padding: var(--space-xs);
+    width: 100%;
+}
+
+/* Phones: always three square columns, so a 3x3 tile spans the screen. */
+@media (max-width: 560px) {
+    .game-grid {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        grid-auto-rows: calc((100vw - 4 * var(--space-xs)) / 3);
+    }
+}
+
+.game-btn {
+    position: relative;
+    overflow: hidden;
+    width: 100%;
+    height: 100%;
+    min-height: unset;
+    margin: 0;
+    display: block;
+    text-align: center;
+    line-height: 1.15;
+    padding: 0;
+    font-size: clamp(0.75rem, 0.65rem + 0.6vw, 0.95rem);
+}
+
+.game-btn.size-md {
+    grid-column: span 2;
+    grid-row: span 2;
+    font-size: clamp(0.95rem, 0.8rem + 1vw, 1.25rem);
+}
+
+.game-btn.size-lg {
+    grid-column: span 3;
+    grid-row: span 3;
+    font-size: clamp(1.1rem, 0.9rem + 1.4vw, 1.6rem);
+}
+
+/* Picture filling the tile, with the name on a dark fade along the bottom. */
+.game-thumb {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    pointer-events: none;
+    transition: transform 0.2s ease;
+}
+
+.game-btn:hover .game-thumb,
+.game-btn:focus-visible .game-thumb {
+    transform: scale(1.06);
+}
+
+.game-name {
+    position: absolute;
+    inset: auto 0 0;
+    padding: 1.3em 6px 0.45em;
+    background: linear-gradient(transparent, rgba(10, 8, 23, 0.88) 55%);
+    text-shadow: 0 1px 3px rgba(0, 0, 0, 0.8);
+    pointer-events: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .game-thumb { transition: none; }
+}
+
+.game-btn:disabled {
+    background: var(--bg-panel-alt);
+    color: var(--text-dim);
+    cursor: not-allowed;
+    box-shadow: none;
+}
+
+.game-btn:disabled:hover {
+    transform: none;
+    filter: none;
+    box-shadow: none;
+}
+
+/* Fullscreen host for the currently-mounted game's Shadow DOM.
+   No background here on purpose — it stays transparent so the body's
+   gradient (set in theme.css) shows through, matching the hub. */
+.game-host {
+    position: fixed;
+    inset: 0;
+    width: 100vw;
+    height: 100vh;
+    z-index: 900;
+    overflow: auto;
+}
+
+/* Prevent the hub page from scrolling behind the fullscreen game */
+body.game-open {
+    overflow: hidden;
+}

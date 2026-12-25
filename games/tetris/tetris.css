@@ -1,0 +1,53 @@
+.tetris-layout {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    align-items: flex-start;
+    gap: var(--space-md);
+    margin-top: var(--space-md);
+    width: 100%;
+}
+
+.canvas-wrap {
+    position: relative;
+    width: 100%;
+    /* Fill the space freed by moving the touch controls onto the game:
+       as wide as the window height allows. */
+    max-width: min(440px, calc((100vh - 200px) * (1 / 2)));
+    max-width: min(440px, calc((100dvh - 200px) * (1 / 2)));
+    margin: 0;
+    container-type: inline-size;
+}
+
+#gameCanvas {
+    display: block;
+    width: 100%;
+    height: auto;
+    aspect-ratio: 1 / 2;
+    background-color: var(--bg-void);
+    border-radius: var(--radius);
+    border: var(--border-width) solid var(--accent-purple);
+    box-shadow: var(--shadow-glow);
+}
+
+.next-panel {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    padding-top: var(--space-xs);
+}
+
+.next-label {
+    margin: 0;
+    font-size: clamp(0.8rem, 0.75rem + 0.3vw, 0.95rem);
+    color: var(--text-secondary);
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+}
+
+#nextCanvas {
+    display: block;
+    width: 96px;
+    height: 96px;
+}

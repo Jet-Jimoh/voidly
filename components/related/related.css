@@ -1,0 +1,21 @@
+/* Similar games in the empty margins beside the one being played. */
+.related {
+    position: fixed;
+    z-index: 901; /* just above .game-host */
+    display: grid;
+    gap: 8px;
+}
+
+.related.left { left: 8px; }
+.related.right { right: 8px; }
+
+.related .game-btn {
+    font-size: 0.8rem;
+    opacity: 0.85;
+    transition: opacity 0.15s ease;
+}
+
+.related .game-btn:hover,
+.related .game-btn:focus-visible { opacity: 1; }
+
+.related:empty { display: none; }

@@ -1,0 +1,175 @@
+#hint {
+    margin-bottom: 0.5em;
+}
+
+.canvas-wrap {
+    position: relative;
+    width: 100%;
+    max-width: 1000px;
+    margin: var(--space-sm) auto 0;
+    container-type: inline-size;
+}
+
+canvas {
+    display: block;
+    width: 100%;
+    height: auto;
+    aspect-ratio: 5 / 3;
+    background-color: #0e4a7a;
+    border-radius: var(--radius);
+    border: var(--border-width) solid var(--accent-purple);
+    box-shadow: var(--shadow-glow);
+    touch-action: none;
+}
+
+.ct-dock {
+    position: absolute;
+    left: 50%;
+    bottom: 12px;
+    transform: translateX(-50%);
+    z-index: 1;
+    margin: 0;
+    padding: 6px 18px;
+    font-size: 0.9rem;
+}
+
+.ct-dock.hidden,
+.ct-port.hidden,
+#continueBtn.hidden {
+    display: none;
+}
+
+.page-shell:has(#popup:not(.hidden)) .ct-dock {
+    display: none;
+}
+
+.ct-port {
+    position: absolute;
+    inset: 0;
+    z-index: 2;
+    background: color-mix(in srgb, var(--bg-panel) 96%, transparent);
+    border-radius: var(--radius);
+    padding: 10px 14px;
+    overflow-y: auto;
+    text-align: center;
+}
+
+.ct-port h3 {
+    margin: 0 0 2px;
+}
+
+.ct-sub {
+    margin: 0 0 6px;
+    opacity: 0.85;
+    font-size: 0.85rem;
+}
+
+.ct-market {
+    margin: 0 auto 8px;
+    border-collapse: collapse;
+    font-size: 0.85rem;
+}
+
+.ct-market th,
+.ct-market td {
+    padding: 2px 8px;
+    text-align: left;
+}
+
+.ct-market th {
+    opacity: 0.7;
+    font-weight: 600;
+}
+
+.ct-market i {
+    display: inline-block;
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    margin-right: 5px;
+}
+
+.ct-market button,
+.ct-row button {
+    margin: 0 2px;
+    padding: 3px 9px;
+    font-size: 0.75rem;
+}
+
+.ct-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    justify-content: center;
+    margin-top: 6px;
+}
+
+.ct-row small {
+    opacity: 0.8;
+    font-weight: 500;
+}
+
+.ct-good,
+.ct-bad {
+    font-size: 0.65rem;
+    font-weight: 700;
+    padding: 0 4px;
+    border-radius: 4px;
+}
+
+.ct-good {
+    background: #166534;
+}
+
+.ct-bad {
+    background: #9a3412;
+}
+
+@container (max-width: 640px) {
+    .ct-port {
+        padding: 4px 6px;
+    }
+
+    .ct-port h3 {
+        font-size: 0.9rem;
+    }
+
+    .ct-sub,
+    .ct-market {
+        font-size: 0.62rem;
+    }
+
+    .ct-market th,
+    .ct-market td {
+        padding: 1px 3px;
+    }
+
+    .ct-market button,
+    .ct-row button {
+        font-size: 0.55rem;
+        padding: 2px 4px;
+        box-shadow: none;
+    }
+
+    .ct-row {
+        margin-top: 2px;
+        gap: 3px;
+    }
+
+    .ct-dock {
+        font-size: 0.7rem;
+        padding: 3px 10px;
+        bottom: 6px;
+    }
+
+    .game-popup-card {
+        padding: 4px;
+        font-size: 0.8rem;
+    }
+
+    .popup-buttons button {
+        padding: 4px 10px;
+        font-size: 0.75rem;
+        box-shadow: none;
+    }
+}

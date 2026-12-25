@@ -1,0 +1,180 @@
+#hint {
+    margin-bottom: 0.5em;
+}
+
+.canvas-wrap {
+    position: relative;
+    width: 100%;
+    max-width: 1000px;
+    margin: var(--space-sm) auto 0;
+    container-type: inline-size;
+}
+
+canvas {
+    display: block;
+    width: 100%;
+    height: auto;
+    aspect-ratio: 5 / 3;
+    background-color: #b5562e;
+    border-radius: var(--radius);
+    border: var(--border-width) solid var(--accent-purple);
+    box-shadow: var(--shadow-glow);
+    touch-action: none;
+}
+
+/* Build menu overlaid along the bottom of the map */
+.rh-bar {
+    position: absolute;
+    left: 50%;
+    bottom: 8px;
+    transform: translateX(-50%);
+    z-index: 1;
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    padding: 5px 7px;
+    background: rgba(10, 8, 23, 0.78);
+    border: 1px solid rgba(139, 92, 246, 0.45);
+    border-radius: 12px;
+    max-width: calc(100% - 16px);
+    flex-wrap: nowrap;
+}
+
+.page-shell:has(#popup:not(.hidden)) .rh-bar {
+    display: none;
+}
+
+.rh-builds {
+    display: inline-flex;
+    gap: 4px;
+}
+
+.rh-bar button {
+    margin: 0;
+    padding: 4px 8px;
+    font-size: 0.78rem;
+    white-space: nowrap;
+}
+
+.rh-bar button small {
+    font-size: 0.65rem;
+    margin-left: 1px;
+}
+
+.rh-bar button.active {
+    outline: 3px solid #fde047;
+    outline-offset: 1px;
+}
+
+.rh-bar button:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+}
+
+.rh-panel {
+    position: absolute;
+    top: 46px;
+    right: 8px;
+    z-index: 1;
+    background: rgba(10, 8, 23, 0.86);
+    border: 1px solid rgba(253, 224, 71, 0.5);
+    border-radius: 10px;
+    padding: 8px 10px;
+    font-size: 0.85rem;
+    text-align: left;
+    max-width: 270px;
+}
+
+.rh-panel.hidden {
+    display: none;
+}
+
+.rh-panel small {
+    display: block;
+    opacity: 0.85;
+    margin: 2px 0 6px;
+}
+
+.rh-panel .row {
+    display: flex;
+    gap: 6px;
+}
+
+.rh-panel button {
+    margin: 0;
+    padding: 4px 10px;
+    font-size: 0.8rem;
+}
+
+.setup-row {
+    display: flex;
+    justify-content: center;
+    gap: 6px;
+    margin: 4px 0 10px;
+}
+
+.setup-btn {
+    margin: 0;
+    padding: 5px 12px;
+    font-size: 0.85rem;
+}
+
+.setup-btn.active {
+    outline: 3px solid #fde047;
+    outline-offset: 2px;
+}
+
+#continueBtn.hidden {
+    display: none;
+}
+
+@container (max-width: 640px) {
+    .rh-bar {
+        bottom: 4px;
+        padding: 3px 4px;
+        gap: 2px;
+    }
+
+    .rh-builds {
+        gap: 2px;
+    }
+
+    .rh-bar button {
+        font-size: 0.55rem;
+        padding: 2px 3px;
+        box-shadow: none;
+    }
+
+    .rh-panel {
+        top: 42px;
+        font-size: 0.7rem;
+        padding: 5px 7px;
+        max-width: 200px;
+    }
+
+    .rh-panel button {
+        font-size: 0.65rem;
+        padding: 2px 7px;
+        box-shadow: none;
+    }
+
+    .game-popup {
+        padding: 4px;
+    }
+
+    .game-popup-card {
+        padding: 4px;
+        font-size: 0.8rem;
+    }
+
+    .game-popup-card p {
+        margin-bottom: 3px;
+    }
+
+    .setup-btn,
+    .popup-buttons button {
+        padding: 4px 10px;
+        font-size: 0.75rem;
+        box-shadow: none;
+    }
+}

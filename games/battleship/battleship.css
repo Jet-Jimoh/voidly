@@ -1,0 +1,155 @@
+.bs-boards {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: var(--space-lg);
+    width: 100%;
+    margin-top: var(--space-md);
+}
+
+.bs-board-wrap h2 {
+    font-size: clamp(0.95rem, 0.85rem + 0.4vw, 1.1rem);
+    color: var(--text-secondary);
+    margin: 0 0 var(--space-xs);
+}
+
+.bs-board {
+    display: grid;
+    grid-template-columns: repeat(10, 1fr);
+    grid-template-rows: repeat(10, 1fr);
+    gap: 3px;
+    width: min(88vw, 340px);
+    aspect-ratio: 1;
+    padding: clamp(4px, 1.5vw, 8px);
+    background: var(--bg-panel);
+    border: var(--border-width) solid var(--border-soft);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow-glow);
+}
+
+/* Enemy Waters is the board you actually tap — on phones, shrink Your Fleet
+   (reference-only) and give the tappable board almost the full width so
+   cells are as large as possible for accurate taps. */
+@media (max-width: 480px) {
+    .bs-board:not(.enemy) {
+        width: min(70vw, 260px);
+    }
+
+    .bs-board.enemy {
+        width: min(96vw, 420px);
+        gap: 2px;
+    }
+}
+
+.bs-cell {
+    background: var(--bg-panel-alt);
+    border-radius: calc(var(--radius) * 0.3);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: clamp(0.7rem, 3vw, 1rem);
+}
+
+.bs-board.enemy .bs-cell {
+    cursor: pointer;
+}
+
+.bs-board.enemy .bs-cell:hover,
+.bs-board.enemy .bs-cell:active {
+    box-shadow: 0 0 0 2px var(--accent-purple-light) inset;
+}
+
+.bs-cell.ship {
+    background: var(--accent-purple-dim);
+}
+
+.bs-cell.hit {
+    background: var(--danger);
+}
+
+.bs-cell.miss {
+    background: var(--bg-void);
+    color: var(--text-dim);
+}
+
+.bs-cell.sunk {
+    background: #7a1030;
+}
+
+#message {
+    min-height: 1.75em;
+    font-weight: bold;
+}
+
+#tally {
+    color: var(--text-secondary);
+    font-size: clamp(0.8rem, 0.75rem + 0.3vw, 0.95rem);
+}
+
+.mode-btn.active {
+    outline: var(--border-width) solid var(--accent-purple-light);
+    outline-offset: 2px;
+}
+
+/* --- Real board look: grey plastic case, peg holes, ships and red/white pegs --- */
+.bs-board {
+    background: linear-gradient(160deg, #64748b, #475569);
+    border: clamp(6px, 1.6vw, 10px) solid #334155;
+    border-radius: 10px;
+    box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.25),
+        0 10px 22px rgba(0, 0, 0, 0.5);
+}
+
+.bs-board.enemy {
+    background: linear-gradient(160deg, #2563eb, #1e40af);
+}
+
+.bs-cell {
+    position: relative;
+    background: radial-gradient(circle, #1e293b 0 22%, transparent 24%), rgba(255, 255, 255, 0.06);
+    border-radius: 3px;
+    font-size: 0; /* the pegs below replace the text markers */
+}
+
+.bs-cell.ship {
+    background: radial-gradient(circle, #1e293b 0 18%, transparent 20%), linear-gradient(180deg, #9ca3af, #6b7280);
+    border-radius: 2px;
+}
+
+.bs-cell.hit,
+.bs-cell.miss,
+.bs-cell.sunk {
+    background: radial-gradient(circle, #1e293b 0 22%, transparent 24%), rgba(255, 255, 255, 0.06);
+}
+
+.bs-cell.ship.hit,
+.bs-cell.ship.sunk {
+    background: linear-gradient(180deg, #9ca3af, #6b7280);
+}
+
+.bs-cell.hit::after,
+.bs-cell.miss::after,
+.bs-cell.sunk::after {
+    content: "";
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 52%;
+    height: 52%;
+    transform: translate(-50%, -50%);
+    border-radius: 50%;
+    box-shadow: 0 2px 2px rgba(0, 0, 0, 0.5);
+}
+
+.bs-cell.hit::after {
+    background: radial-gradient(circle at 35% 30%, #fecaca, #ef4444 45%, #991b1b);
+}
+
+.bs-cell.sunk::after {
+    background: radial-gradient(circle at 35% 30%, #fca5a5, #b91c1c 50%, #450a0a);
+}
+
+.bs-cell.miss::after {
+    background: radial-gradient(circle at 35% 30%, #ffffff, #e2e8f0 55%, #94a3b8);
+}

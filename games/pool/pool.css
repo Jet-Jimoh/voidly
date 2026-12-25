@@ -1,0 +1,39 @@
+#hint {
+    margin-bottom: 0.5em;
+}
+
+#status {
+    font-size: clamp(1.05rem, 1rem + 0.5vw, 1.3rem);
+    font-weight: bold;
+    margin: var(--space-xs) 0 0;
+}
+
+.canvas-wrap {
+    position: relative;
+    width: 100%;
+    max-width: 880px;
+    margin: var(--space-md) auto 0;
+    container-type: inline-size;
+}
+
+canvas {
+    display: block;
+    width: 100%;
+    height: auto;
+    aspect-ratio: 16 / 9;
+    background-color: var(--bg-void);
+    border-radius: var(--radius);
+    border: var(--border-width) solid var(--accent-purple);
+    box-shadow: var(--shadow-glow);
+    touch-action: none;
+    cursor: crosshair;
+}
+
+.mode-btn.active {
+    outline: var(--border-width) solid var(--accent-purple-light);
+    outline-offset: 2px;
+}
+
+#difficultyRow.hidden {
+    display: none;
+}

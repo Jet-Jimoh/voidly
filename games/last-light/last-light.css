@@ -1,0 +1,91 @@
+.canvas-wrap {
+    position: relative;
+    width: 100%;
+    max-width: 880px;
+    margin: var(--space-md) auto 0;
+    container-type: inline-size;
+}
+canvas {
+    display: block;
+    width: 100%;
+    height: auto;
+    aspect-ratio: 8 / 5;
+    background-color: var(--bg-void);
+    border-radius: var(--radius);
+    border: var(--border-width) solid var(--accent-purple);
+    box-shadow: var(--shadow-glow);
+    touch-action: none;
+    cursor: default;
+}
+
+#hint {
+    margin-bottom: 0.5em;
+}
+
+#statusLine {
+    font-weight: bold;
+    margin: var(--space-xs) 0 0;
+    font-variant-numeric: tabular-nums;
+}
+
+.levelup {
+    position: absolute;
+    inset: 0;
+    z-index: 4;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-sm);
+    padding: var(--space-md);
+    background: rgba(10, 8, 23, 0.82);
+    border-radius: var(--radius);
+}
+
+.levelup.hidden {
+    display: none;
+}
+
+.lu-title {
+    margin: 0;
+    font-size: 1.4rem;
+    font-weight: bold;
+    color: #fde68a;
+}
+
+.lu-choices {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-xs);
+    width: min(100%, 440px);
+}
+
+.lu-choice {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin: 0;
+    padding: 0.6em 0.9em;
+    text-align: left;
+}
+
+.lu-icon {
+    font-size: 1.6rem;
+    width: 1.6em;
+    text-align: center;
+}
+
+.lu-text {
+    display: flex;
+    flex-direction: column;
+}
+
+.lu-name {
+    font-weight: bold;
+}
+
+.lu-desc {
+    font-size: 0.85rem;
+    font-weight: normal;
+    opacity: 0.85;
+}

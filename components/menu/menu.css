@@ -1,0 +1,117 @@
+/* Persistent side-menu chrome, lives outside #app so it survives SPA route
+   swaps and is available both on the hub and inside a running game. The
+   toggle button itself lives in the app-card widget (see app-card.css) —
+   this file only styles the backdrop + drawer it opens. */
+
+.menu-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(8, 6, 20, 0.6);
+    z-index: 1050;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.2s ease;
+}
+
+.menu-backdrop.visible {
+    opacity: 1;
+    pointer-events: auto;
+}
+
+.side-menu {
+    position: fixed;
+    top: 0;
+    left: 0;
+    height: 100vh;
+    width: min(88vw, 360px);
+    background: var(--bg-panel);
+    border-right: var(--border-width) solid var(--accent-purple);
+    box-shadow: var(--shadow-glow);
+    z-index: 1080;
+    display: flex;
+    flex-direction: column;
+    transform: translateX(-100%);
+    transition: transform 0.25s ease;
+    overflow-y: auto;
+}
+
+.side-menu.open {
+    transform: translateX(0);
+}
+
+.side-menu-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: var(--space-md);
+    border-bottom: var(--border-width) solid var(--border-soft);
+}
+
+.side-menu-header h2 {
+    margin: 0;
+    font-size: 1.2rem;
+    color: var(--text-primary);
+}
+
+.menu-close {
+    width: 2.25rem;
+    height: 2.25rem;
+    padding: 0;
+    margin: 0;
+    font-size: 1.3rem;
+    line-height: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.side-menu-body {
+    padding: var(--space-md);
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-md);
+}
+
+.menu-search {
+    width: 100%;
+    margin: 0;
+}
+
+.menu-section h3 {
+    margin: 0 0 var(--space-xs);
+    font-size: 0.8rem;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    color: var(--text-secondary);
+}
+
+/* Search results and recent games: square picture tiles, three across. */
+.menu-list {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--space-xs);
+}
+
+.menu-list .game-btn {
+    height: auto;
+    aspect-ratio: 1;
+    font-size: 0.72rem;
+}
+
+.menu-list .menu-empty {
+    grid-column: 1 / -1;
+}
+
+.menu-empty {
+    color: var(--text-dim);
+    font-size: 0.85rem;
+    margin: 0;
+}
+
+.menu-hidden {
+    display: none !important;
+}
+
+body.menu-open {
+    overflow: hidden;
+}

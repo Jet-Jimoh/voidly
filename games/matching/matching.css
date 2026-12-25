@@ -1,0 +1,65 @@
+.diff-btn.active {
+    outline: var(--border-width) solid var(--accent-purple-light);
+    outline-offset: 2px;
+}
+
+.board {
+    /* Fixed tile size (not derived from container width / column count) so
+       cards are the same size on every difficulty — the board just gets
+       wider as columns are added, capped and made scrollable so a 7-wide
+       hard board can't break the page on narrow screens. */
+    --tile-size: clamp(52px, 10vw, 92px);
+
+    display: grid;
+    grid-template-columns: repeat(var(--cols, 4), var(--tile-size));
+    grid-auto-rows: var(--tile-size);
+    gap: clamp(6px, 1.5vw, 12px);
+    width: fit-content;
+    max-width: 96vw;
+    margin: var(--space-md) auto 0;
+    overflow-x: auto;
+    padding-bottom: var(--space-xs);
+}
+
+/* On phone-width screens, shrink tiles further so even the 7-wide hard
+   board fits without needing a horizontal scroll. */
+@media (max-width: 480px) {
+    .board {
+        --tile-size: clamp(30px, 12vw, 52px);
+        gap: 4px;
+    }
+}
+
+.card {
+    width: var(--tile-size);
+    height: var(--tile-size);
+    background-color: var(--bg-panel);
+    border: var(--border-width) solid var(--border-soft);
+    color: transparent;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: var(--radius);
+    cursor: pointer;
+    font-size: clamp(1rem, 4vw, 1.9rem);
+    transition: background-color 0.3s, color 0.3s, box-shadow 0.3s;
+}
+
+.flipped {
+    background: linear-gradient(135deg, var(--accent-purple), var(--accent-blue));
+    color: #fff;
+    box-shadow: var(--shadow-glow);
+}
+
+.matched {
+    background: linear-gradient(135deg, var(--accent-cyan), var(--success));
+    color: var(--bg-void);
+}
+
+#result,
+#stats {
+    margin-top: var(--space-md);
+    font-size: clamp(0.95rem, 0.85rem + 0.4vw, 1.1rem);
+    font-weight: bold;
+    color: var(--accent-purple-light);
+}

@@ -1,0 +1,129 @@
+.board-2048 {
+    position: relative;
+    width: min(92vw, 420px);
+    aspect-ratio: 1;
+    margin: var(--space-md) auto 0;
+    padding: clamp(6px, 2vw, 10px);
+    background: var(--bg-panel);
+    border: var(--border-width) solid var(--border-soft);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow-glow);
+    box-sizing: border-box;
+    touch-action: none;
+    container-type: inline-size;
+}
+
+/* Tiles (and the static empty-slot backdrop) are absolutely positioned as
+   percentages of the board, driven by --row/--col custom properties, so
+   moving a tile is just a left/top change on the same DOM node — which is
+   what makes the slide transition below actually animate. */
+.cell-bg,
+.tile {
+    position: absolute;
+    width: 25%;
+    height: 25%;
+    left: calc(var(--col, 0) * 25%);
+    top: calc(var(--row, 0) * 25%);
+    padding: clamp(3px, 1vw, 6px);
+    box-sizing: border-box;
+    background-clip: content-box;
+    border-radius: calc(var(--radius) * 0.8);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.cell-bg {
+    background: var(--bg-panel-alt);
+    opacity: 0.5;
+}
+
+.tile {
+    z-index: 1;
+    background: var(--bg-panel-alt);
+    font-size: clamp(1rem, 4.5vw, 1.6rem);
+    font-weight: bold;
+    color: var(--text-primary);
+    transition: left 120ms ease, top 120ms ease, background 0.15s ease;
+}
+
+@keyframes tile-pop {
+    0% {
+        transform: scale(0.75);
+    }
+
+    60% {
+        transform: scale(1.1);
+    }
+
+    100% {
+        transform: scale(1);
+    }
+}
+
+.tile.tile-new,
+.tile.tile-merged {
+    animation: tile-pop 160ms ease;
+}
+
+.tile-lvl-1 {
+    background: #eee4da;
+    color: #776e65;
+}
+
+.tile-lvl-2 {
+    background: #ede0c8;
+    color: #776e65;
+}
+
+.tile-lvl-3 {
+    background: #f2b179;
+    color: #4a2f1c;
+}
+
+.tile-lvl-4 {
+    background: #f59563;
+    color: #4a2f1c;
+}
+
+.tile-lvl-5 {
+    background: #f67c5f;
+    color: #4a2f1c;
+}
+
+.tile-lvl-6 {
+    background: #f65e3b;
+    color: #4a2f1c;
+}
+
+.tile-lvl-7 {
+    background: #edcf72;
+    color: #4a2f1c;
+}
+
+.tile-lvl-8 {
+    background: #edcc61;
+    color: #4a2f1c;
+}
+
+.tile-lvl-9 {
+    background: #edc850;
+    color: #4a2f1c;
+    box-shadow: 0 0 18px rgba(237, 197, 63, 0.55);
+}
+
+.tile-lvl-10 {
+    background: #edc53f;
+    color: #f9f6f2;
+    box-shadow: 0 0 18px rgba(237, 197, 63, 0.55);
+}
+
+.tile-lvl-11 {
+    background: #3c3a32;
+    color: #f9f6f2;
+}
+
+#message {
+    min-height: 1.75em;
+    font-weight: bold;
+}

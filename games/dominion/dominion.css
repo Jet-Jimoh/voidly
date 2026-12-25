@@ -1,0 +1,170 @@
+#hint {
+    margin-bottom: 0.5em;
+}
+
+.canvas-wrap {
+    position: relative;
+    width: 100%;
+    max-width: 1000px;
+    margin: var(--space-md) auto 0;
+    container-type: inline-size;
+}
+
+canvas {
+    display: block;
+    width: 100%;
+    height: auto;
+    aspect-ratio: 5 / 3;
+    background-color: #1d4ed8;
+    border-radius: var(--radius);
+    border: var(--border-width) solid var(--accent-purple);
+    box-shadow: var(--shadow-glow);
+    touch-action: none;
+    cursor: crosshair;
+    touch-action: none;
+}
+
+.dom-controls {
+    /* Overlaid on the bottom of the map; the map can be dragged out from under it. */
+    position: absolute;
+    left: 50%;
+    bottom: 8px;
+    transform: translateX(-50%);
+    z-index: 1;
+    width: fit-content;
+    max-width: calc(100% - 16px);
+    display: grid;
+    justify-items: center;
+    gap: 4px;
+    padding: 5px 10px 6px;
+    background: rgba(10, 8, 23, 0.78);
+    border: 1px solid rgba(139, 92, 246, 0.45);
+    border-radius: 12px;
+    backdrop-filter: blur(4px);
+    font-size: 0.85rem;
+}
+
+.page-shell:has(#popup:not(.hidden)) .dom-controls {
+    display: none;
+}
+
+.setup-label {
+    font-size: 0.8rem;
+    font-weight: 700;
+    opacity: 0.75;
+    margin-top: var(--space-xs);
+}
+
+.setup-row {
+    margin-bottom: 4px;
+}
+
+.setup-btn {
+    padding: 5px 12px;
+    font-size: 0.85rem;
+}
+
+.setup-btn.active {
+    outline: 3px solid #fde047;
+    outline-offset: 2px;
+}
+
+.dom-controls button {
+    margin: 0;
+}
+
+.dom-controls button.active {
+    outline: 3px solid #fde047;
+    outline-offset: 2px;
+}
+
+.dom-controls button:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+}
+
+.dom-controls .build-bar {
+    flex-wrap: nowrap;
+}
+
+
+.ratio {
+    font-size: 0.8rem;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-weight: 700;
+}
+
+.ratio input {
+    width: 140px;
+    accent-color: var(--accent-purple);
+}
+
+.mode-label {
+    color: #fde047;
+    font-weight: 700;
+    font-size: 0.9rem;
+}
+
+.build-bar {
+    display: inline-flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 6px;
+}
+
+.build-bar button,
+.missile-btn {
+    padding: 4px 8px;
+    font-size: 0.78rem;
+}
+
+.missile-btn {
+    background: linear-gradient(135deg, #dc2626, #f97316);
+}
+
+.build-bar button,
+.missile-btn {
+    white-space: nowrap;
+}
+
+/* Small screens: a slim strip — icons and prices only, so the map stays visible. */
+@container (max-width: 640px) {
+    .dom-controls {
+        bottom: 4px;
+        padding: 3px 6px 4px;
+        gap: 2px;
+        border-radius: 8px;
+    }
+
+    .dom-controls .rl,
+    .dom-controls .bn {
+        display: none;
+    }
+
+    .dom-controls .ratio {
+        font-size: 0.62rem;
+        gap: 4px;
+    }
+
+    .dom-controls .ratio input {
+        width: 90px;
+    }
+
+    .dom-controls .build-bar {
+        flex-wrap: nowrap;
+        gap: 3px;
+    }
+
+    .dom-controls .build-bar button {
+        font-size: 0.6rem;
+        padding: 2px 5px;
+        border-width: 1px;
+        box-shadow: none;
+    }
+
+    .dom-controls .mode-label {
+        font-size: 0.6rem;
+    }
+}

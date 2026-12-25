@@ -1,0 +1,55 @@
+#hint {
+    margin-bottom: 0.5em;
+}
+
+.canvas-wrap {
+    position: relative;
+    width: 100%;
+    max-width: 800px;
+    margin: var(--space-md) auto 0;
+    container-type: inline-size;
+}
+
+canvas {
+    display: block;
+    width: 100%;
+    height: auto;
+    aspect-ratio: 16 / 9;
+    background-color: var(--bg-void);
+    border-radius: var(--radius);
+    border: var(--border-width) solid var(--accent-purple);
+    box-shadow: var(--shadow-glow);
+    touch-action: none;
+}
+
+.pick-row {
+    margin-bottom: var(--space-xs);
+}
+
+.pick-label {
+    font-size: 0.8rem;
+    font-weight: 700;
+    opacity: 0.75;
+    margin-top: var(--space-xs);
+}
+
+.mode-btn.active {
+    outline: var(--border-width) solid var(--accent-purple-light);
+    outline-offset: 2px;
+}
+
+button.char-btn {
+    background: linear-gradient(135deg, var(--c), color-mix(in srgb, var(--c) 55%, #0a0817));
+    min-width: 6.5em;
+}
+
+button.char-btn.active {
+    outline: 3px solid #ffffff;
+    outline-offset: 2px;
+}
+
+.char-info {
+    font-size: 0.85rem;
+    opacity: 0.85;
+    min-height: 1.2em;
+}

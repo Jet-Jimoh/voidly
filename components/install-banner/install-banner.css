@@ -1,0 +1,58 @@
+.install-banner {
+    position: fixed;
+    left: 50%;
+    bottom: var(--space-md);
+    z-index: 1090;
+    width: min(92vw, 420px);
+    transform: translate(-50%, 140%);
+    transition: transform 0.25s ease;
+    display: flex;
+    align-items: center;
+    gap: var(--space-sm);
+    background: var(--bg-panel);
+    border: var(--border-width) solid var(--accent-purple);
+    border-radius: var(--radius);
+    box-shadow:
+        0 8px 0 var(--press-shadow),
+        0 14px 26px rgba(0, 0, 0, 0.45);
+    padding: var(--space-sm) var(--space-md);
+}
+
+.install-banner.visible {
+    transform: translate(-50%, 0);
+}
+
+.install-banner-text {
+    flex: 1;
+    margin: 0;
+    text-align: left;
+    font-size: clamp(0.8rem, 0.75rem + 0.3vw, 0.95rem);
+    color: var(--text-primary);
+}
+
+.install-banner-actions {
+    display: flex;
+    align-items: center;
+    gap: var(--space-xs);
+    flex-shrink: 0;
+}
+
+#installBtn {
+    margin: 0;
+    min-height: unset;
+    padding: var(--space-xs) var(--space-sm);
+}
+
+#installDismissBtn {
+    margin: 0;
+    min-height: unset;
+    width: 2rem;
+    height: 2rem;
+    padding: 0;
+    font-size: 1.1rem;
+    line-height: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--bg-panel-alt);
+}

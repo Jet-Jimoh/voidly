@@ -1,0 +1,41 @@
+.lo-board {
+    display: grid;
+    grid-template-columns: repeat(var(--n, 5), minmax(0, 1fr));
+    grid-template-rows: repeat(var(--n, 5), minmax(0, 1fr));
+    gap: clamp(6px, 2vw, 10px);
+    width: min(90vw, 380px);
+    aspect-ratio: 1;
+    margin: var(--space-md) auto 0;
+    padding: clamp(6px, 2vw, 10px);
+    background: var(--bg-panel);
+    border: var(--border-width) solid var(--border-soft);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow-glow);
+}
+
+.lo-cell {
+    border-radius: calc(var(--radius) * 0.6);
+    cursor: pointer;
+    background: var(--bg-panel-alt);
+    transition: background 0.15s ease, box-shadow 0.15s ease;
+}
+
+.lo-cell:hover {
+    box-shadow: 0 0 0 2px var(--accent-purple-light) inset;
+}
+
+.lo-cell.on {
+    background: linear-gradient(135deg, var(--accent-purple-light), var(--accent-cyan));
+    box-shadow: var(--shadow-glow);
+}
+
+#message {
+    min-height: 1.75em;
+    font-weight: bold;
+    color: var(--success);
+}
+
+.mode-btn.active {
+    outline: var(--border-width) solid var(--accent-purple-light);
+    outline-offset: 2px;
+}

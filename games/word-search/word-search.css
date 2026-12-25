@@ -1,0 +1,84 @@
+.wrap {
+    position: relative;
+    width: min(100%, 520px);
+    margin: 0 auto;
+    display: flex;
+    flex-direction: column;
+    container-type: inline-size;
+}
+.top { display: flex; justify-content: space-between; padding: 0 8px; font-size: 1.05rem; gap: 8px; }
+#clock { color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+#message { min-height: 1.4em; margin: 5px 0; text-align: center; font-weight: 600; font-size: 0.95rem; }
+
+.grid-frame {
+    width: min(100%, 440px);
+    margin: 6px auto 0;
+    padding: 8px;
+    border-radius: 16px;
+    background: #fffdf5;
+    box-shadow: 0 0 0 3px #e7d9b8, 0 5px 0 #d6c49a;
+}
+.grid {
+    position: relative;
+    aspect-ratio: 1;
+    display: grid;
+    grid-template-columns: repeat(var(--n, 10), 1fr);
+    grid-template-rows: repeat(var(--n, 10), 1fr);
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+    cursor: crosshair;
+}
+.cell {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-weight: 800;
+    font-size: calc(min(100cqi, 440px) / var(--n, 10) * 0.52);
+    color: #3f3a2e;
+    position: relative;
+    z-index: 1;
+    pointer-events: none;
+}
+.marks { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.marks line { stroke-linecap: round; stroke-width: 0.78; }
+.marks .picking { stroke: rgba(59, 130, 246, 0.4); }
+.marks .hinted { stroke: none; fill: none; stroke-width: 0.86; stroke: rgba(245, 158, 11, 0.55); }
+
+.words {
+    list-style: none;
+    margin: 0 auto 6px;
+    padding: 0;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 4px 6px;
+    max-width: 460px;
+}
+.words li {
+    padding: 2px 9px;
+    border-radius: 999px;
+    font-size: 0.8rem;
+    font-weight: 700;
+    letter-spacing: 0.03em;
+    background: rgba(0, 0, 0, 0.06);
+}
+.words li.got {
+    background: hsl(var(--hue) 85% 55% / 0.35);
+    text-decoration: line-through;
+    opacity: 0.75;
+}
+
+.tools { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
+.tools button { margin: 0; }
+
+.game-popup-card { max-height: 96%; overflow-y: auto; }
+.game-popup-card .big { font-size: 1.3rem; font-weight: 800; margin: 4px 0; }
+.game-popup-card .small { margin: 2px 0 6px; font-size: 0.85rem; opacity: 0.85; }
+.lv-list { display: flex; flex-direction: column; gap: 6px; width: 100%; margin: 4px 0; }
+.lv { margin: 0; display: flex; flex-direction: column; align-items: center; line-height: 1.25; padding: 6px 10px; }
+.lv small { font-size: 0.72rem; opacity: 0.85; }
+.lv.active { outline: 2px solid var(--accent-purple-light, #a78bfa); outline-offset: 1px; }
+
+/* Narrow screens: the app logo sits over the top-left corner. */
+@container (max-width: 470px) { .top { justify-content: flex-end; gap: 14px; } }

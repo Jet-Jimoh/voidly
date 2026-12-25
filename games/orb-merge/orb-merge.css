@@ -1,0 +1,37 @@
+#hint {
+    margin-bottom: 0.5em;
+}
+
+#scoreLine {
+    font-size: clamp(1.1rem, 1rem + 0.6vw, 1.4rem);
+    font-weight: bold;
+    margin: var(--space-xs) 0 0;
+}
+
+#chain {
+    color: var(--text-secondary);
+    font-size: clamp(0.7rem, 0.65rem + 0.3vw, 0.85rem);
+    margin: var(--space-sm) auto 0;
+    max-width: 420px;
+}
+
+.canvas-wrap {
+    position: relative;
+    width: 100%;
+    max-width: 400px;
+    margin: var(--space-md) auto 0;
+    container-type: inline-size;
+}
+
+canvas {
+    display: block;
+    width: 100%;
+    height: auto;
+    aspect-ratio: 5 / 8;
+    background-color: var(--bg-void);
+    border-radius: var(--radius);
+    border: var(--border-width) solid var(--accent-purple);
+    box-shadow: var(--shadow-glow);
+    touch-action: none;
+    cursor: pointer;
+}

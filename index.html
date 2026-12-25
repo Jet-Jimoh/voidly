@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="theme-color" content="#120f24">
+    <meta name="description" content="Voidly — a dark blue/purple game arcade: Snake, Tetris, 2048, Connect Four, Pong, and more.">
+    <title>Voidly</title>
+    <link rel="icon" type="image/png" sizes="32x32" href="/icons/favicon-32.png">
+    <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+    <link rel="stylesheet" href="/theme.css">
+    <link rel="stylesheet" href="/components/hub/hub.css">
+    <link rel="stylesheet" href="/components/related/related.css">
+    <link rel="stylesheet" href="/components/app-card/app-card.css">
+    <link rel="stylesheet" href="/components/menu/menu.css">
+    <link rel="stylesheet" href="/components/account/account.css">
+    <link rel="stylesheet" href="/components/install-banner/install-banner.css">
+</head>
+
+<body>
+    <div class="app-card" id="appCard">
+        <a id="appLogoLink" class="app-card-logo" href="/" aria-label="Home">
+            <img src="/icons/voidly-logo-wordmark.png" alt="Voidly" width="110" height="40">
+        </a>
+        <div class="app-card-actions">
+            <button id="menuToggle" class="app-card-btn" aria-label="Open menu">
+                <span class="menu-toggle-bar"></span>
+                <span class="menu-toggle-bar"></span>
+                <span class="menu-toggle-bar"></span>
+            </button>
+            <button id="accountToggle" class="app-card-btn" aria-label="Open account"><svg xmlns="http://www.w3.org/2000/svg" height="24px" viewBox="0 -960 960 960" width="24px" fill="#e3e3e3"><path d="M367-527q-47-47-47-113t47-113q47-47 113-47t113 47q47 47 47 113t-47 113q-47 47-113 47t-113-47ZM160-160v-112q0-34 17.5-62.5T224-378q62-31 126-46.5T480-440q66 0 130 15.5T736-378q29 15 46.5 43.5T800-272v112H160Zm80-80h480v-32q0-11-5.5-20T700-306q-54-27-109-40.5T480-360q-56 0-111 13.5T260-306q-9 5-14.5 14t-5.5 20v32Zm296.5-343.5Q560-607 560-640t-23.5-56.5Q513-720 480-720t-56.5 23.5Q400-673 400-640t23.5 56.5Q447-560 480-560t56.5-23.5ZM480-640Zm0 400Z"/></svg></button>
+        </div>
+    </div>
+
+    <div id="menuBackdrop" class="menu-backdrop"></div>
+
+    <aside id="sideMenu" class="side-menu" aria-hidden="true">
+        <div class="side-menu-header">
+            <h2>Menu</h2>
+            <button id="menuClose" class="menu-close" aria-label="Close menu">&times;</button>
+        </div>
+        <div class="side-menu-body">
+            <input id="menuSearch" type="search" class="menu-search" placeholder="Search games...">
+            <div id="menuSearchResults" class="menu-list menu-hidden"></div>
+            <div id="menuRecentSection" class="menu-section">
+                <h3>Recently Played</h3>
+                <div id="menuRecentList" class="menu-list"></div>
+            </div>
+            <div class="menu-section">
+                <h3>Settings</h3>
+                <button id="soundToggleBtn" class="panel-btn" type="button">🔊 Sound: On</button>
+            </div>
+        </div>
+    </aside>
+
+    <div id="accountBackdrop" class="menu-backdrop account-backdrop"></div>
+
+    <div id="accountPanel" class="account-panel" aria-hidden="true">
+        <div class="account-panel-header">
+            <h2>Account</h2>
+            <button id="accountClose" class="menu-close" aria-label="Close account">&times;</button>
+        </div>
+        <p class="account-hint">Sign in to save your scores to an account. Otherwise everything stays on this device.</p>
+
+        <form id="accountSignedOut" class="account-form">
+            <input id="accountUsername" class="account-input" type="text" placeholder="Username" autocomplete="username" required>
+            <input id="accountPassword" class="account-input" type="password" placeholder="Password" autocomplete="current-password" required>
+            <p id="accountError" class="account-error menu-hidden"></p>
+            <div class="account-form-actions">
+                <button id="accountSignInBtn" class="panel-btn" type="submit">Sign In</button>
+                <button id="accountSignUpBtn" class="panel-btn" type="button">Create Account</button>
+            </div>
+        </form>
+
+        <div id="accountSignedIn" class="account-signed-in menu-hidden">
+            <p>Signed in as <strong id="accountUsernameDisplay"></strong></p>
+            <button id="accountSignOutBtn" class="panel-btn" type="button">Sign Out</button>
+        </div>
+    </div>
+
+    <div id="installBanner" class="install-banner">
+        <p class="install-banner-text">Install this app for quick, offline access.</p>
+        <div class="install-banner-actions">
+            <button id="installBtn" type="button">Install</button>
+            <button id="installDismissBtn" aria-label="Dismiss">&times;</button>
+        </div>
+    </div>
+
+    <div id="app"></div>
+
+    <script type="module" src="/src/main.ts"></script>
+</body>
+
+</html>
