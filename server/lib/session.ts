@@ -18,8 +18,23 @@ import { Common } from '../../utility/common';
 // values with "\n" for line breaks), otherwise from the local .pem files.
 const loadKey = (envName: string, file: string): string => {
     const value = process.env[envName];
-    return value ? value.replace(/\\n/g, '\n') : fs.readFileSync(__dirname + '/../config/' + file, 'utf8');
+    return value ? tidyPem(value) : fs.readFileSync(__dirname + '/../config/' + file, 'utf8');
 };
+
+/**
+ * Rebuilds a pasted PEM key so small paste accidents don't break it: surrounding
+ * quotes or spaces, "\n" written out or real line breaks, spaces where line
+ * breaks were. (A key that was cut short can't be rescued.)
+ */
+function tidyPem(raw: string): string {
+    const text = raw.trim().replace(/^["']|["']$/g, '').replace(/\\n/g, '\n');
+    const match = text.match(/-----BEGIN ([A-Z ]+)-----([\s\S]*?)-----END \1-----/);
+    if(!match) {
+        return text;
+    }
+    const body = match[2].replace(/[^A-Za-z0-9+/=]/g, '');
+    return `-----BEGIN ${match[1]}-----\n${body.match(/.{1,64}/g).join('\n')}\n-----END ${match[1]}-----\n`;
+}
 const API_SECRET_PRIVATE = loadKey('JWT_PRIVATE_KEY', 'app_secret_private.pem');
 const API_SECRET_PUBLIC = loadKey('JWT_PUBLIC_KEY', 'app_secret_public.pem');
 
@@ -38,13 +53,16 @@ export function signingKeyProblem(): string | null {
         nodeCrypto.createPrivateKey(API_SECRET_PRIVATE);
     }
     catch {
-        return API_SECRET_PRIVATE.includes('PUBLIC KEY') ? 'JWT_PRIVATE_KEY holds the public key: the two keys are swapped' : 'JWT_PRIVATE_KEY is not a valid private key (cut off, or extra characters?)';
+        const raw = process.env.JWT_PRIVATE_KEY || '';
+        return API_SECRET_PRIVATE.includes('PUBLIC KEY') ? 'JWT_PRIVATE_KEY holds the public key: the two keys are swapped'
+            : `JWT_PRIVATE_KEY is not a valid private key: got ${raw.length} characters${raw.includes('-----END') ? '' : ', with no "-----END PRIVATE KEY-----" (cut off?)'}`;
     }
     try {
         nodeCrypto.createPublicKey(API_SECRET_PUBLIC);
     }
     catch {
-        return 'JWT_PUBLIC_KEY is not a valid public key (cut off, or extra characters?)';
+        const raw = process.env.JWT_PUBLIC_KEY || '';
+        return `JWT_PUBLIC_KEY is not a valid public key: got ${raw.length} characters${raw.includes('-----END') ? '' : ', with no "-----END PUBLIC KEY-----" (cut off?)'}`;
     }
     try {
         const token = Crypto.jwtToken({ check: true }, API_SECRET_PRIVATE, 60, 'RS256');
