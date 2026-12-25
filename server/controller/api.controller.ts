@@ -27,7 +27,7 @@ export class APIController extends BaseController {
 	@NoAuth()
 	@Post('auth/create')
 	async authenticateOrCreate(req: Request, res: Response) {
-		this.completeAuthentication(req, res, req.body.username, req.body.password, true, false)
+		await this.completeAuthentication(req, res, req.body.username, req.body.password, true, false);
 	}
 
 	private async completeAuthentication(req: Request, res: Response, username: string, password: string, create: boolean, bypassPassword: boolean) {

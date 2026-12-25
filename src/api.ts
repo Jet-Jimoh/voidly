@@ -65,6 +65,9 @@ export async function apiFetch<T>(path: string, options: ApiFetchOptions = {}): 
             body,
             // Browsers cap keepalive bodies at 64 KB; bigger ones go as a normal request.
             keepalive: options.keepalive && (body?.length ?? 0) < 60000,
+            // Give up eventually rather than leave a button waiting forever. Long
+            // enough for the free hosted server to wake up (about a minute).
+            signal: AbortSignal.timeout(90000),
         });
     } catch {
         return null;

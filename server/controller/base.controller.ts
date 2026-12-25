@@ -230,7 +230,10 @@ export abstract class BaseController {
                 }
                 catch(err){
                     ErrorService.log(err, ErrorType.CaughtException);
-                    throw err;
+                    // Always answer, or the browser waits forever with no message.
+                    if(!res.headersSent) {
+                        res.status(500).send({ success: false, data: null, msg: 'Something went wrong on the server. Try again later.' });
+                    }
                 }
             }
         });

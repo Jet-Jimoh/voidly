@@ -9,6 +9,7 @@ import { AddressInfo } from 'net';
 import { SecretManager } from './config/secret-manager';
 import { UserHeaderKey } from '../model/user.model';
 import { Database, DatabaseConnection } from './database/database';
+import { signingKeyProblem } from './lib/session';
 
 export class Server {
     private app: express.Application;
@@ -19,8 +20,12 @@ export class Server {
         this.app = express();
 
         // Lets the host (and you) check the server is up, and whether the database is connected yet.
+        const keyProblem = signingKeyProblem();
+        if(keyProblem) {
+            console.error('sign-in keys problem:', keyProblem);
+        }
         this.app.get('/api/health', (_req, res) => {
-            res.json({ ok: true, ready: !!this.routesInitialized });
+            res.json({ ok: true, ready: !!this.routesInitialized, signIn: keyProblem || 'ok' });
         });
 
         if(hasStaticContent) {

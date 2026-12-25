@@ -161,6 +161,9 @@ export function mount(shadow: ShadowRoot): () => void {
     let player = makeFighter(PLAYER_X, HOME.top, 1, "#2563eb", "#bfdbfe", 100);
     let foes: Fighter[] = [];
     let plats: Platform[] = [HOME];
+    // Each archer's own island: it crumbles away into the clouds once they're gone.
+    let islandOf = new Map<Fighter, Platform>();
+    let crumbling: { c: Platform; t: number; vy: number }[] = [];
     let arrows: Arrow[] = [];
     let apples: Apple[] = [];
     let particles: Particle[] = [];
@@ -292,6 +295,8 @@ export function mount(shadow: ShadowRoot): () => void {
         const count = boss ? (n >= 10 ? 2 : 1) : Math.min(4, 1 + Math.floor((n - 1) / 2));
         // One island each, spread over the right, further ones a little higher.
         plats = [HOME];
+        islandOf = new Map();
+        crumbling = [];
         const left = 470, right = W - 30, slot = (right - left) / count;
         const spots: Platform[] = [];
         for (let k = 0; k < count; k++) {
@@ -318,6 +323,7 @@ export function mount(shadow: ShadowRoot): () => void {
             }
             f.timer = 160 + k * 50 + Math.random() * 60;
             foes.push(f);
+            islandOf.set(f, spot);
         }
         banner = 120;
         waveClear = 0;
@@ -440,6 +446,8 @@ export function mount(shadow: ShadowRoot): () => void {
         kill(f, push);
         if (f.armed) dropBow(f);
         if (f === player) { deathTimer = 120; return; }
+        const isle = islandOf.get(f);
+        if (isle && !crumbling.some((q) => q.c === isle)) crumbling.push({ c: isle, t: 0, vy: 0 });
         const gain = (f.boss ? 8 : 1) + (headshot ? 1 : 0);
         keep.skulls += gain;
         save();
@@ -547,7 +555,7 @@ export function mount(shadow: ShadowRoot): () => void {
         hurt(f, dmg, hit.x, hit.y, headshot ? "#fde047" : "#fff");
         if (!f.alive) { for (const i of [hit.a, hit.b]) shove(f, i, a.vx * 0.6, a.vy * 0.4); return; }
         // Every hit shoves a standing archer back a bit; enough of them and over the edge they go.
-        if (!isRagdoll(f)) f.kvx += (a.vx * 0.045 * Math.max(0.5, a.weight)) / (f.boss ? 3 : 1);
+        if (!isRagdoll(f)) f.kvx += (a.vx * 0.045 * Math.max(0.5, a.weight)) / (f.boss ? 3 : f === player && a.weight > 1.2 ? 3 : 1);
         if (bounced) return;
         switch (a.kind) {
             case "fire": f.burn = 240; break;
@@ -565,7 +573,9 @@ export function mount(shadow: ShadowRoot): () => void {
         // Heavy hits bowl archers over; the giant shoots heavy enough to floor you.
         const heavy = a.weight * speed;
         if (f === player ? a.weight >= 1.3 && speed > 12 : !f.boss && (a.kind === "axe" || heavy > 30)) {
-            knockDown(f, { vx: a.vx * 0.9, vy: a.vy * 0.3 - 3 }, f === player ? Infinity : 90);
+            // The giant's arrows floor you, but only a gentle shove (no flying off the island).
+            if (f === player) knockDown(f, { vx: a.vx * 0.25, vy: -1 }, Infinity);
+            else knockDown(f, { vx: a.vx * 0.9, vy: a.vy * 0.3 - 3 }, 90);
             if (f === player) floaters.push({ text: "Knocked down! Jump to get up", x: W / 2, y: 120, t: 0, color: "#fde047" });
         }
     }
@@ -753,6 +763,20 @@ export function mount(shadow: ShadowRoot): () => void {
         foes.forEach(stepFoe);
         // Nobody walks or falls through anybody else.
         separateFighters([player, ...foes]);
+        // Islands of fallen archers shake for a moment, then drop away (taking the body and any stuck arrows).
+        for (const q of crumbling) {
+            q.t++;
+            if (q.t < 45) { if (q.t % 6 === 0) addParticles(q.c.x + Math.random() * q.c.w, q.c.top + q.c.h, "#a8a29e", 1, 0.5, 3); continue; }
+            if (q.t === 45) addParticles(q.c.x + q.c.w / 2, q.c.top + q.c.h, "#a8a29e", 14, 3, 4);
+            const was = q.c.top;
+            q.vy = Math.min(14, q.vy + GRAV * 1.1);
+            q.c.top += q.vy;
+            for (const a of arrows) if (a.stuck === "ground" && a.x >= q.c.x - 2 && a.x <= q.c.x + q.c.w + 2 && a.y > was - 10 && a.y < was + q.c.h + 10) a.y += q.vy;
+        }
+        if (crumbling.some((q) => q.c.top > H + 200)) {
+            plats = plats.filter((c) => c.top <= H + 200);
+            crumbling = crumbling.filter((q) => q.c.top <= H + 200);
+        }
         for (const a of arrows) stepArrow(a);
         arrows = arrows.filter((a) => !a.dead);
         if (arrows.length > 220) arrows.splice(0, arrows.length - 220);
@@ -822,6 +846,9 @@ export function mount(shadow: ShadowRoot): () => void {
             ctx.beginPath(); ctx.ellipse(x, H - 18 + (k % 3) * 8, 70, 22, 0, 0, Math.PI * 2); ctx.fill();
         }
         for (const c of plats) {
+            const q = crumbling.find((k) => k.c === c);
+            ctx.save();
+            if (q && q.t < 45) ctx.translate(Math.sin(q.t * 1.9) * (1 + q.t / 20), 0);
             // Rocky underside tapering to a point, grass on top.
             ctx.fillStyle = "#78716c";
             ctx.strokeStyle = "#44403c";
@@ -842,6 +869,7 @@ export function mount(shadow: ShadowRoot): () => void {
             ctx.roundRect(c.x - 3, c.top - 2, c.w + 6, 12, 6);
             ctx.fill();
             ctx.stroke();
+            ctx.restore();
         }
     }
 

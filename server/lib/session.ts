@@ -12,6 +12,7 @@ import { Crypto, JwtToken } from './crypto';
 import { Injector } from '../config/bootstrap';
 
 import * as fs from 'fs';
+import * as nodeCrypto from 'crypto';
 import { Common } from '../../utility/common';
 // Token signing keys: from the host's environment variables when hosted (one-line
 // values with "\n" for line breaks), otherwise from the local .pem files.
@@ -21,6 +22,41 @@ const loadKey = (envName: string, file: string): string => {
 };
 const API_SECRET_PRIVATE = loadKey('JWT_PRIVATE_KEY', 'app_secret_private.pem');
 const API_SECRET_PUBLIC = loadKey('JWT_PUBLIC_KEY', 'app_secret_public.pem');
+
+/**
+ * What's wrong with the token signing keys, as a hint that's safe to show (it
+ * never includes the keys), or null when they work. Checked at startup and
+ * shown by /api/health, since bad keys otherwise only show up as failed sign-ins.
+ */
+export function signingKeyProblem(): string | null {
+    const looksPasted = (key: string, name: string) => key.trim().startsWith(name + '=') ? `${name} includes "${name}=" at the start: paste only what comes after the "="` : null;
+    const pasted = looksPasted(API_SECRET_PRIVATE, 'JWT_PRIVATE_KEY') || looksPasted(API_SECRET_PUBLIC, 'JWT_PUBLIC_KEY');
+    if(pasted) {
+        return pasted;
+    }
+    try {
+        nodeCrypto.createPrivateKey(API_SECRET_PRIVATE);
+    }
+    catch {
+        return API_SECRET_PRIVATE.includes('PUBLIC KEY') ? 'JWT_PRIVATE_KEY holds the public key: the two keys are swapped' : 'JWT_PRIVATE_KEY is not a valid private key (cut off, or extra characters?)';
+    }
+    try {
+        nodeCrypto.createPublicKey(API_SECRET_PUBLIC);
+    }
+    catch {
+        return 'JWT_PUBLIC_KEY is not a valid public key (cut off, or extra characters?)';
+    }
+    try {
+        const token = Crypto.jwtToken({ check: true }, API_SECRET_PRIVATE, 60, 'RS256');
+        if(!Crypto.decryptJwtToken(token, API_SECRET_PUBLIC, 'RS256')) {
+            return 'JWT_PRIVATE_KEY and JWT_PUBLIC_KEY are not a matching pair';
+        }
+    }
+    catch {
+        return 'JWT_PRIVATE_KEY and JWT_PUBLIC_KEY are not a matching pair';
+    }
+    return null;
+}
 
 import { UAParser } from 'ua-parser-js';
 
