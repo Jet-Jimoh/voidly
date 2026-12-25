@@ -1,16 +1,15 @@
 import { loadKeep, storeKeep } from "../../shared/keep-save";
+import { texture, vignette } from "../../shared/realism";
 import { playPop, playSuccess, playFail } from "../../shared/sound";
-import { buildWorld, nearestCity, isLand, type World, type MapId } from "./world";
-import { NORTH_AMERICA } from "./map-na";
-import { EUROPE } from "./map-eu";
-import { Railway, newSave, money, LEVELS, EUROPE_COST, EUROPE_NEEDS, AWAY_SHARE, AWAY_MAX_S, type Save, type Check } from "./sim";
-import { GOALS, openOn } from "./goals";
+import { buildWorld, regionAt, ringOf, simplifyArcs, type Box, type World, type WorldData } from "./world";
+import { Railway, newSave, money, LEVELS, AWAY_SHARE, AWAY_MAX_S, type Save, type Check } from "./sim";
+import { GOALS } from "./goals";
 
 // Iron Rails: start in one state, province or country and lay track between
 // its cities. Every line earns money from the passengers riding it; spend it
-// on more track, faster lines and new regions next door, until the whole of
-// North America (and then Europe) is one railway. The railway is kept for
-// good and keeps earning a little while the game is closed.
+// on more track, faster lines and new regions next door, until the whole
+// world is one railway. The map has real borders (Natural Earth). The
+// railway is kept for good and keeps earning a little while the game is closed.
 
 const KEEP = "iron-rails";
 
@@ -24,8 +23,8 @@ const TEMPLATE = `
             <span><small>Regions</small><b id="regs"></b></span>
         </div>
         <div class="ir-tools">
-            <button id="goalsBtn">🎯<span class="bn"> Goals</span><i id="goalDot" class="hidden"></i></button>
-            <button id="mapBtn">🌍<span class="bn"> Europe</span></button>
+            <button id="goalsBtn">🎯<span class="bn"> Goals</span></button>
+            <button id="homeBtn" title="Back to your railway">📍<span class="bn"> Home</span></button>
             <button id="fitBtn" title="Whole map">⤢</button>
             <button id="helpBtn" title="How to play">?</button>
         </div>
@@ -40,49 +39,70 @@ const TEMPLATE = `
 </div>`;
 
 let WORLD: World | null = null;
-const world = (): World => (WORLD ??= buildWorld([NORTH_AMERICA, EUROPE]));
+const world = (d: WorldData): World => (WORLD ??= buildWorld(d));
 
+/** A batch of border or coast pieces close together, so only what's on screen gets stroked. */
+interface Tile { box: Box; path: Path2D }
 interface MapArt {
+    /** Every region in one path, for the land fill. */
     land: Path2D;
-    water: Path2D;
-    regions: Map<number, Path2D>;
-    borders: Path2D;
-    countries: Path2D;
-    box: { x0: number; y0: number; x1: number; y1: number };
+    regions: Path2D[];
+    coast: Tile[];
+    borders: Tile[];
+    countries: Tile[];
 }
-const ART = new Map<MapId, MapArt>();
+/** How much each level of detail smooths the outlines, in map units. */
+const LODS = [0, 4, 12, 40];
+const ART = new Map<number, MapArt>();
 
-function artFor(w: World, id: MapId): MapArt {
-    const have = ART.get(id);
+function artFor(w: World, lod: number): MapArt {
+    const have = ART.get(lod);
     if (have) return have;
-    const m = w.maps[id];
-    const poly = (p: Path2D, flat: number[]): void => {
-        p.moveTo(flat[0], flat[1]);
-        for (let k = 2; k < flat.length; k += 2) p.lineTo(flat[k], flat[k + 1]);
+    const arcs = simplifyArcs(w.arcs, LODS[lod]);
+    const ring = (p: Path2D, refs: number[]): void => {
+        const pts = ringOf(arcs, refs);
+        p.moveTo(pts[0], pts[1]);
+        for (let k = 2; k < pts.length; k += 2) p.lineTo(pts[k], pts[k + 1]);
         p.closePath();
     };
-    const segs = (flat: number[]): Path2D => {
+    const land = new Path2D();
+    const regions = w.regions.map((r) => {
         const p = new Path2D();
-        for (let k = 0; k < flat.length; k += 4) { p.moveTo(flat[k], flat[k + 1]); p.lineTo(flat[k + 2], flat[k + 3]); }
+        for (const poly of r.polys) for (const refs of poly) { ring(p, refs); ring(land, refs); }
         return p;
+    });
+    // 0 coast, 1 border inside a country, 2 border between countries, -1 nothing to draw.
+    const kind = (ai: number): number => {
+        const sd = w.sides[ai];
+        if (w.seams.has(ai) || (sd.length === 2 && sd[0] === sd[1])) return -1;
+        if (sd.length === 1) return 0;
+        return w.regions[sd[0]].country === w.regions[sd[1]].country ? 1 : 2;
     };
-    const land = new Path2D(), water = new Path2D();
-    m.land.forEach((p) => poly(land, p));
-    m.water.forEach((p) => poly(water, p));
-    const regions = new Map<number, Path2D>();
-    for (const r of m.regions) {
-        const p = new Path2D();
-        w.regions[r].cells.forEach((c) => poly(p, c));
-        regions.set(r, p);
-    }
-    const box = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
-    for (const c of m.cities) {
-        const city = w.cities[c];
-        box.x0 = Math.min(box.x0, city.x); box.x1 = Math.max(box.x1, city.x);
-        box.y0 = Math.min(box.y0, city.y); box.y1 = Math.max(box.y1, city.y);
-    }
-    const art: MapArt = { land, water, regions, borders: segs(m.borders), countries: segs(m.countryBorders), box };
-    ART.set(id, art);
+    const TILE = 1500, PIECE = 32;
+    const tiles = [new Map<string, Tile>(), new Map<string, Tile>(), new Map<string, Tile>()];
+    arcs.forEach((a, ai) => {
+        const kd = kind(ai);
+        if (kd < 0) return;
+        const n = a.length / 2;
+        for (let st = 0; st < n - 1; st += PIECE) {
+            const en = Math.min(n - 1, st + PIECE);
+            let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+            for (let k = st; k <= en; k++) {
+                x0 = Math.min(x0, a[k * 2]); x1 = Math.max(x1, a[k * 2]);
+                y0 = Math.min(y0, a[k * 2 + 1]); y1 = Math.max(y1, a[k * 2 + 1]);
+            }
+            const key = `${Math.floor((x0 + x1) / 2 / TILE)},${Math.floor((y0 + y1) / 2 / TILE)}`;
+            let t = tiles[kd].get(key);
+            if (!t) tiles[kd].set(key, (t = { box: { x0, y0, x1, y1 }, path: new Path2D() }));
+            t.box.x0 = Math.min(t.box.x0, x0); t.box.x1 = Math.max(t.box.x1, x1);
+            t.box.y0 = Math.min(t.box.y0, y0); t.box.y1 = Math.max(t.box.y1, y1);
+            t.path.moveTo(a[st * 2], a[st * 2 + 1]);
+            for (let k = st + 1; k <= en; k++) t.path.lineTo(a[k * 2], a[k * 2 + 1]);
+        }
+    });
+    const [coast, borders, countries] = tiles.map((m) => [...m.values()]);
+    const art: MapArt = { land, regions, coast, borders, countries };
+    ART.set(lod, art);
     return art;
 }
 
@@ -112,7 +132,21 @@ type Pick =
     | { kind: "region"; r: number }
     | null;
 
+/** The map data is big, so it loads separately when the game opens. */
 export function mount(shadow: ShadowRoot): () => void {
+    let stop: (() => void) | null = null, gone = false;
+    const wait = document.createElement("div");
+    wait.className = "ir-loading";
+    wait.textContent = "Loading the world map…";
+    shadow.append(wait);
+    void import("./map-world").then(({ WORLD_DATA }) => {
+        wait.remove();
+        if (!gone) stop = start(shadow, WORLD_DATA);
+    });
+    return () => { gone = true; stop?.(); };
+}
+
+function start(shadow: ShadowRoot, data: WorldData): () => void {
     const host = document.createElement("div");
     host.innerHTML = TEMPLATE;
     shadow.append(...host.childNodes);
@@ -126,11 +160,11 @@ export function mount(shadow: ShadowRoot): () => void {
     const banner = $<HTMLDivElement>("#banner");
     const toasts = $<HTMLDivElement>("#toasts");
 
-    const w = world();
+    const w = world(data);
     const loaded = loadKeep<Save>(KEEP);
-    const save: Save = loaded && loaded.v === 1 ? loaded : newSave();
+    // Saves from the old two-map version (v1) don't fit the new borders: start fresh.
+    const save: Save = loaded && loaded.v === 2 ? loaded : newSave();
     const rw = new Railway(w, save);
-    let view: MapId = save.view === "eu" && save.europe ? "eu" : "na";
     let pick: Pick = null;
     let dragLine: { a: number; x: number; y: number } | null = null;
     const cam = { x: 0, y: 0, s: 0.1 };
@@ -160,31 +194,30 @@ export function mount(shadow: ShadowRoot): () => void {
     const store = (): void => {
         save.last = Date.now();
         save.rate = rw.income;
-        save.view = view;
         storeKeep(KEEP, save);
     };
 
     // ---- camera -------------------------------------------------------------
 
     const fitScale = (): number => {
-        const b = artFor(w, view).box, pad = 120;
+        const b = w.box, pad = 120;
         return Math.min(cw / (b.x1 - b.x0 + pad * 2), ch / (b.y1 - b.y0 + pad * 2));
     };
     const clampCam = (): void => {
-        const b = artFor(w, view).box, f = fitScale();
+        const b = w.box, f = fitScale();
         cam.s = Math.min(2.2, Math.max(f * 0.85, cam.s));
         cam.x = Math.min(b.x1 + 200, Math.max(b.x0 - 200, cam.x));
         cam.y = Math.min(b.y1 + 200, Math.max(b.y0 - 200, cam.y));
     };
     const fit = (): void => {
-        const b = artFor(w, view).box;
+        const b = w.box;
         cam.x = (b.x0 + b.x1) / 2;
         cam.y = (b.y0 + b.y1) / 2;
         cam.s = fitScale();
     };
     /** Zooms to the open part of the map (or the whole map before you start). */
     const home = (): void => {
-        const mine = [...rw.open].filter((r) => w.regions[r].map === view).flatMap((r) => w.regions[r].cities);
+        const mine = [...rw.open].flatMap((r) => w.regions[r].cities);
         if (!mine.length) { fit(); return; }
         const xs = mine.map((c) => w.cities[c].x), ys = mine.map((c) => w.cities[c].y);
         const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
@@ -197,6 +230,11 @@ export function mount(shadow: ShadowRoot): () => void {
     const sy = (y: number): number => (y - cam.y) * cam.s + ch / 2;
     const wx = (x: number): number => (x - cw / 2) / cam.s + cam.x;
     const wy = (y: number): number => (y - ch / 2) / cam.s + cam.y;
+    /** The coarsest outlines that still look sharp at this zoom. */
+    const lod = (): number => {
+        for (let k = LODS.length - 1; k > 0; k--) if (LODS[k] * cam.s <= 1.5) return k;
+        return 0;
+    };
     const zoomAt = (px: number, py: number, f: number): void => {
         const x = wx(px), y = wy(py);
         cam.s *= f;
@@ -223,13 +261,15 @@ export function mount(shadow: ShadowRoot): () => void {
 
     // ---- what's where -------------------------------------------------------
 
-    const started = (): boolean => [...rw.open].some((r) => w.regions[r].map === view);
+    const started = (): boolean => rw.open.size > 0;
+    /** Biggest regions first, so they win when names would overlap. */
+    const bySize = [...w.regions].sort((a, b) => (b.main.x1 - b.main.x0) * (b.main.y1 - b.main.y0) - (a.main.x1 - a.main.x0) * (a.main.y1 - a.main.y0));
     const cityShown = (c: number): boolean => rw.open.has(w.cities[c].region);
     const cityR = (c: number): number => (2.2 + w.cities[c].size * 1.05) * Math.min(1.5, Math.max(0.75, Math.sqrt(cam.s / 0.12)));
 
     const cityAt = (px: number, py: number): number => {
         let best = -1, bd = Infinity;
-        for (const c of w.maps[view].cities) {
+        for (const { i: c } of w.cities) {
             if (!cityShown(c)) continue;
             const d = Math.hypot(sx(w.cities[c].x) - px, sy(w.cities[c].y) - py);
             if (d < Math.max(14, cityR(c) + 6) && d < bd) { bd = d; best = c; }
@@ -240,7 +280,6 @@ export function mount(shadow: ShadowRoot): () => void {
         let best = -1, bd = 9;
         rw.edges.forEach((e, i) => {
             const a = w.cities[e.a], b = w.cities[e.b];
-            if (a.map !== view) return;
             const ax = sx(a.x), ay = sy(a.y), bx = sx(b.x), by = sy(b.y);
             const l2 = (bx - ax) ** 2 + (by - ay) ** 2;
             const t = Math.max(0, Math.min(1, ((px - ax) * (bx - ax) + (py - ay) * (by - ay)) / (l2 || 1)));
@@ -249,11 +288,7 @@ export function mount(shadow: ShadowRoot): () => void {
         });
         return best;
     };
-    const regionAtScreen = (px: number, py: number): number => {
-        const x = wx(px), y = wy(py), m = w.maps[view];
-        if (!isLand(m, x, y)) return -1;
-        return w.cities[nearestCity(w, m, x, y)].region;
-    };
+    const regionAtScreen = (px: number, py: number): number => regionAt(w, wx(px), wy(py));
 
     // ---- the card at the bottom ---------------------------------------------
 
@@ -289,7 +324,7 @@ export function mount(shadow: ShadowRoot): () => void {
             const linked = r.cities.filter((c) => rw.at[c].length).length;
             let action = "";
             if (!open) {
-                if (!started()) action = view === "eu" && !save.europe ? `<p class="bad">Europe isn't open yet.</p>` : btn("unlock", `Start here · free`, "main");
+                if (!started()) action = btn("unlock", `Start here · free`, "main");
                 else if (rw.canUnlock(pick.r)) {
                     const cost = rw.unlockCost(pick.r);
                     action = btn("unlock", `Unlock · ${money(cost)}`, "main", save.cash < cost);
@@ -343,9 +378,7 @@ export function mount(shadow: ShadowRoot): () => void {
         if (!sheetKind) return;
         if (sheetKind === "goals") {
             const next = GOALS.findIndex((g) => !save.goals.includes(g.id));
-            const canEurope = !save.europe && save.open.length >= EUROPE_NEEDS;
             sheet.innerHTML = `<div class="ir-sheet-head"><h3>Goals</h3>${btn("closeSheet", "✕", "plain")}</div>
-                ${save.europe ? "" : `<div class="ir-europe"><b>🌍 Europe</b><span>${canEurope ? `Ready: open a second railway across the Atlantic.` : `Opens once you have ${EUROPE_NEEDS} regions (${save.open.length} now).`}</span>${btn("europe", `Open Europe · ${money(EUROPE_COST)}`, "main", !canEurope || save.cash < EUROPE_COST)}</div>`}
                 <ol class="ir-goals">${GOALS.map((g, i) => {
                     const done = save.goals.includes(g.id);
                     return `<li class="${done ? "done" : i === next ? "now" : ""}"><span>${done ? "✓" : i + 1}</span>${g.text}${g.reward ? `<small>${money(g.reward)}</small>` : ""}</li>`;
@@ -358,8 +391,8 @@ export function mount(shadow: ShadowRoot): () => void {
                 <li><b>Earn:</b> every pair of connected cities sends passengers, more between big cities and fast lines. Money comes in by the second.</li>
                 <li><b>Upgrade:</b> a line can only carry so much. Red lines are full: tap one to double it, electrify it, and later make it high-speed.</li>
                 <li><b>Grow:</b> cities where everyone gets a seat grow, which brings more passengers, so keep upgrading.</li>
-                <li><b>Expand:</b> tap a grey region next to yours to unlock it. Each one costs more than the last. Crossing into a new country costs extra.</li>
-                <li><b>Europe:</b> after ${EUROPE_NEEDS} regions you can open a second railway across the Atlantic (in Goals).</li>
+                <li><b>Expand:</b> tap a pale region next to yours to unlock it, or an island across a short stretch of sea. Each one costs more than the last. Crossing into a new country costs extra.</li>
+                <li><b>The world:</b> start anywhere. The borders are real ones; big countries are split into their states or provinces.</li>
                 <li>Your railway is saved for good and keeps earning a little while the game is closed (up to 8 hours).</li>
                 <li>Drag to move the map, pinch or scroll to zoom.</li>
                 </ul>`;
@@ -368,45 +401,21 @@ export function mount(shadow: ShadowRoot): () => void {
     sheet.addEventListener("click", (ev) => {
         const act = (ev.target as HTMLElement).closest("button")?.dataset.act;
         if (act === "closeSheet") showSheet(sheetKind);
-        else if (act === "europe" && !save.europe && save.open.length >= EUROPE_NEEDS && save.cash >= EUROPE_COST) {
-            save.cash -= EUROPE_COST;
-            save.europe = true;
-            playSuccess();
-            sheetKind = "";
-            sheet.classList.add("hidden");
-            switchMap("eu");
-            toast("Europe is open! Tap any region to start your railway there.", "good");
-            store();
-        }
     });
 
-    const switchMap = (to: MapId): void => {
-        view = to;
-        pick = null;
-        showCard();
-        home();
-        hud();
-    };
     $<HTMLButtonElement>("#goalsBtn").addEventListener("click", () => showSheet("goals"));
     $<HTMLButtonElement>("#helpBtn").addEventListener("click", () => showSheet("help"));
     $<HTMLButtonElement>("#fitBtn").addEventListener("click", () => { fit(); clampCam(); });
-    $<HTMLButtonElement>("#mapBtn").addEventListener("click", () => {
-        if (!save.europe) { showSheet("goals"); return; }
-        switchMap(view === "na" ? "eu" : "na");
-    });
+    $<HTMLButtonElement>("#homeBtn").addEventListener("click", () => home());
 
     // ---- top bar ------------------------------------------------------------
 
     const cashEl = $<HTMLElement>("#cash"), incEl = $<HTMLElement>("#inc"), regsEl = $<HTMLElement>("#regs");
-    const mapBtn = $<HTMLButtonElement>("#mapBtn"), goalDot = $<HTMLElement>("#goalDot");
     const hud = (): void => {
         cashEl.textContent = money(save.cash);
         incEl.textContent = `${money(rw.income)}/s`;
-        regsEl.textContent = `${openOn(rw, view)} / ${w.maps[view].regions.length}`;
-        mapBtn.innerHTML = view === "na" ? `🌍<span class="bn"> Europe</span>` : `🌎<span class="bn"> America</span>`;
-        mapBtn.classList.toggle("locked", !save.europe);
-        goalDot.classList.toggle("hidden", save.europe || save.open.length < EUROPE_NEEDS || save.cash < EUROPE_COST);
-        const msg = !started() ? (view === "eu" && !save.europe ? "" : `Choose where your railway starts: tap any ${view === "na" ? "state, province or country" : "country or region"}.`) : rw.edges.length === 0 ? "Tap a city, then another, to lay your first line." : "";
+        regsEl.textContent = `${rw.open.size} / ${w.regions.length}`;
+        const msg = !started() ? "Choose where your railway starts: tap any state, province or country, anywhere in the world." : rw.edges.length === 0 ? "Tap a city, then another, to lay your first line." : "";
         banner.textContent = msg;
         banner.classList.toggle("hidden", !msg);
     };
@@ -518,37 +527,88 @@ export function mount(shadow: ShadowRoot): () => void {
     // ---- drawing ------------------------------------------------------------
 
     // The map itself only changes when you move it or the regions change, so
-    // it's painted onto a spare canvas and copied each frame.
+    // it's painted onto a spare canvas and copied each frame. The whole world
+    // takes a while to paint, so while you pan and zoom the last painting is
+    // moved and stretched, and it's painted afresh once you pause (or stray
+    // too far from it).
     const mapLayer = document.createElement("canvas");
-    let mapKey = "";
-    const drawMap = (): void => {
+    let mapKey = "", camKey = "", camMovedAt = 0, paintedAt = 0;
+    const layerCam = { x: 0, y: 0, s: 0 };
+    const drawMap = (now: number): void => {
         const pickR = pick?.kind === "region" ? pick.r : -1;
-        const key = `${view}|${cam.x}|${cam.y}|${cam.s}|${cw}|${ch}|${dpr}|${save.open.length}|${save.lines.length}|${save.europe}|${pickR}`;
-        if (key !== mapKey) {
+        const key = `${cw}|${ch}|${dpr}|${save.open.length}|${save.lines.length}|${pickR}`;
+        const ck = `${cam.x}|${cam.y}|${cam.s}`;
+        if (ck !== camKey) { camKey = ck; camMovedAt = now; }
+        const same = cam.x === layerCam.x && cam.y === layerCam.y && cam.s === layerCam.s;
+        const k = cam.s / layerCam.s;
+        const dx = (cw / 2) * (1 - k) + (layerCam.x - cam.x) * cam.s, dy = (ch / 2) * (1 - k) + (layerCam.y - cam.y) * cam.s;
+        const far = k > 1.6 || k < 0.6 || Math.hypot(dx, dy) > Math.max(cw, ch) * 0.35;
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        if (key !== mapKey || (!same && (now - camMovedAt > 140 || (far && now - paintedAt > 300)))) {
             mapKey = key;
             if (mapLayer.width !== canvas.width || mapLayer.height !== canvas.height) {
                 mapLayer.width = canvas.width;
                 mapLayer.height = canvas.height;
             }
             paintMap(mapLayer.getContext("2d")!);
+            layerCam.x = cam.x; layerCam.y = cam.y; layerCam.s = cam.s;
+            paintedAt = now;
+            ctx.drawImage(mapLayer, 0, 0);
+            return;
         }
-        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        if (same) { ctx.drawImage(mapLayer, 0, 0); return; }
+        ctx.fillStyle = "#a8cbd3";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.setTransform(k, 0, 0, k, dx * dpr, dy * dpr);
         ctx.drawImage(mapLayer, 0, 0);
     };
     const paintMap = (ctx: CanvasRenderingContext2D): void => {
-        const art = artFor(w, view);
+        const art = artFor(w, lod());
+        // What's on screen, in map units, so off-screen outlines can be skipped
+        const vx0 = wx(-20), vx1 = wx(cw + 20), vy0 = wy(-20), vy1 = wy(ch + 20);
+        const seen = (b: Box): boolean => b.x1 >= vx0 && b.x0 <= vx1 && b.y1 >= vy0 && b.y0 <= vy1;
+        const coast = art.coast.filter((t) => seen(t.box)).map((t) => t.path);
+        const strokeAll = (paths: Path2D[]): void => { for (const p of paths) ctx.stroke(p); };
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
         ctx.fillStyle = "#a8cbd3";
         ctx.fillRect(0, 0, cw, ch);
+        // Sea: a faint texture of swell, pinned to the map as it pans
         const s = cam.s;
-        ctx.setTransform(dpr * s, 0, 0, dpr * s, dpr * (cw / 2 - cam.x * s), dpr * (ch / 2 - cam.y * s));
+        const ox = cw / 2 - cam.x * s, oy = ch / 2 - cam.y * s;
         ctx.save();
-        ctx.clip(art.land);
+        ctx.globalAlpha = 0.16;
+        ctx.fillStyle = texture(ctx, "water", { tint: "#e8f8ff", scale: 1.6, dx: ox, dy: oy });
+        ctx.fillRect(0, 0, cw, ch);
+        ctx.restore();
+        ctx.setTransform(dpr * s, 0, 0, dpr * s, dpr * ox, dpr * oy);
+        // Engraved ripple lines following the coast, as on an old chart
+        ctx.lineJoin = "round";
+        for (const k of [4, 2.5, 1]) {
+            ctx.strokeStyle = `rgba(60, 100, 115, ${0.06 + (4 - k) * 0.03})`;
+            ctx.lineWidth = (k * 7) / s;
+            strokeAll(coast);
+            if (k === 1) break;
+            ctx.strokeStyle = "rgba(200, 230, 235, 0.35)";
+            ctx.lineWidth = (k * 7 - 3) / s;
+            strokeAll(coast);
+        }
+        // Land casts a soft shadow onto the sea
+        ctx.save();
+        ctx.shadowColor = "rgba(40, 60, 70, 0.35)";
+        ctx.shadowBlur = 8 * dpr;
+        ctx.shadowOffsetX = 2 * dpr;
+        ctx.shadowOffsetY = 3 * dpr;
         ctx.fillStyle = "#e4dcc6";
-        ctx.fill(art.land);
-        const isStart = !started() && !(view === "eu" && !save.europe);
-        for (const [r, path] of art.regions) {
-            const reg = w.regions[r];
+        ctx.fill(art.land, "evenodd");
+        ctx.restore();
+        ctx.save();
+        ctx.clip(art.land, "evenodd");
+        ctx.fillStyle = "#e4dcc6";
+        ctx.fill(art.land, "evenodd");
+        const isStart = !started();
+        for (const reg of w.regions) {
+            if (!seen(reg.box)) continue;
+            const r = reg.i, path = art.regions[r];
             let fill = "";
             if (rw.open.has(r)) {
                 const h = hue(reg.country), done = rw.complete(r);
@@ -556,24 +616,35 @@ export function mount(shadow: ShadowRoot): () => void {
             } else if (isStart) fill = `hsl(${hue(reg.country)} 30% ${80 + (r % 3) * 3}%)`;
             else if (rw.canUnlock(r)) fill = "#f1e8cf";
             if (pick?.kind === "region" && pick.r === r) fill = rw.open.has(r) ? `hsl(${hue(reg.country)} 60% 60%)` : "#fff4d0";
-            if (fill) { ctx.fillStyle = fill; ctx.fill(path); }
+            if (fill) { ctx.globalAlpha = 0.85; ctx.fillStyle = fill; ctx.fill(path, "evenodd"); ctx.globalAlpha = 1; }
         }
-        ctx.fillStyle = "#a8cbd3";
-        ctx.fill(art.water);
+        // Parchment grain over all the land (drawn in screen space so it stays fine at any zoom)
+        ctx.save();
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.globalAlpha = 0.45;
+        ctx.globalCompositeOperation = "multiply";
+        ctx.fillStyle = texture(ctx, "sand", { tint: "#fff4e0", scale: 0.9, dx: ox, dy: oy });
+        ctx.fillRect(0, 0, cw, ch);
+        ctx.globalAlpha = 0.25;
+        ctx.fillStyle = texture(ctx, "concrete", { tint: "#fff0d8", scale: 2.5, dx: ox, dy: oy });
+        ctx.fillRect(0, 0, cw, ch);
+        ctx.restore();
         ctx.lineJoin = "round";
         ctx.strokeStyle = "rgba(90, 64, 38, 0.35)";
         ctx.lineWidth = 0.9 / s;
-        ctx.stroke(art.borders);
+        strokeAll(art.borders.filter((t) => seen(t.box)).map((t) => t.path));
         ctx.strokeStyle = "rgba(90, 50, 30, 0.75)";
         ctx.lineWidth = 1.8 / s;
         ctx.setLineDash([5 / s, 3 / s]);
-        ctx.stroke(art.countries);
+        strokeAll(art.countries.filter((t) => seen(t.box)).map((t) => t.path));
         ctx.setLineDash([]);
         ctx.restore();
         ctx.strokeStyle = "#6f8f97";
         ctx.lineWidth = 1.1 / s;
-        ctx.stroke(art.land);
-        ctx.stroke(art.water);
+        strokeAll(coast);
+        // Aged-paper vignette
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        vignette(ctx, cw, ch, 0.28);
     };
 
     const label = (text: string, x: number, y: number, font: string, fill: string, align: CanvasTextAlign = "center"): void => {
@@ -587,15 +658,26 @@ export function mount(shadow: ShadowRoot): () => void {
     };
 
     const draw = (now: number): void => {
-        drawMap();
+        drawMap(now);
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
         ctx.textBaseline = "middle";
         const s = cam.s;
 
-        // Region names and prices.
-        const isStart = !started() && !(view === "eu" && !save.europe);
-        for (const r of w.maps[view].regions) {
-            const reg = w.regions[r], open = rw.open.has(r), can = !isStart && rw.canUnlock(r);
+        // Region names and prices. Prices always show; names only where there's room.
+        const isStart = !started();
+        const placed: number[] = [];
+        const room = (x0: number, y0: number, x1: number, y1: number): boolean => {
+            for (let k = 0; k < placed.length; k += 4) if (x0 < placed[k + 2] && x1 > placed[k] && y0 < placed[k + 3] && y1 > placed[k + 1]) return false;
+            placed.push(x0, y0, x1, y1);
+            return true;
+        };
+        const nameFits = (text: string, x: number, y: number, font: string): boolean => {
+            ctx.font = font;
+            const hw = ctx.measureText(text).width / 2 + 3;
+            return room(x - hw, y - 8, x + hw, y + 8);
+        };
+        for (const reg of bySize) {
+            const r = reg.i, open = rw.open.has(r), can = !isStart && rw.canUnlock(r);
             if (!open && !can && !isStart) continue;
             const x = sx(reg.lx), y = sy(reg.ly);
             if (x < -80 || x > cw + 80 || y < -40 || y > ch + 40) continue;
@@ -611,9 +693,12 @@ export function mount(shadow: ShadowRoot): () => void {
                 ctx.fillStyle = "#fffaf0";
                 ctx.textAlign = "center";
                 ctx.fillText(price, x, y + (big ? 9 : 0));
-                if (big) label(reg.name, x, y - 8, "italic 600 11px Georgia, serif", "#5b4630");
-            } else if ((open && s > 0.09 && s < 0.6) || (isStart && big)) {
-                label(reg.name.toUpperCase(), x, y - (open ? 22 : 0), `600 ${open ? 10 : 9}px Georgia, serif`, open ? "rgba(70, 45, 25, 0.6)" : "rgba(70, 45, 25, 0.75)");
+                room(x - tw / 2, y - 9 + (big ? 9 : 0), x + tw / 2, y + 9 + (big ? 9 : 0));
+                const font = "italic 600 11px Georgia, serif";
+                if (big && nameFits(reg.name, x, y - 8, font)) label(reg.name, x, y - 8, font, "#5b4630");
+            } else if ((open && s > 0.09 && s < 0.6) || (isStart && (reg.main.x1 - reg.main.x0) * s > 70)) {
+                const text = reg.name.toUpperCase(), font = `600 ${open ? 10 : 9}px Georgia, serif`, ly = y - (open ? 22 : 0);
+                if (nameFits(text, x, ly, font)) label(text, x, ly, font, open ? "rgba(70, 45, 25, 0.6)" : "rgba(70, 45, 25, 0.75)");
             }
         }
 
@@ -625,7 +710,6 @@ export function mount(shadow: ShadowRoot): () => void {
         const zoomedOut = s < 0.1;
         rw.edges.forEach((e, i) => {
             const a = w.cities[e.a], b = w.cities[e.b];
-            if (a.map !== view) return;
             const ax = sx(a.x), ay = sy(a.y), bx = sx(b.x), by = sy(b.y);
             if (Math.max(ax, bx) < -20 || Math.min(ax, bx) > cw + 20 || Math.max(ay, by) < -20 || Math.min(ay, by) > ch + 20) return;
             const full = e.load / LEVELS[e.lvl].cap;
@@ -661,6 +745,14 @@ export function mount(shadow: ShadowRoot): () => void {
             ctx.lineWidth = LINE_STYLE[l].w + 8;
             ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(bx, by); ctx.stroke();
         }
+        if (!zoomedOut) { // wooden sleepers under the better lines
+            ctx.lineCap = "butt";
+            ctx.strokeStyle = "rgba(70, 45, 25, 0.7)";
+            ctx.setLineDash([1.4, 2.6]);
+            for (let l = 2; l < LINE_STYLE.length; l++) { ctx.lineWidth = LINE_STYLE[l].w + 6; ctx.stroke(base[l]); }
+            ctx.setLineDash([]);
+            ctx.lineCap = "round";
+        }
         ctx.strokeStyle = "#2a1d12";
         for (let l = 1; l < LINE_STYLE.length; l++) { ctx.lineWidth = LINE_STYLE[l].w + 2; ctx.stroke(base[l]); }
         for (let l = 1; l < LINE_STYLE.length; l++) {
@@ -695,12 +787,12 @@ export function mount(shadow: ShadowRoot): () => void {
         // Cities: also gathered into a few paths.
         const faded = new Path2D(), rings = new Path2D(), dots = [new Path2D(), new Path2D(), new Path2D()];
         const names: [string, number, number, number][] = [];
-        for (const c of w.maps[view].cities) {
-            const city = w.cities[c];
+        for (const city of w.cities) {
+            const c = city.i;
             const x = sx(city.x), y = sy(city.y);
             if (x < -30 || x > cw + 30 || y < -30 || y > ch + 30) continue;
             if (!cityShown(c)) {
-                if (s < 0.1 && city.size < 4) continue;
+                if ((s < 0.1 && city.size < 4) || (s < 0.05 && city.size < 5)) continue;
                 const r = 1.2 + city.size * 0.5;
                 faded.moveTo(x + r, y);
                 faded.arc(x, y, r, 0, Math.PI * 2);

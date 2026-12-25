@@ -4,6 +4,7 @@ import { playSuccess, playFail, playPop } from "../../shared/sound";
 import { createUpgradeShop, loadProgress, levelOf, addCoins, showWalletIn, type UpgradeDef } from "../../shared/upgrades";
 import { createPause } from "../../shared/pause";
 import { createTouchPad } from "../../shared/touch-pad";
+import { shadeColor, texture } from "../../shared/realism";
 
 // Side-view lake fishing. Hold to charge a cast, release to throw. The lure
 // sinks; hold to reel it up (and stop at the depth you want). Fish live at
@@ -436,28 +437,63 @@ export function mount(shadow: ShadowRoot): () => void {
         // Sky
         if (sY > 0) {
             const sky = ctx.createLinearGradient(0, sY - 160, 0, sY);
-            sky.addColorStop(0, "#7dd3fc");
-            sky.addColorStop(1, "#e0f2fe");
+            sky.addColorStop(0, "#5fb4e8");
+            sky.addColorStop(0.7, "#bfe3f6");
+            sky.addColorStop(1, "#eef7fb");
             ctx.fillStyle = sky;
             ctx.fillRect(0, 0, CANVAS_W, sY);
-            ctx.fillStyle = "#fef3c7";
+            const bloom = ctx.createRadialGradient(640, sY - 105, 10, 640, sY - 105, 150);
+            bloom.addColorStop(0, "rgba(255, 250, 225, 0.8)");
+            bloom.addColorStop(1, "rgba(255, 250, 225, 0)");
+            ctx.fillStyle = bloom;
+            ctx.fillRect(0, 0, CANVAS_W, sY);
+            ctx.fillStyle = "#fffbeb";
             ctx.beginPath();
-            ctx.arc(640, sY - 105, 26, 0, Math.PI * 2);
+            ctx.arc(640, sY - 105, 24, 0, Math.PI * 2);
             ctx.fill();
-            // Far shore: hills and pines
-            ctx.fillStyle = "#4d7c5a";
+            // Thin high clouds drifting
+            for (let i = 0; i < 4; i++) {
+                const cx = ((i * 260 + t * 6) % (CANVAS_W + 300)) - 150, cy = sY - 140 + i * 17;
+                const g = ctx.createRadialGradient(cx, cy, 2, cx, cy, 70);
+                g.addColorStop(0, "rgba(255, 255, 255, 0.55)");
+                g.addColorStop(1, "rgba(255, 255, 255, 0)");
+                ctx.fillStyle = g;
+                ctx.save();
+                ctx.translate(cx, cy);
+                ctx.scale(1, 0.28);
+                ctx.translate(-cx, -cy);
+                ctx.fillRect(cx - 70, cy - 70, 140, 140);
+                ctx.restore();
+            }
+            // Far shore: a hazy blue ridge, then the wooded hills and pines
+            ctx.fillStyle = "#8fb3c4";
+            ctx.beginPath();
+            ctx.moveTo(0, sY);
+            for (let x = 0; x <= CANVAS_W; x += 20) ctx.lineTo(x, sY - 44 - Math.sin(x * 0.006 + 2) * 14);
+            ctx.lineTo(CANVAS_W, sY);
+            ctx.fill();
+            const hill = ctx.createLinearGradient(0, sY - 40, 0, sY);
+            hill.addColorStop(0, "#5f8d68");
+            hill.addColorStop(1, "#3a6447");
+            ctx.fillStyle = hill;
             ctx.beginPath();
             ctx.moveTo(0, sY);
             for (let x = 0; x <= CANVAS_W; x += 20) ctx.lineTo(x, sY - 26 - Math.sin(x * 0.01) * 10 - Math.sin(x * 0.033) * 5);
             ctx.lineTo(CANVAS_W, sY);
             ctx.fill();
-            ctx.fillStyle = "#2f5a3c";
-            for (let x = 200; x < CANVAS_W; x += 23) {
-                const h = 14 + ((x * 13) % 12);
+            for (let x = 200; x < CANVAS_W; x += 17) {
+                const h = 14 + ((x * 13) % 14), jx = x + ((x * 7) % 9);
+                ctx.fillStyle = "#24472f";
                 ctx.beginPath();
-                ctx.moveTo(x, sY - 22 - h);
-                ctx.lineTo(x - 6, sY - 20);
-                ctx.lineTo(x + 6, sY - 20);
+                ctx.moveTo(jx, sY - 22 - h);
+                ctx.lineTo(jx - 6, sY - 18);
+                ctx.lineTo(jx + 6, sY - 18);
+                ctx.fill();
+                ctx.fillStyle = "#3b6b45"; // sunlit right side
+                ctx.beginPath();
+                ctx.moveTo(jx, sY - 22 - h);
+                ctx.lineTo(jx + 6, sY - 18);
+                ctx.lineTo(jx + 1, sY - 18);
                 ctx.fill();
             }
         }
@@ -470,21 +506,50 @@ export function mount(shadow: ShadowRoot): () => void {
         water.addColorStop(1, "#050f1f");
         ctx.fillStyle = water;
         ctx.fillRect(0, Math.max(0, sY), CANVAS_W, Math.min(CANVAS_H, bottomY) - Math.max(0, sY));
-        // Light shafts near the surface
         if (sY > -200) {
+            // The shore and sky reflected just under the surface
+            if (sY > 0) {
+                const refl = ctx.createLinearGradient(0, sY, 0, sY + 34);
+                refl.addColorStop(0, "rgba(40, 80, 55, 0.45)");
+                refl.addColorStop(1, "rgba(40, 80, 55, 0)");
+                ctx.fillStyle = refl;
+                ctx.fillRect(0, sY, CANVAS_W, 34);
+            }
+            // Dancing caustic light in the top few metres
             ctx.save();
-            ctx.globalAlpha = 0.08;
-            ctx.fillStyle = "#e0f2fe";
-            for (let i = 0; i < 5; i++) {
-                const x = 200 + i * 130 + Math.sin(t * 0.4 + i) * 20;
+            ctx.globalCompositeOperation = "lighter";
+            ctx.fillStyle = texture(ctx, "caustics", { scale: 0.8, dx: Math.sin(t * 0.3) * 30, dy: sY + t * 4 });
+            for (let k = 0; k < 16; k++) {
+                const y0 = sY + k * 12;
+                if (y0 + 12 < 0) continue;
+                ctx.globalAlpha = 0.24 * (1 - k / 16) ** 1.5;
+                ctx.fillRect(0, y0, CANVAS_W, 12);
+            }
+            ctx.restore();
+            // Light shafts, fading as they go down
+            ctx.save();
+            for (let i = 0; i < 6; i++) {
+                const x = 160 + i * 115 + Math.sin(t * 0.4 + i) * 20;
+                const g = ctx.createLinearGradient(0, sY, 0, sY + 300);
+                g.addColorStop(0, `rgba(224, 242, 254, ${0.12 + 0.04 * Math.sin(t * 0.7 + i * 2)})`);
+                g.addColorStop(1, "rgba(224, 242, 254, 0)");
+                ctx.fillStyle = g;
                 ctx.beginPath();
                 ctx.moveTo(x, sY);
-                ctx.lineTo(x + 40, sY);
-                ctx.lineTo(x + 110, sY + 260);
-                ctx.lineTo(x + 50, sY + 260);
+                ctx.lineTo(x + 34, sY);
+                ctx.lineTo(x + 120, sY + 300);
+                ctx.lineTo(x + 50, sY + 300);
                 ctx.fill();
             }
             ctx.restore();
+        }
+        // Specks drifting in the water, pinned to depth so they slide past as you go down
+        ctx.fillStyle = "rgba(200, 225, 235, 0.25)";
+        for (let i = 0; i < 70; i++) {
+            const d = (i * 17.3) % LAKE_DEPTH, y = dy(d);
+            if (y < sY || y > CANVAS_H) continue;
+            const x = (i * 113 + Math.sin(t * 0.3 + i) * 8) % CANVAS_W;
+            ctx.fillRect(x, y, i % 3 ? 1.5 : 2.5, i % 3 ? 1.5 : 2.5);
         }
         // Depth markers
         ctx.fillStyle = "rgba(255, 255, 255, 0.35)";
@@ -497,19 +562,43 @@ export function mount(shadow: ShadowRoot): () => void {
         }
         // Lakebed: sand, rocks, weeds
         if (bottomY < CANVAS_H + 40) {
-            ctx.fillStyle = "#3b3324";
+            ctx.save();
             ctx.beginPath();
-            ctx.moveTo(0, CANVAS_H);
+            ctx.moveTo(0, CANVAS_H + 60);
             for (let x = 0; x <= CANVAS_W; x += 20) ctx.lineTo(x, bottomY - Math.sin(x * 0.02) * 6);
-            ctx.lineTo(CANVAS_W, CANVAS_H);
+            ctx.lineTo(CANVAS_W, CANVAS_H + 60);
+            ctx.closePath();
+            ctx.fillStyle = "#2d2a20";
             ctx.fill();
-            for (let i = 0; i < 18; i++) {
-                const x = 30 + i * 45;
-                ctx.strokeStyle = i % 2 ? "#1f5133" : "#2c6b3f";
-                ctx.lineWidth = 3;
+            ctx.clip();
+            ctx.globalAlpha = 0.5;
+            ctx.fillStyle = texture(ctx, "sand", { scale: 0.6, tint: "#6b6450", dy: bottomY });
+            ctx.fillRect(0, bottomY - 10, CANVAS_W, CANVAS_H - bottomY + 70);
+            ctx.restore();
+            // Rocks half-buried in the silt, lit faintly from above
+            for (let i = 0; i < 9; i++) {
+                const rx = 40 + i * 92 + ((i * 37) % 30), rr = 8 + ((i * 13) % 12);
+                const ry = bottomY - Math.sin(rx * 0.02) * 6 + 2;
+                const g = ctx.createRadialGradient(rx - rr * 0.3, ry - rr * 0.5, 1, rx, ry, rr);
+                g.addColorStop(0, "#5b6470");
+                g.addColorStop(1, "#1a1f26");
+                ctx.fillStyle = g;
+                ctx.beginPath();
+                ctx.ellipse(rx, ry, rr, rr * 0.65, 0, Math.PI, 0);
+                ctx.fill();
+            }
+            // Weeds: ribbon leaves swaying, darker at the root
+            for (let i = 0; i < 26; i++) {
+                const x = 18 + i * 31 + ((i * 17) % 12), tall = 4 + (i % 4);
+                const g = ctx.createLinearGradient(0, bottomY, 0, bottomY - tall * 10);
+                g.addColorStop(0, "#143823");
+                g.addColorStop(1, i % 2 ? "#3c8a4c" : "#4f9b46");
+                ctx.strokeStyle = g;
+                ctx.lineWidth = 3.2;
+                ctx.lineCap = "round";
                 ctx.beginPath();
                 ctx.moveTo(x, bottomY);
-                for (let k = 1; k <= 5; k++) ctx.lineTo(x + Math.sin(t * 1.2 + i + k) * 5, bottomY - k * 9);
+                for (let k = 1; k <= tall; k++) ctx.lineTo(x + Math.sin(t * 1.2 + i + k * 0.7) * (2 + k * 1.3), bottomY - k * 10);
                 ctx.stroke();
             }
         }
@@ -577,11 +666,15 @@ export function mount(shadow: ShadowRoot): () => void {
             return;
         }
         // Deeper fish look darker (glowing ones don't).
-        if (!sp.glow && darkness > 0.02) ctx.filter = `brightness(${(1 - darkness).toFixed(2)})`;
+        const dim = sp.glow ? 0 : darkness * 85;
+        const col = shadeColor(sp.color, -dim), back = shadeColor(sp.color, -Math.min(90, dim + 30)), belly = shadeColor(sp.belly, -dim);
         const wag = Math.sin(f.phase) * 0.35;
         const h = len * (sp.id === "eel" ? 0.14 : sp.id === "pike" ? 0.2 : 0.32);
-        // Tail
-        ctx.fillStyle = sp.color;
+        // Tail, a little see-through at the edge
+        const tg = ctx.createLinearGradient(-len * 0.45, 0, -len * 0.68, 0);
+        tg.addColorStop(0, col);
+        tg.addColorStop(1, shadeColor(sp.color, -Math.min(90, dim + 20)));
+        ctx.fillStyle = tg;
         ctx.save();
         ctx.translate(-len * 0.45, 0);
         ctx.rotate(wag);
@@ -595,15 +688,35 @@ export function mount(shadow: ShadowRoot): () => void {
         ctx.restore();
         // Body
         const body = ctx.createLinearGradient(0, -h / 2, 0, h / 2);
-        body.addColorStop(0, sp.color);
-        body.addColorStop(0.65, sp.color);
-        body.addColorStop(1, sp.belly);
+        // Countershaded: dark back, the species colour along the flank, pale belly
+        body.addColorStop(0, back);
+        body.addColorStop(0.35, col);
+        body.addColorStop(0.7, col);
+        body.addColorStop(1, belly);
         ctx.fillStyle = body;
         ctx.beginPath();
         ctx.ellipse(0, 0, len * 0.5, h / 2, 0, 0, Math.PI * 2);
         ctx.fill();
+        // Scale sheen and the lateral line
+        const sheen = ctx.createLinearGradient(0, -h / 2, 0, h / 6);
+        sheen.addColorStop(0, `rgba(255, 255, 255, ${0.28 * (1 - darkness)})`);
+        sheen.addColorStop(1, "rgba(255, 255, 255, 0)");
+        ctx.fillStyle = sheen;
+        ctx.beginPath();
+        ctx.ellipse(len * 0.05, -h * 0.12, len * 0.38, h * 0.26, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = `rgba(0, 0, 0, ${0.18 * (1 - darkness)})`;
+        ctx.lineWidth = 0.8;
+        ctx.beginPath();
+        ctx.moveTo(-len * 0.4, h * 0.02);
+        ctx.quadraticCurveTo(0, -h * 0.08, len * 0.3, h * 0.02);
+        ctx.stroke();
+        // Gill line
+        ctx.beginPath();
+        ctx.arc(len * 0.26, 0, h * 0.32, -1, 1);
+        ctx.stroke();
         // Dorsal fin + stripe details
-        ctx.fillStyle = sp.color;
+        ctx.fillStyle = back;
         ctx.beginPath();
         ctx.moveTo(-len * 0.15, -h * 0.4);
         ctx.quadraticCurveTo(0, -h * 0.95, len * 0.12, -h * 0.42);
@@ -633,19 +746,35 @@ export function mount(shadow: ShadowRoot): () => void {
             ctx.arc(len * 0.7, -h * 0.8, 3, 0, Math.PI * 2);
             ctx.fill();
         }
-        ctx.filter = "none";
         ctx.restore();
     }
 
     function drawDock(sY: number): void {
         if (sY < -120) return;
-        // Pilings and deck
-        ctx.fillStyle = "#5b3a1e";
-        for (const px of [20, 60, 100]) ctx.fillRect(px, sY - 30, 9, 70);
-        ctx.fillStyle = "#8b5a2b";
+        // Pilings: round posts, shaded, with a dark wet band and weed below the waterline
+        for (const px of [20, 60, 100]) {
+            const g = ctx.createLinearGradient(px, 0, px + 10, 0);
+            g.addColorStop(0, "#7a5230");
+            g.addColorStop(0.4, "#5b3a1e");
+            g.addColorStop(1, "#2e1c0e");
+            ctx.fillStyle = g;
+            ctx.fillRect(px, sY - 30, 10, 70);
+            ctx.fillStyle = "rgba(10, 30, 25, 0.55)";
+            ctx.fillRect(px, sY - 2, 10, 42);
+            ctx.fillStyle = "rgba(60, 110, 60, 0.6)";
+            ctx.fillRect(px, sY + 2, 10, 3);
+        }
+        // Deck: wood planks seen end-on, lit on top
+        ctx.fillStyle = texture(ctx, "wood", { scale: 0.5, tint: "#d4a373" });
         ctx.fillRect(0, sY - 34, DOCK_X + 20, 10);
-        ctx.fillStyle = "#6b4423";
+        ctx.fillStyle = "rgba(255, 230, 190, 0.35)";
+        ctx.fillRect(0, sY - 34, DOCK_X + 20, 2);
+        ctx.fillStyle = "rgba(40, 25, 10, 0.5)";
+        ctx.fillRect(0, sY - 25, DOCK_X + 20, 1);
         for (let x = 0; x < DOCK_X + 20; x += 16) ctx.fillRect(x, sY - 34, 1.5, 10);
+        // Its shadow on the water
+        ctx.fillStyle = "rgba(10, 30, 50, 0.25)";
+        ctx.fillRect(0, sY, DOCK_X + 26, 6);
         // Angler (simple, original): boots, coat, hat
         const ax = DOCK_X - 5, ay = sY - 34;
         ctx.fillStyle = "#1e3a8a";

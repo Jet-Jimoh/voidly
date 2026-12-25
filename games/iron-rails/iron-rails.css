@@ -1,6 +1,7 @@
 /* Iron Rails looks like an old railway map: parchment land, a pale blue sea,
    dark ink and brass. */
 :host { background: radial-gradient(circle at 50% 0%, #4a3423, #24170f 70%); }
+.ir-loading { display: grid; place-items: center; min-height: 60vh; color: #e9dfc6; font: italic 600 1.1rem Georgia, serif; }
 
 .ir-app {
     --ink: #2a1d12;
@@ -31,7 +32,6 @@
 .ir-app button.main { background: var(--green); border-color: #1f4a27; color: #fff; }
 .ir-app button.danger { background: #6e2a22; border-color: #4a1a14; }
 .ir-app button.plain { background: #e9dfc6; color: var(--ink); border-color: #b9a682; box-shadow: 0 2px 0 #9c8a68; }
-.ir-app button.locked { opacity: 0.6; }
 
 .ir-top { display: flex; align-items: center; gap: 14px; width: 100%; box-sizing: border-box; padding-left: 96px; min-height: 46px; }
 .ir-top h1 { margin: 0; font: 700 1.6rem Georgia, serif; color: var(--paper); background: none; -webkit-text-stroke: 0; letter-spacing: 0.02em; white-space: nowrap; }
@@ -41,7 +41,6 @@
 .ir-facts b { font: 700 1.1rem Georgia, serif; color: #f3d38a; font-variant-numeric: tabular-nums; }
 .ir-tools { display: flex; gap: 6px; }
 .ir-tools button { position: relative; }
-#goalDot { position: absolute; top: -4px; right: -4px; width: 11px; height: 11px; border-radius: 50%; background: #f3b33d; border: 2px solid #24170f; }
 
 .ir-map { position: relative; flex: 1; width: 100%; min-height: 0; border-radius: 12px; overflow: hidden; border: 3px solid #6b4a2c; box-shadow: inset 0 0 0 1px #1a100a, 0 6px 18px rgba(0, 0, 0, 0.4); }
 .ir-map canvas { position: absolute; inset: 0; display: block; width: 100%; height: 100%; touch-action: none; cursor: grab; }
@@ -67,8 +66,6 @@
 .ir-sheet-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
 .ir-sheet h3 { margin: 0; font: 700 1.2rem Georgia, serif; color: var(--ink); }
 .ir-sheet-head button { padding: 3px 10px; }
-.ir-europe { display: flex; flex-direction: column; gap: 6px; padding: 10px; margin-bottom: 10px; border-radius: 10px; background: #e9dfc6; }
-.ir-europe span { font-size: 0.85rem; color: #5b4630; }
 .ir-goals { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 3px; }
 .ir-goals li { display: flex; align-items: center; gap: 8px; padding: 5px 6px; border-radius: 7px; font-size: 0.88rem; color: #6d5a45; }
 .ir-goals li span { flex: none; width: 22px; height: 22px; display: grid; place-items: center; border-radius: 50%; background: #ddd0b3; font-size: 0.75rem; font-weight: 700; }

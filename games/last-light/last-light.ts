@@ -4,6 +4,8 @@ import { getHighScore, updateHighScore } from "../../shared/highscore";
 import { playSuccess, playFail, playPop } from "../../shared/sound";
 import { createUpgradeShop, loadProgress, levelOf, addCoins, showWalletIn, type UpgradeDef } from "../../shared/upgrades";
 import { createTouchPad } from "../../shared/touch-pad";
+import { autoSave } from "../../shared/auto-save";
+import { loadGame } from "../../shared/saved-game";
 import { createPause } from "../../shared/pause";
 import { texture } from "../../shared/realism";
 
@@ -1232,7 +1234,28 @@ export function mount(shadow: ShadowRoot): () => void {
     showBest();
     render();
 
+    // Survive a reload: the same night (hero, weapons, level, gold, enemies and gems), paused.
+    interface Saved {
+        hero: typeof hero; level: number; xp: number; xpNext: number; kills: number; gold: number;
+        weapons: [WeaponId, number][]; passives: [PassiveId, number][]; enemies: Enemy[]; gems: Gem[];
+        frame: number; spawnAcc: number; boss1: boolean; boss2: boolean;
+    }
+    const saved = loadGame<Saved>("last-light");
+    if (saved && saved.hero && saved.hero.hp > 0 && Array.isArray(saved.weapons)) {
+        newRun();
+        ({ hero, level, xp, xpNext, kills, gold, enemies, gems, frame, spawnAcc, boss1, boss2 } = saved);
+        weapons = new Map(saved.weapons);
+        passives = new Map(saved.passives ?? []);
+        pause.pause();
+    }
+    const keeper = autoSave<Saved>("last-light", () => {
+        if (!running || won || hero.hp <= 0) return null;
+        if (choosing) return undefined; // picking an upgrade: keep the save from just before
+        return { hero, level, xp, xpNext, kills, gold, weapons: [...weapons], passives: [...passives], enemies, gems, frame, spawnAcc, boss1, boss2 };
+    });
+
     return () => {
+        keeper.stop();
         running = false;
         if (rafId !== null) cancelAnimationFrame(rafId);
         pause.destroy();

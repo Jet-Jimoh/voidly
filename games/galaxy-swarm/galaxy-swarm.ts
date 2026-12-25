@@ -2,6 +2,8 @@ import { getHighScore, updateHighScore } from "../../shared/highscore";
 import { $ } from "../../src/dom";
 import { bubblyPanel, canvasFont, shade, setupResponsiveCanvas, CANVAS_COLORS } from "../../shared/canvas-theme";
 import { createTouchPad } from "../../shared/touch-pad";
+import { autoSave } from "../../shared/auto-save";
+import { loadGame } from "../../shared/saved-game";
 import { createPause } from "../../shared/pause";
 
 const HIGH_SCORE_KEY = "galaxy-swarm:best-score";
@@ -673,7 +675,19 @@ export function mount(shadow: ShadowRoot): () => void {
     highScoreEl.textContent = best === null ? "Best: --" : `Best: ${best}`;
     render();
 
+    // Survive a reload: same score, lives and wave (the wave starts over), paused.
+    interface Saved { score: number; lives: number; wave: number }
+    const saved = loadGame<Saved>("galaxy-swarm");
+    if (saved && saved.lives > 0 && saved.wave >= 1) {
+        beginRun();
+        ({ score, lives, wave } = saved);
+        spawnWave();
+        pause.pause();
+    }
+    const keeper = autoSave<Saved>("galaxy-swarm", () => (running && lives > 0 ? { score, lives, wave } : null));
+
     return () => {
+        keeper.stop();
         pause.destroy();
         pad.destroy();
         stopFiring();

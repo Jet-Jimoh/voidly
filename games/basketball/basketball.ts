@@ -11,6 +11,8 @@ import {
 import { getHighScore, updateHighScore } from "../../shared/highscore";
 import { playSuccess, playPop, playFail } from "../../shared/sound";
 import { createPause } from "../../shared/pause";
+import { autoSave } from "../../shared/auto-save";
+import { loadGame } from "../../shared/saved-game";
 import { createTouchPad } from "../../shared/touch-pad";
 
 // Side-view basketball shootout: drag back from anywhere to shoot (like a
@@ -689,7 +691,22 @@ export function mount(shadow: ShadowRoot): () => void {
 
     setMode("1p");
 
+    // Survive a reload: same round, score and clock, paused.
+    interface Saved { mode: Mode; roundScores: number[]; currentPlayer: number; score: number; streak: number; framesLeft: number }
+    const saved = loadGame<Saved>("basketball");
+    if (saved && (saved.mode === "1p" || saved.mode === "2p") && saved.framesLeft > 0) {
+        setMode(saved.mode);
+        roundScores = [...(saved.roundScores ?? [])];
+        currentPlayer = saved.currentPlayer | 0;
+        startRound();
+        ({ score, streak, framesLeft } = saved);
+        updateHud();
+        pause.pause();
+    }
+    const keeper = autoSave<Saved>("basketball", () => (running && !buzzer ? { mode, roundScores, currentPlayer, score, streak, framesLeft } : null));
+
     return () => {
+        keeper.stop();
         pause.destroy();
         pad.destroy();
         stopLoop();

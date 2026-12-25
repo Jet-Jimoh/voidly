@@ -1,6 +1,7 @@
 import { $ } from "../../src/dom";
 import { canvasFont, setupResponsiveCanvas, CANVAS_COLORS } from "../../shared/canvas-theme";
 import { createPause } from "../../shared/pause";
+import { texture } from "../../shared/realism";
 import { getHighScore, updateHighScore } from "../../shared/highscore";
 import { playSuccess, playFail, playPop } from "../../shared/sound";
 import { saveGame, loadGame, clearGame } from "../../shared/saved-game";
@@ -398,25 +399,62 @@ export function mount(shadow: ShadowRoot): () => void {
 
     function drawScenery(): void {
         const sky = ctx.createLinearGradient(0, 0, 0, HORIZON_Y);
-        sky.addColorStop(0, "#0d0a26");
-        sky.addColorStop(1, "#3a2f78");
+        // A clear afternoon over an outdoor range
+        sky.addColorStop(0, "#3f86c6");
+        sky.addColorStop(0.75, "#a7d0ea");
+        sky.addColorStop(1, "#e3eff4");
         ctx.fillStyle = sky;
         ctx.fillRect(0, 0, CANVAS_W, HORIZON_Y);
-        // Far hills
-        ctx.fillStyle = "#1c1648";
+        for (let i = 0; i < 4; i++) {
+            const cx = 90 + i * 210, cy = 40 + ((i * 37) % 50);
+            for (const [ox, oy, r] of [[0, 0, 22], [22, -6, 17], [-22, 3, 15], [40, 3, 12]]) {
+                const g = ctx.createRadialGradient(cx + ox - r * 0.3, cy + oy - r * 0.4, 1, cx + ox, cy + oy, r);
+                g.addColorStop(0, "rgba(255, 255, 255, 0.95)");
+                g.addColorStop(1, "rgba(225, 236, 246, 0)");
+                ctx.fillStyle = g;
+                ctx.beginPath();
+                ctx.arc(cx + ox, cy + oy, r, 0, Math.PI * 2);
+                ctx.fill();
+            }
+        }
+        // Far hills in blue haze
+        ctx.fillStyle = "#93afc2";
         ctx.beginPath();
         ctx.moveTo(0, HORIZON_Y);
-        for (let x = 0; x <= CANVAS_W; x += 20) ctx.lineTo(x, HORIZON_Y - 28 - Math.sin(x * 0.012) * 14 - Math.sin(x * 0.031 + 1) * 6);
+        for (let x = 0; x <= CANVAS_W; x += 20) ctx.lineTo(x, HORIZON_Y - 34 - Math.sin(x * 0.012) * 14 - Math.sin(x * 0.031 + 1) * 6);
         ctx.lineTo(CANVAS_W, HORIZON_Y);
         ctx.fill();
-        // Ground, darker toward the horizon
-        const ground = ctx.createLinearGradient(0, HORIZON_Y, 0, CANVAS_H);
-        ground.addColorStop(0, "#0e4a3c");
-        ground.addColorStop(1, "#1b7a5f");
-        ctx.fillStyle = ground;
+        // A treeline at the end of the range: rounded crowns, lit from the left
+        for (let k = 0; k < 60; k++) {
+            const x = k * 14 + ((k * 7) % 9) - 10, r = 9 + ((k * 13) % 8);
+            const y = HORIZON_Y - 6 - ((k * 11) % 7);
+            const g = ctx.createRadialGradient(x - r * 0.4, y - r * 0.4, 1, x, y, r);
+            g.addColorStop(0, "#6f9a5a");
+            g.addColorStop(1, "#2e5132");
+            ctx.fillStyle = g;
+            ctx.beginPath();
+            ctx.arc(x, y, r, 0, Math.PI * 2);
+            ctx.fill();
+        }
+        ctx.fillStyle = "#2b4a2e";
+        ctx.fillRect(0, HORIZON_Y - 6, CANVAS_W, 6);
+        // Mown grass: texture, then bands every 5 m that shrink into the distance, then haze
+        ctx.fillStyle = "#4f8a3e";
         ctx.fillRect(0, HORIZON_Y, CANVAS_W, CANVAS_H - HORIZON_Y);
+        ctx.fillStyle = texture(ctx, "grass", { scale: 0.5, tint: "#b9dd9b" });
+        ctx.fillRect(0, HORIZON_Y, CANVAS_W, CANVAS_H - HORIZON_Y);
+        for (let z = 2.5; z < 120; z += 5) {
+            const y0 = project(0, 0, z).sy, y1 = project(0, 0, z + 2.5).sy;
+            ctx.fillStyle = "rgba(255, 255, 255, 0.07)";
+            ctx.fillRect(0, y1, CANVAS_W, y0 - y1);
+        }
+        const ground = ctx.createLinearGradient(0, HORIZON_Y, 0, HORIZON_Y + 70);
+        ground.addColorStop(0, "rgba(200, 220, 225, 0.55)");
+        ground.addColorStop(1, "rgba(200, 220, 225, 0)");
+        ctx.fillStyle = ground;
+        ctx.fillRect(0, HORIZON_Y, CANVAS_W, 70);
         // Range lane edges and distance lines
-        ctx.strokeStyle = "rgba(242, 240, 251, 0.18)";
+        ctx.strokeStyle = "rgba(255, 255, 255, 0.45)";
         ctx.lineWidth = 1.5;
         ctx.beginPath();
         for (const lx of [-4, 4]) {
@@ -430,7 +468,7 @@ export function mount(shadow: ShadowRoot): () => void {
             ctx.lineTo(r.sx, r.sy);
         }
         ctx.stroke();
-        ctx.fillStyle = "rgba(242, 240, 251, 0.35)";
+        ctx.fillStyle = "rgba(255, 255, 255, 0.85)";
         ctx.font = canvasFont(11, 700);
         ctx.textAlign = "right";
         for (let z = 10; z <= 40; z += 10) {
@@ -444,8 +482,8 @@ export function mount(shadow: ShadowRoot): () => void {
         const cx = targetX(round, t);
         const c = project(cx, round.y, round.z);
         const r = TARGET_RADIUS * c.s;
-        // Stand legs
-        ctx.strokeStyle = "#7c5a3a";
+        // Stand legs (a wooden A-frame)
+        ctx.strokeStyle = "#6b4a2e";
         ctx.lineWidth = Math.max(2, 0.08 * c.s);
         ctx.lineCap = "round";
         const footL = project(cx - 0.6, 0, round.z + 0.4), footR = project(cx + 0.6, 0, round.z + 0.4);
@@ -457,27 +495,58 @@ export function mount(shadow: ShadowRoot): () => void {
         ctx.stroke();
         // Shadow
         const sh = project(cx, 0, round.z);
-        ctx.fillStyle = "rgba(0, 0, 0, 0.25)";
+        ctx.fillStyle = "rgba(20, 40, 15, 0.3)";
         ctx.beginPath();
         ctx.ellipse(sh.sx, sh.sy, r * 0.9, Math.max(2, r * 0.12), 0, 0, Math.PI * 2);
         ctx.fill();
-        // Straw backing then rings
+        // Straw boss behind the face: bound straw, shaded round its edge
         ctx.fillStyle = "#c9a35c";
         ctx.beginPath();
-        ctx.arc(c.sx, c.sy, r * 1.08, 0, Math.PI * 2);
+        ctx.arc(c.sx, c.sy, r * 1.12, 0, Math.PI * 2);
         ctx.fill();
-        const colors = ["#f2f0fb", "#0a0817", CANVAS_COLORS.blue, CANVAS_COLORS.danger, CANVAS_COLORS.warning];
+        ctx.save();
+        ctx.clip();
+        ctx.fillStyle = texture(ctx, "sand", { scale: 0.5, tint: "#e7c47c", dx: c.sx, dy: c.sy });
+        ctx.fillRect(c.sx - r * 1.2, c.sy - r * 1.2, r * 2.4, r * 2.4);
+        ctx.strokeStyle = "rgba(110, 75, 30, 0.35)";
+        ctx.lineWidth = Math.max(1, r * 0.03);
+        for (let k = -3; k <= 3; k++) { ctx.beginPath(); ctx.moveTo(c.sx - r * 1.2, c.sy + k * r * 0.33); ctx.lineTo(c.sx + r * 1.2, c.sy + k * r * 0.33); ctx.stroke(); }
+        const rim = ctx.createRadialGradient(c.sx - r * 0.3, c.sy - r * 0.3, r * 0.6, c.sx, c.sy, r * 1.15);
+        rim.addColorStop(0, "rgba(0, 0, 0, 0)");
+        rim.addColorStop(1, "rgba(60, 35, 10, 0.5)");
+        ctx.fillStyle = rim;
+        ctx.fillRect(c.sx - r * 1.2, c.sy - r * 1.2, r * 2.4, r * 2.4);
+        ctx.restore();
+        // The paper face: white, black, blue, red, gold, with thin dividing rings
+        const colors = ["#f4f1ea", "#1c1c22", "#2b8fd6", "#e0332f", "#f6c936"];
         for (let i = 0; i < 5; i++) {
             ctx.fillStyle = colors[i];
             ctx.beginPath();
             ctx.arc(c.sx, c.sy, r * (1 - i / 5), 0, Math.PI * 2);
             ctx.fill();
         }
-        ctx.strokeStyle = CANVAS_COLORS.outline;
-        ctx.lineWidth = 2;
+        ctx.strokeStyle = "rgba(0, 0, 0, 0.35)";
+        ctx.lineWidth = Math.max(0.6, r * 0.012);
+        for (let i = 0; i < 10; i++) {
+            ctx.strokeStyle = i === 2 || i === 3 ? "rgba(255, 255, 255, 0.5)" : "rgba(0, 0, 0, 0.35)";
+            ctx.beginPath();
+            ctx.arc(c.sx, c.sy, r * (1 - i / 10), 0, Math.PI * 2);
+            ctx.stroke();
+        }
+        // The X in the middle
+        ctx.strokeStyle = "rgba(0, 0, 0, 0.5)";
         ctx.beginPath();
-        ctx.arc(c.sx, c.sy, r * 1.08, 0, Math.PI * 2);
+        ctx.moveTo(c.sx - r * 0.03, c.sy); ctx.lineTo(c.sx + r * 0.03, c.sy);
+        ctx.moveTo(c.sx, c.sy - r * 0.03); ctx.lineTo(c.sx, c.sy + r * 0.03);
         ctx.stroke();
+        // Sunlight from the upper left
+        const light = ctx.createLinearGradient(c.sx - r, c.sy - r, c.sx + r, c.sy + r);
+        light.addColorStop(0, "rgba(255, 255, 240, 0.18)");
+        light.addColorStop(1, "rgba(0, 0, 0, 0.12)");
+        ctx.fillStyle = light;
+        ctx.beginPath();
+        ctx.arc(c.sx, c.sy, r, 0, Math.PI * 2);
+        ctx.fill();
     }
 
     function drawArrow(a: Arrow): void {
@@ -488,11 +557,14 @@ export function mount(shadow: ShadowRoot): () => void {
         const tip = project(a.x, a.y, a.z);
         const tl = project(tail.x, tail.y, tail.z);
         ctx.lineCap = "round";
-        ctx.strokeStyle = "#e7d3b0";
+        ctx.strokeStyle = "#26282e"; // carbon shaft
         ctx.lineWidth = Math.max(1.2, 0.012 * tl.s);
         ctx.beginPath();
         ctx.moveTo(tl.sx, tl.sy);
         ctx.lineTo(tip.sx, tip.sy);
+        ctx.stroke();
+        ctx.strokeStyle = "rgba(255, 255, 255, 0.35)";
+        ctx.lineWidth = Math.max(0.5, 0.004 * tl.s);
         ctx.stroke();
         // Fletching: a little pink cross at the nock end.
         const f = Math.max(2, 0.05 * tl.s);
@@ -517,16 +589,23 @@ export function mount(shadow: ShadowRoot): () => void {
         const bottom = { x: gx + 40, y: gy + 230 };
         // Limbs
         ctx.lineCap = "round";
-        ctx.strokeStyle = "#5b3a24";
+        // Laminated wooden limbs: dark edge, warm wood, a lighter strip catching the light
+        ctx.strokeStyle = "#3e2414";
         ctx.lineWidth = 16;
         ctx.beginPath();
         ctx.moveTo(top.x, top.y);
         ctx.quadraticCurveTo(gx - 30, gy - 110, gx, gy);
         ctx.quadraticCurveTo(gx - 30, gy + 110, bottom.x, bottom.y);
         ctx.stroke();
-        ctx.strokeStyle = "#c08457";
-        ctx.lineWidth = 9;
+        ctx.strokeStyle = texture(ctx, "wood", { scale: 0.6, tint: "#e0a46a" });
+        ctx.lineWidth = 11;
         ctx.stroke();
+        ctx.strokeStyle = "rgba(255, 228, 190, 0.45)";
+        ctx.lineWidth = 3;
+        ctx.save();
+        ctx.translate(-3, 0);
+        ctx.stroke();
+        ctx.restore();
         // String, pulled toward the camera (down-right) by the draw.
         const nock = { x: gx + 60 + draw * 70, y: gy + 20 + draw * 45 };
         ctx.strokeStyle = "rgba(242, 240, 251, 0.85)";

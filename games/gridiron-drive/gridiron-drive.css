@@ -135,3 +135,11 @@ canvas {
     .play-kind { font-size: 0.58rem; }
     .play-key { top: 1px; left: 4px; font-size: 0.6rem; }
 }
+
+.play-btn.def {
+    filter: hue-rotate(150deg);
+}
+
+.play-btn.sim {
+    opacity: 0.85;
+}

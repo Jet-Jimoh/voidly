@@ -1,5 +1,6 @@
 import { $ } from "../../src/dom";
 import { canvasFont, setupResponsiveCanvas, CANVAS_COLORS } from "../../shared/canvas-theme";
+import { sphereGradient, texture } from "../../shared/realism";
 import { getHighScore, updateHighScore } from "../../shared/highscore";
 import { playSuccess, playFail, playPop } from "../../shared/sound";
 import { saveGame, loadGame, clearGame } from "../../shared/saved-game";
@@ -817,9 +818,10 @@ export function mount(shadow: ShadowRoot): () => void {
     function render(): void {
         const z = cam.zoom;
         // Rough with a subtle mottled texture.
-        ctx.fillStyle = "#2f6b2a";
+        const ax = sx(0), ay = sy(0), ts = Math.max(0.5, Math.min(2.2, z * 0.25));
+        ctx.fillStyle = texture(ctx, "grass", { tint: "#8ab070", scale: ts * 1.3, dx: ax, dy: ay });
         ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
-        ctx.fillStyle = "rgba(20, 60, 18, 0.35)";
+        ctx.fillStyle = "rgba(20, 60, 18, 0.25)";
         for (let i = 0; i < 120; i++) {
             const wx = ((i * 37.7) % hole.width), wy = ((i * 53.3) % hole.height);
             ctx.beginPath();
@@ -841,35 +843,48 @@ export function mount(shadow: ShadowRoot): () => void {
             fw.forEach((p, i) => (i === 0 ? ctx.moveTo(sx(p.x), sy(p.y)) : ctx.lineTo(sx(p.x), sy(p.y))));
             ctx.lineCap = "round";
             ctx.lineJoin = "round";
+            ctx.strokeStyle = "rgba(20, 50, 15, 0.35)";
+            ctx.lineWidth = hole.fairwayHalf * 2 * z + 10;
+            ctx.stroke();
             ctx.strokeStyle = "#4f9a3e";
             ctx.lineWidth = hole.fairwayHalf * 2 * z + 4;
             ctx.stroke();
-            ctx.strokeStyle = "#5cae48";
+            ctx.strokeStyle = texture(ctx, "turf", { tint: "#d8ffb8", scale: ts, dx: ax, dy: ay });
             ctx.lineWidth = hole.fairwayHalf * 2 * z;
             ctx.stroke();
             // Mowing stripes: a dashed stroke along the fairway gives bands across it.
             ctx.setLineDash([8 * z, 8 * z]);
             ctx.lineCap = "butt";
-            ctx.strokeStyle = "rgba(255, 255, 255, 0.07)";
+            ctx.strokeStyle = "rgba(255, 255, 230, 0.12)";
             ctx.lineWidth = hole.fairwayHalf * 2 * z - 2;
             ctx.stroke();
             ctx.setLineDash([]);
             ctx.restore();
         }
         // Tee box
-        ctx.fillStyle = "#66bb52";
+        ctx.fillStyle = "rgba(20, 50, 15, 0.3)";
+        ctx.fillRect(sx(hole.tee.x - 6) + 2, sy(hole.tee.y - 4) + 2, 12 * z, 8 * z);
+        ctx.fillStyle = texture(ctx, "turf", { tint: "#e0ffc8", scale: ts * 0.7, dx: ax, dy: ay });
         ctx.fillRect(sx(hole.tee.x - 6), sy(hole.tee.y - 4), 12 * z, 8 * z);
+        for (const m of [-3, 3]) { ctx.fillStyle = sphereGradient(ctx, sx(hole.tee.x + m), sy(hole.tee.y), Math.max(1.5, 0.6 * z), "#e11d48"); ctx.beginPath(); ctx.arc(sx(hole.tee.x + m), sy(hole.tee.y), Math.max(1.5, 0.6 * z), 0, Math.PI * 2); ctx.fill(); }
         // Water
         for (const w of hole.water) {
             ellipsePath(w, 1.2);
             ctx.fillStyle = "#c9b98a";
             ctx.fill();
             ellipsePath(w);
+            ctx.save();
+            ctx.clip();
+            ctx.fillStyle = texture(ctx, "water", { tint: "#b8e8ff", scale: ts * 1.2, dx: ax + Date.now() / 400, dy: ay });
+            ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
             const g = ctx.createRadialGradient(sx(w.x), sy(w.y), 2, sx(w.x), sy(w.y), Math.max(w.rx, w.ry) * z);
-            g.addColorStop(0, "#3aa0d8");
-            g.addColorStop(1, "#1d5f9a");
+            g.addColorStop(0, "rgba(10, 40, 80, 0.45)");
+            g.addColorStop(1, "rgba(60, 170, 200, 0.15)");
             ctx.fillStyle = g;
-            ctx.fill();
+            ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+            ctx.restore();
+            ellipsePath(w);
+            ctx.strokeStyle = "rgba(10, 40, 20, 0.4)"; ctx.lineWidth = 2.5; ctx.stroke();
             ctx.strokeStyle = "rgba(255, 255, 255, 0.25)";
             ctx.lineWidth = 1;
             for (let k = 0; k < 3; k++) {
@@ -881,22 +896,33 @@ export function mount(shadow: ShadowRoot): () => void {
         }
         // Green + fringe
         ellipsePath(hole.green, 2.5);
-        ctx.fillStyle = "#58b046";
+        ctx.fillStyle = texture(ctx, "turf", { tint: "#c8f0a8", scale: ts * 0.8, dx: ax, dy: ay });
         ctx.fill();
         ellipsePath(hole.green);
-        const gg = ctx.createRadialGradient(sx(hole.green.x), sy(hole.green.y), 2, sx(hole.green.x), sy(hole.green.y), hole.green.rx * z);
-        gg.addColorStop(0, "#86dc6c");
-        gg.addColorStop(1, "#6cc756");
+        ctx.fillStyle = texture(ctx, "turf", { tint: "#e8ffd8", scale: ts * 0.5, dx: ax, dy: ay });
+        ctx.fill();
+        const gg = ctx.createRadialGradient(sx(hole.green.x) - hole.green.rx * z * 0.3, sy(hole.green.y) - hole.green.ry * z * 0.3, 2, sx(hole.green.x), sy(hole.green.y), hole.green.rx * z);
+        gg.addColorStop(0, "rgba(220, 255, 190, 0.3)");
+        gg.addColorStop(1, "rgba(30, 80, 20, 0.2)");
         ctx.fillStyle = gg;
         ctx.fill();
         // Bunkers
         for (const b of hole.bunkers) {
             ellipsePath(b, 0.6);
-            ctx.fillStyle = "#b39a5e";
+            ctx.fillStyle = "#8a7448";
             ctx.fill();
             ellipsePath(b);
-            ctx.fillStyle = "#e9d8a4";
+            ctx.fillStyle = texture(ctx, "sand", { scale: ts * 0.7, dx: ax, dy: ay });
             ctx.fill();
+            // Sunken: shadow under the upper-left lip, light on the far slope
+            ctx.save();
+            ctx.clip();
+            ctx.lineWidth = 6;
+            ctx.strokeStyle = "rgba(90, 60, 20, 0.35)";
+            ctx.translate(3, 3);
+            ellipsePath(b);
+            ctx.stroke();
+            ctx.restore();
         }
         // Green slope arrows when zoomed in.
         if (z > 4) {
@@ -936,23 +962,32 @@ export function mount(shadow: ShadowRoot): () => void {
         for (const t of hole.trees) {
             const x = sx(t.x), y = sy(t.y), r = t.r * z;
             if (x < -r * 2 || x > CANVAS_W + r * 2 || y < -r * 2 || y > CANVAS_H + r * 2) continue;
-            ctx.fillStyle = "rgba(0, 0, 0, 0.25)";
+            ctx.fillStyle = "rgba(0, 20, 0, 0.3)";
             ctx.beginPath();
-            ctx.ellipse(x + r * 0.35, y + r * 0.35, r, r * 0.85, 0, 0, Math.PI * 2);
+            ctx.ellipse(x + r * 0.45, y + r * 0.45, r * 1.05, r * 0.9, 0, 0, Math.PI * 2);
             ctx.fill();
-            const tg = ctx.createRadialGradient(x - r * 0.3, y - r * 0.3, r * 0.1, x, y, r);
-            tg.addColorStop(0, "#5fae4a");
-            tg.addColorStop(1, "#1f5a22");
-            ctx.fillStyle = tg;
-            ctx.beginPath();
-            ctx.arc(x, y, r, 0, Math.PI * 2);
-            ctx.fill();
+            for (const [dx, dy, k] of [[0, 0.1, 0.8], [-0.4, -0.15, 0.6], [0.4, -0.1, 0.6], [0, -0.45, 0.55], [-0.3, 0.35, 0.5], [0.35, 0.35, 0.5]] as const) {
+                const cx = x + dx * r, cy = y + dy * r, cr = k * r;
+                const tg = ctx.createRadialGradient(cx - cr * 0.35, cy - cr * 0.4, cr * 0.1, cx, cy, cr);
+                tg.addColorStop(0, "#7cc860");
+                tg.addColorStop(0.55, "#3a8a34");
+                tg.addColorStop(1, "#1a4a1c");
+                ctx.fillStyle = tg;
+                ctx.beginPath();
+                ctx.arc(cx, cy, cr, 0, Math.PI * 2);
+                ctx.fill();
+            }
         }
         // Flagstick (drawn tall above the cup)
         const fx = sx(hole.pin.x), fy = sy(hole.pin.y);
         const poleH = Math.min(60, 7 * z + 10);
-        ctx.strokeStyle = "#f8fafc";
+        ctx.strokeStyle = "rgba(0, 30, 0, 0.3)";
         ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(fx, fy);
+        ctx.lineTo(fx + poleH * 0.5, fy + poleH * 0.25);
+        ctx.stroke();
+        ctx.strokeStyle = "#f8fafc";
         ctx.beginPath();
         ctx.moveTo(fx, fy);
         ctx.lineTo(fx, fy - poleH);
@@ -992,8 +1027,8 @@ export function mount(shadow: ShadowRoot): () => void {
         ctx.beginPath();
         ctx.ellipse(bx + ball.z * 0.15 * z, by + ball.z * 0.1 * z, br, br * 0.6, 0, 0, Math.PI * 2);
         ctx.fill();
-        ctx.fillStyle = PLAYER_COLORS[twoPlayer() ? cur : 0];
-        ctx.strokeStyle = "#475569";
+        ctx.fillStyle = sphereGradient(ctx, bx, by - ball.z * z * 0.5, br, PLAYER_COLORS[twoPlayer() ? cur : 0]);
+        ctx.strokeStyle = "rgba(71, 85, 105, 0.6)";
         ctx.lineWidth = 1;
         ctx.beginPath();
         ctx.arc(bx, by - ball.z * z * 0.5, br, 0, Math.PI * 2);

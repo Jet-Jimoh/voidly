@@ -3,6 +3,8 @@ import { $ } from "../../src/dom";
 import { bubblyRect, diagonalGradient, shade, canvasFont, bubblyPanel, setupResponsiveCanvas, CANVAS_COLORS } from "../../shared/canvas-theme";
 import { createTouchPad } from "../../shared/touch-pad";
 import { createPause } from "../../shared/pause";
+import { autoSave } from "../../shared/auto-save";
+import { loadGame } from "../../shared/saved-game";
 
 const COLS = 10;
 const ROWS = 20;
@@ -504,7 +506,22 @@ export function mount(shadow: ShadowRoot): () => void {
 
     setupBoard();
 
+    // Survive a reload: keep the board and pieces, and come back paused.
+    interface Saved { grid: Cell[][]; current: Piece; next: Piece; score: number; level: number; lines: number }
+    const saved = loadGame<Saved>("tetris");
+    if (saved && Array.isArray(saved.grid) && saved.grid.length === ROWS && saved.current && saved.next) {
+        ({ grid, current, next, score, level, lines } = saved);
+        hasStarted = true;
+        hidePopup();
+        drawNextPreview();
+        render();
+        scheduleDrop();
+        pause.pause();
+    }
+    const keeper = autoSave<Saved>("tetris", () => (hasStarted && !gameOver ? { grid, current, next, score, level, lines } : null));
+
     return () => {
+        keeper.stop();
         pause.destroy();
         pad.destroy();
         if (repeatTimer !== null) clearTimeout(repeatTimer);

@@ -3,6 +3,8 @@ import { canvasFont, setupResponsiveCanvas, CANVAS_COLORS } from "../../shared/c
 import { playSuccess, playFail } from "../../shared/sound";
 import { wireDifficultyButtons, type Difficulty } from "../../shared/difficulty";
 import { createPause } from "../../shared/pause";
+import { autoSave } from "../../shared/auto-save";
+import { loadGame } from "../../shared/saved-game";
 
 const CANVAS_W = 600;
 const CANVAS_H = 400;
@@ -578,7 +580,22 @@ export function mount(shadow: ShadowRoot): () => void {
     renderTally();
     resetMatch();
 
+    // Survive a reload: same match and score, back in with a fresh serve.
+    interface Saved { mode: Mode; difficulty: Difficulty; left: number; right: number }
+    const saved = loadGame<Saved>("pong");
+    if (saved && (saved.mode === "1p" || saved.mode === "2p")) {
+        difficulty = saved.difficulty ?? difficulty;
+        highlightDifficulty(difficulty);
+        setMode(saved.mode);
+        beginRun();
+        leftScore = saved.left | 0;
+        rightScore = saved.right | 0;
+        render();
+    }
+    const keeper = autoSave<Saved>("pong", () => (running ? { mode, difficulty, left: leftScore, right: rightScore } : null));
+
     return () => {
+        keeper.stop();
         pause.destroy();
         running = false;
         if (rafId !== null) cancelAnimationFrame(rafId);

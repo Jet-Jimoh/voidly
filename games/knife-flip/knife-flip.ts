@@ -1,5 +1,7 @@
 import { $ } from "../../src/dom";
 import { canvasFont, setupResponsiveCanvas } from "../../shared/canvas-theme";
+import { autoSave } from "../../shared/auto-save";
+import { loadGame } from "../../shared/saved-game";
 import { createPause } from "../../shared/pause";
 import { getHighScore, updateHighScore } from "../../shared/highscore";
 import { playSuccess, playFail, playPop, playThud } from "../../shared/sound";
@@ -563,7 +565,19 @@ export function mount(shadow: ShadowRoot): () => void {
     // Lets automated checks see the knife.
     Object.defineProperty(canvas, "probe", { value: () => ({ state, kx, ky, vy, score, running }) });
 
+    // Survive a reload: same kitchen and score, stuck where the knife last landed, paused.
+    interface Saved { blocks: Block[]; foods: Food[]; score: number; combo: number; kx: number; ky: number; ang: number }
+    const saved = loadGame<Saved>("knife-flip");
+    if (saved && Array.isArray(saved.blocks) && saved.blocks.length > 0) {
+        start();
+        ({ blocks, foods, score, combo, kx, ky, ang } = saved);
+        camX = kx - KNIFE_X;
+        pause.pause();
+    }
+    const keeper = autoSave<Saved>("knife-flip", () => (!running ? null : state === "stuck" ? { blocks, foods, score, combo, kx, ky, ang } : undefined), 1000);
+
     return () => {
+        keeper.stop();
         pause.destroy();
         running = false;
         cancelAnimationFrame(raf);

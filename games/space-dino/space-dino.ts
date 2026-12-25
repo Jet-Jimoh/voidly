@@ -2,6 +2,8 @@ import { $ } from "../../src/dom";
 import { canvasFont, setupResponsiveCanvas, CANVAS_COLORS } from "../../shared/canvas-theme";
 import { getHighScore, updateHighScore } from "../../shared/highscore";
 import { playSuccess, playFail, playPop } from "../../shared/sound";
+import { autoSave } from "../../shared/auto-save";
+import { loadGame } from "../../shared/saved-game";
 import { createPause } from "../../shared/pause";
 import { createTouchPad } from "../../shared/touch-pad";
 
@@ -454,7 +456,18 @@ export function mount(shadow: ShadowRoot): () => void {
     render();
     rafId = requestAnimationFrame(loop);
 
+    // Survive a reload: same distance, speed and bonus, with a clear stretch ahead, paused.
+    interface Saved { speed: number; distance: number; bonus: number }
+    const saved = loadGame<Saved>("space-dino");
+    if (saved && saved.distance >= 0 && saved.speed > 0) {
+        start();
+        ({ speed, distance, bonus } = saved);
+        pause.pause();
+    }
+    const keeper = autoSave<Saved>("space-dino", () => (running ? { speed, distance, bonus } : null));
+
     return () => {
+        keeper.stop();
         running = false;
         if (rafId !== null) cancelAnimationFrame(rafId);
         pause.destroy();

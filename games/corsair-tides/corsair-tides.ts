@@ -1,5 +1,6 @@
 import { $ } from "../../src/dom";
 import { canvasFont, setupResponsiveCanvas } from "../../shared/canvas-theme";
+import { shadeColor, texture } from "../../shared/realism";
 import { playSuccess, playFail, playPop } from "../../shared/sound";
 import { createPause } from "../../shared/pause";
 import { createTouchPad } from "../../shared/touch-pad";
@@ -173,16 +174,20 @@ export function mount(shadow: ShadowRoot): () => void {
                 if (d < radiusAt(i, Math.atan2(y - i.y, x - i.x))) { land[gy * LGW + gx] = 1; break; }
             }
         }
-        // Paint
+        // Paint: deep ocean with swell, then feathered shallows around each island
+        wctx.fillStyle = "#0b3a63";
+        wctx.fillRect(0, 0, WW, WH);
+        wctx.fillStyle = texture(wctx, "water", { tint: "#7ab0e0", scale: 3 });
+        wctx.fillRect(0, 0, WW, WH);
         const sea = wctx.createLinearGradient(0, 0, WW, WH);
-        sea.addColorStop(0, "#0e4a7a");
-        sea.addColorStop(1, "#0b3a63");
+        sea.addColorStop(0, "rgba(20, 90, 140, 0.25)");
+        sea.addColorStop(1, "rgba(5, 25, 60, 0.3)");
         wctx.fillStyle = sea;
         wctx.fillRect(0, 0, WW, WH);
-        for (let k = 0; k < 2500; k++) {
-            wctx.fillStyle = `rgba(255, 255, 255, ${0.03 + rnd() * 0.05})`;
-            wctx.fillRect(rnd() * WW, rnd() * WH, 6 + rnd() * 10, 1.5);
-        }
+        wctx.globalAlpha = 0.3;
+        wctx.fillStyle = texture(wctx, "waves", { scale: 2 });
+        wctx.fillRect(0, 0, WW, WH);
+        wctx.globalAlpha = 1;
         const blobPath = (i: typeof islands[0], grow: number): void => {
             wctx.beginPath();
             for (let s = 0; s <= 64; s++) {
@@ -194,43 +199,76 @@ export function mount(shadow: ShadowRoot): () => void {
             }
             wctx.closePath();
         };
-        for (const i of islands) { blobPath(i, 34); wctx.fillStyle = "rgba(56, 189, 248, 0.35)"; wctx.fill(); }
-        for (const i of islands) { blobPath(i, 16); wctx.fillStyle = "rgba(125, 211, 252, 0.45)"; wctx.fill(); }
-        for (const i of islands) { blobPath(i, 6); wctx.fillStyle = "#f5deb3"; wctx.fill(); }
+        // Turquoise reef water, built up in thin layers so it fades smoothly
+        for (let grow = 70; grow >= 8; grow -= 4) {
+            const k = 1 - (grow - 8) / 62;
+            for (const i of islands) { blobPath(i, grow); wctx.fillStyle = `rgba(${Math.round(40 + k * 60)}, ${Math.round(170 + k * 50)}, ${Math.round(200 + k * 20)}, 0.07)`; wctx.fill(); }
+        }
+        wctx.save();
+        wctx.globalAlpha = 0.5;
+        for (const i of islands) { blobPath(i, 26); wctx.fillStyle = texture(wctx, "caustics", { tint: "#c8f8ff", scale: 1 }); wctx.fill(); }
+        wctx.restore();
+        // Surf line and wet sand
+        for (const i of islands) { blobPath(i, 10); wctx.strokeStyle = "rgba(255, 255, 255, 0.45)"; wctx.lineWidth = 3; wctx.stroke(); }
+        for (const i of islands) { blobPath(i, 7); wctx.fillStyle = "#c8b080"; wctx.fill(); }
+        for (const i of islands) { blobPath(i, 4); wctx.fillStyle = texture(wctx, "sand", { scale: 0.8 }); wctx.fill(); }
         for (const i of islands) {
             blobPath(i, -10);
-            const gr = wctx.createRadialGradient(i.x - i.r * 0.2, i.y - i.r * 0.2, 4, i.x, i.y, i.r);
-            gr.addColorStop(0, "#4d7c0f");
-            gr.addColorStop(1, "#65a30d");
+            wctx.save();
+            wctx.shadowColor = "rgba(80, 60, 20, 0.5)"; wctx.shadowBlur = 10;
+            wctx.fillStyle = texture(wctx, "grass", { tint: "#c8e8a0", scale: 0.9 });
+            wctx.fill();
+            wctx.restore();
+            const gr = wctx.createRadialGradient(i.x - i.r * 0.3, i.y - i.r * 0.3, 4, i.x, i.y, i.r);
+            gr.addColorStop(0, "rgba(255, 255, 200, 0.15)");
+            gr.addColorStop(1, "rgba(20, 50, 10, 0.3)");
             wctx.fillStyle = gr;
             wctx.fill();
             if (i.r > 110) {
-                // A hill
-                wctx.fillStyle = "#3f6212";
-                wctx.beginPath();
-                wctx.ellipse(i.x + i.r * 0.1, i.y, i.r * 0.35, i.r * 0.25, 0.4, 0, Math.PI * 2);
-                wctx.fill();
-                wctx.fillStyle = "#57534e";
-                wctx.beginPath();
-                wctx.ellipse(i.x + i.r * 0.12, i.y - 2, i.r * 0.14, i.r * 0.1, 0.4, 0, Math.PI * 2);
-                wctx.fill();
+                // A rocky hill, lit from the upper left
+                const hx = i.x + i.r * 0.1, hy = i.y;
+                wctx.fillStyle = "rgba(20, 40, 10, 0.35)";
+                wctx.beginPath(); wctx.ellipse(hx + 8, hy + 8, i.r * 0.36, i.r * 0.26, 0.4, 0, Math.PI * 2); wctx.fill();
+                const hg = wctx.createRadialGradient(hx - i.r * 0.12, hy - i.r * 0.1, 2, hx, hy, i.r * 0.36);
+                hg.addColorStop(0, "#6a9a3a"); hg.addColorStop(1, "#2e5212");
+                wctx.fillStyle = hg;
+                wctx.beginPath(); wctx.ellipse(hx, hy, i.r * 0.35, i.r * 0.25, 0.4, 0, Math.PI * 2); wctx.fill();
+                wctx.fillStyle = texture(wctx, "rock", { tint: "#d8d0c4", scale: 0.6 });
+                wctx.beginPath(); wctx.ellipse(hx + i.r * 0.02, hy - 2, i.r * 0.15, i.r * 0.11, 0.4, 0, Math.PI * 2); wctx.fill();
+                const rg = wctx.createLinearGradient(hx - i.r * 0.15, hy - i.r * 0.11, hx + i.r * 0.15, hy + i.r * 0.11);
+                rg.addColorStop(0, "rgba(255,255,255,0.35)"); rg.addColorStop(1, "rgba(0,0,0,0.4)");
+                wctx.fillStyle = rg; wctx.fill();
             }
-            // Palms
+            // Jungle clumps then palms, each with a shadow
+            for (let k = 0; k < i.r / 14; k++) {
+                const th = rnd() * Math.PI * 2, d = rnd() * (i.r * 0.65);
+                const px = i.x + Math.cos(th) * d, py = i.y + Math.sin(th) * d, pr = 6 + rnd() * 8;
+                if (!isLand(px, py)) continue;
+                wctx.fillStyle = "rgba(10, 30, 5, 0.3)";
+                wctx.beginPath(); wctx.arc(px + 4, py + 4, pr, 0, Math.PI * 2); wctx.fill();
+                const cg = wctx.createRadialGradient(px - pr * 0.4, py - pr * 0.4, 1, px, py, pr);
+                cg.addColorStop(0, "#5aa840"); cg.addColorStop(1, "#1e5020");
+                wctx.fillStyle = cg;
+                wctx.beginPath(); wctx.arc(px, py, pr, 0, Math.PI * 2); wctx.fill();
+            }
             for (let k = 0; k < i.r / 10; k++) {
                 const th = rnd() * Math.PI * 2, d = rnd() * (i.r * 0.75);
                 const px = i.x + Math.cos(th) * d, py = i.y + Math.sin(th) * d;
                 if (!isLand(px, py)) continue;
-                wctx.fillStyle = "#14532d";
-                for (let f = 0; f < 5; f++) {
-                    const fa = (f / 5) * Math.PI * 2 + th;
-                    wctx.beginPath();
-                    wctx.ellipse(px + Math.cos(fa) * 5, py + Math.sin(fa) * 5, 6, 2.2, fa, 0, Math.PI * 2);
-                    wctx.fill();
+                for (let f = 0; f < 6; f++) {
+                    const fa = (f / 6) * Math.PI * 2 + th;
+                    wctx.fillStyle = "rgba(10, 30, 5, 0.3)";
+                    wctx.beginPath(); wctx.ellipse(px + 3 + Math.cos(fa) * 6, py + 3 + Math.sin(fa) * 6, 7, 2.2, fa, 0, Math.PI * 2); wctx.fill();
                 }
-                wctx.fillStyle = "#713f12";
-                wctx.beginPath();
-                wctx.arc(px, py, 2, 0, Math.PI * 2);
-                wctx.fill();
+                for (let f = 0; f < 6; f++) {
+                    const fa = (f / 6) * Math.PI * 2 + th;
+                    const lg = wctx.createLinearGradient(px, py, px + Math.cos(fa) * 12, py + Math.sin(fa) * 12);
+                    lg.addColorStop(0, "#2f7a3a"); lg.addColorStop(1, "#7ac060");
+                    wctx.fillStyle = lg;
+                    wctx.beginPath(); wctx.ellipse(px + Math.cos(fa) * 6, py + Math.sin(fa) * 6, 7, 2.2, fa, 0, Math.PI * 2); wctx.fill();
+                }
+                wctx.fillStyle = "#8a5a2a";
+                wctx.beginPath(); wctx.arc(px, py, 2, 0, Math.PI * 2); wctx.fill();
             }
         }
         if (makePorts) {
@@ -257,21 +295,27 @@ export function mount(shadow: ShadowRoot): () => void {
 
     function paintPort(p: Port): void {
         // Pier from the town out to the anchorage
-        wctx.strokeStyle = "#78350f";
-        wctx.lineWidth = 6;
-        wctx.beginPath();
-        wctx.moveTo(p.ix, p.iy);
-        wctx.lineTo(p.x - (p.x - p.ix) * 0.35, p.y - (p.y - p.iy) * 0.35);
-        wctx.stroke();
+        const ex = p.x - (p.x - p.ix) * 0.35, ey = p.y - (p.y - p.iy) * 0.35;
+        wctx.lineCap = "butt";
+        wctx.strokeStyle = "rgba(0, 20, 40, 0.35)"; wctx.lineWidth = 7;
+        wctx.beginPath(); wctx.moveTo(p.ix + 3, p.iy + 3); wctx.lineTo(ex + 3, ey + 3); wctx.stroke();
+        wctx.strokeStyle = texture(wctx, "wood", { tint: "#c89060", scale: 0.4 }); wctx.lineWidth = 6;
+        wctx.beginPath(); wctx.moveTo(p.ix, p.iy); wctx.lineTo(ex, ey); wctx.stroke();
+        const pl = Math.hypot(ex - p.ix, ey - p.iy) || 1, ux = (ex - p.ix) / pl, uy = (ey - p.iy) / pl;
+        wctx.strokeStyle = "rgba(60, 30, 10, 0.5)"; wctx.lineWidth = 0.8;
+        wctx.beginPath(); for (let d = 0; d < pl; d += 3) { wctx.moveTo(p.ix + ux * d - uy * 3, p.iy + uy * d + ux * 3); wctx.lineTo(p.ix + ux * d + uy * 3, p.iy + uy * d - ux * 3); } wctx.stroke();
         let seed = Math.round(p.x * 7 + p.y);
         const rnd = (): number => ((seed = (seed * 16807) % 2147483647) / 2147483647);
         for (let k = 0; k < 9; k++) {
             const hx = p.ix + (rnd() - 0.5) * 46, hy = p.iy + (rnd() - 0.5) * 46;
             if (!isLand(hx, hy)) continue;
-            wctx.fillStyle = "#fef3c7";
-            wctx.fillRect(hx - 5, hy - 4, 10, 8);
-            wctx.fillStyle = ["#b91c1c", "#c2410c", "#7c2d12"][k % 3];
-            wctx.fillRect(hx - 6, hy - 6, 12, 4);
+            wctx.fillStyle = "rgba(30, 20, 5, 0.35)"; wctx.fillRect(hx - 3, hy - 2, 10, 9);
+            wctx.fillStyle = "#f4e6c8"; wctx.fillRect(hx - 5, hy - 4, 10, 8);
+            const roof = ["#b91c1c", "#c2410c", "#7c2d12"][k % 3];
+            const rg = wctx.createLinearGradient(hx - 6, hy - 6, hx - 6, hy + 1);
+            rg.addColorStop(0, shadeColor(roof, 20)); rg.addColorStop(0.5, roof); rg.addColorStop(0.51, shadeColor(roof, -30)); rg.addColorStop(1, shadeColor(roof, -40));
+            wctx.fillStyle = rg; wctx.fillRect(hx - 6, hy - 6, 12, 7);
+            wctx.fillStyle = "rgba(0,0,0,0.25)"; for (let rx = hx - 5; rx < hx + 6; rx += 2) wctx.fillRect(rx, hy - 6, 0.6, 7);
         }
         wctx.fillStyle = "#57534e";
         wctx.fillRect(p.ix - 2, p.iy - 18, 3, 18);
@@ -733,38 +777,49 @@ export function mount(shadow: ShadowRoot): () => void {
         }
         const L = len, B = len * 0.34;
         // Hull
-        ctx.fillStyle = "rgba(0, 0, 0, 0.25)";
+        ctx.fillStyle = "rgba(0, 10, 30, 0.3)";
         ctx.beginPath();
-        ctx.ellipse(2, 3, L * 0.52, B * 0.6, 0, 0, Math.PI * 2);
+        ctx.ellipse(3, 4, L * 0.54, B * 0.62, 0, 0, Math.PI * 2);
         ctx.fill();
-        ctx.fillStyle = "#5b3a1e";
+        ctx.fillStyle = "rgba(255, 255, 255, 0.25)"; // water foaming along the hull
+        ctx.beginPath(); ctx.ellipse(0, 0, L * 0.57, B * 0.66, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = "#4a2c14";
         ctx.beginPath();
         ctx.moveTo(L * 0.55, 0);
         ctx.quadraticCurveTo(L * 0.25, -B * 0.62, -L * 0.45, -B * 0.5);
         ctx.lineTo(-L * 0.5, B * 0.5);
         ctx.quadraticCurveTo(L * 0.25, B * 0.62, L * 0.55, 0);
         ctx.fill();
-        ctx.fillStyle = "#a16207";
+        ctx.fillStyle = texture(ctx, "wood", { tint: "#e0a860", scale: 0.3 });
         ctx.beginPath();
         ctx.moveTo(L * 0.45, 0);
         ctx.quadraticCurveTo(L * 0.2, -B * 0.45, -L * 0.4, -B * 0.36);
         ctx.lineTo(-L * 0.42, B * 0.36);
         ctx.quadraticCurveTo(L * 0.2, B * 0.45, L * 0.45, 0);
         ctx.fill();
-        // Planks
-        ctx.strokeStyle = "rgba(92, 56, 20, 0.5)";
-        ctx.lineWidth = 1;
+        const deck = ctx.createLinearGradient(0, -B * 0.4, 0, B * 0.4);
+        deck.addColorStop(0, "rgba(255, 230, 180, 0.25)"); deck.addColorStop(1, "rgba(40, 20, 0, 0.35)");
+        ctx.fillStyle = deck; ctx.fill();
+        // Deck planks running fore and aft
+        ctx.strokeStyle = "rgba(70, 40, 15, 0.45)";
+        ctx.lineWidth = 0.7;
         ctx.beginPath();
-        ctx.moveTo(-L * 0.38, 0);
-        ctx.lineTo(L * 0.4, 0);
+        for (const f of [-0.24, -0.08, 0.08, 0.24]) { ctx.moveTo(-L * 0.38, B * f); ctx.lineTo(L * 0.36, B * f * 0.7); }
         ctx.stroke();
+        // Gunports along each side
+        ctx.fillStyle = "#1a0e06";
+        for (let gx = -L * 0.3; gx < L * 0.3; gx += Math.max(5, L / 8)) { ctx.fillRect(gx, -B * 0.5, 2.5, 1.6); ctx.fillRect(gx, B * 0.5 - 1.6, 2.5, 1.6); }
         // Masts and sails
         const masts = len > 45 ? 3 : len > 34 ? 2 : 1;
         for (let m = 0; m < masts; m++) {
             const mx = masts === 1 ? 0 : (m / (masts - 1) - 0.5) * L * 0.5;
             const w = B * (0.45 + sailLevel * 0.27);
             if (sailLevel > 0) {
-                ctx.fillStyle = sailColor;
+                const sg = ctx.createLinearGradient(mx - 6, 0, mx + 5 + sailLevel * 2, 0);
+                sg.addColorStop(0, shadeColor(sailColor, -30)); sg.addColorStop(0.6, sailColor); sg.addColorStop(1, shadeColor(sailColor, 12));
+                ctx.fillStyle = "rgba(0, 10, 30, 0.2)";
+                ctx.beginPath(); ctx.moveTo(mx, -w + 4); ctx.quadraticCurveTo(mx + 8 + sailLevel * 2, 4, mx, w + 4); ctx.lineTo(mx - 3, w + 4); ctx.lineTo(mx - 3, -w + 4); ctx.closePath(); ctx.fill();
+                ctx.fillStyle = sg;
                 ctx.beginPath();
                 ctx.moveTo(mx - 3, -w);
                 ctx.quadraticCurveTo(mx + 5 + sailLevel * 2, 0, mx - 3, w);

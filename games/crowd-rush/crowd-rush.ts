@@ -1,6 +1,8 @@
 import { $ } from "../../src/dom";
 import { canvasFont, setupResponsiveCanvas } from "../../shared/canvas-theme";
 import { playSuccess, playFail, playPop } from "../../shared/sound";
+import { autoSave } from "../../shared/auto-save";
+import { loadGame } from "../../shared/saved-game";
 import { createPause } from "../../shared/pause";
 
 // Crowd runner, seen from behind in 3D: start as a handful of runners and
@@ -936,7 +938,19 @@ export function mount(shadow: ShadowRoot): () => void {
     resetLevel();
     showPopup(`Level ${levelIndex + 1}`, progress.stars.length ? `Stars earned: ${progress.stars.reduce((a, b) => a + (b ?? 0), 0)}` : "Start small. Grow into an army.", "Start");
 
+    // Survive a reload: back into the level you were running, paused.
+    const saved = loadGame<{ level: number }>("crowd-rush");
+    if (saved && Number.isInteger(saved.level) && saved.level >= 0 && saved.level <= progress.level) {
+        levelIndex = saved.level;
+        levelLineEl.textContent = `Level ${levelIndex + 1}`;
+        start();
+        pause.pause();
+    }
+    // Kept while playing, including the short "going again" moment after a fail.
+    const keeper = autoSave("crowd-rush", () => (popupEl.classList.contains("hidden") ? { level: levelIndex } : null));
+
     return () => {
+        keeper.stop();
         pause.destroy();
         stop();
         document.removeEventListener("keydown", onKeyDown);

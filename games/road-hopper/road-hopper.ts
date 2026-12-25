@@ -1,6 +1,8 @@
 import { getHighScore, updateHighScore } from "../../shared/highscore";
 import { $ } from "../../src/dom";
 import { bubblyPanel, canvasFont, setupResponsiveCanvas, CANVAS_COLORS } from "../../shared/canvas-theme";
+import { autoSave } from "../../shared/auto-save";
+import { loadGame } from "../../shared/saved-game";
 import { createPause } from "../../shared/pause";
 
 const HIGH_SCORE_KEY = "road-hopper:best-distance";
@@ -835,7 +837,26 @@ export function mount(shadow: ShadowRoot): () => void {
 
     resetState();
 
+    // Survive a reload: the same rows and score, standing where you last stood on safe ground, paused.
+    interface Saved { lanes: [number, Lane][]; kinds: [number, BlockKind][]; player: { px: number; row: number }; score: number }
+    const saved = loadGame<Saved>("road-hopper");
+    if (saved && Array.isArray(saved.lanes) && saved.player) {
+        beginRun();
+        lanes = new Map(saved.lanes);
+        blockKinds = new Map(saved.kinds ?? []);
+        player = { ...saved.player };
+        score = saved.score | 0;
+        pause.pause();
+    }
+    const keeper = autoSave<Saved>("road-hopper", () => {
+        if (!running) return null;
+        if (dying) return undefined;
+        if (lanes.get(player.row)?.type !== "safe") return undefined; // only resume from safe ground
+        return { lanes: [...lanes], kinds: [...blockKinds], player, score };
+    }, 1000);
+
     return () => {
+        keeper.stop();
         pause.destroy();
         running = false;
         if (rafId !== null) cancelAnimationFrame(rafId);

@@ -31,3 +31,9 @@ Each new game also needs: an entry in `src/games-list.ts`, a route in `src/main.
 - [x] Retro Soccer: new player sprites, fouls, cards, penalties, headers, lofted passes, tactics
 - [x] Pixel Peak: 12 new levels (Frost Peaks +2, Ember Peaks world), all verified solvable
 - [x] Rough Ride: 12 short gimmick levels with odd vehicles and contraptions
+- [x] Reload safety: every game now carries on after a reload (28 more games via `shared/auto-save.ts`; leaving to the homepage still starts fresh)
+- [x] GitHub Pages: auto-deploy workflow, site works under /Voidly/
+- [x] Retro Football: you play defense on AWAY drives (coverage calls Man / Cover 2 / Cover 3 / Blitz, control a defender, switch, dive tackle, or sim the drive)
+- [x] Retro Football: bot offense (QB reads + accuracy by difficulty, pocket movement, throwaways, carrier lane-finding and jukes, play calls that adapt to your coverages, 4th-down decisions)
+- [x] Retro Football: working run blocking (drive blocks, pulling guard on the counter), throw on the run behind the line, scramble drill, edge contain, deep zones stay on top, holding + pass interference flags
+- [x] Better thumbnails for every game (depth shadows, lighting, sheen on all 76; redrew Retro Football, Pong, Zoo Keeper, Harbour Master, Night Survivors, Arrow Brawl, Knife Flip, Grapple Swing)

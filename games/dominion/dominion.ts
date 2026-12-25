@@ -3,6 +3,8 @@ import { canvasFont, setupResponsiveCanvas, CANVAS_COLORS } from "../../shared/c
 import { texture, type TextureKind } from "../../shared/realism";
 import { getHighScore, updateHighScore } from "../../shared/highscore";
 import { playSuccess, playFail, playPop } from "../../shared/sound";
+import { autoSave } from "../../shared/auto-save";
+import { loadGame } from "../../shared/saved-game";
 import { createPause } from "../../shared/pause";
 
 // Real-time territory conquest on a generated world. Pick a starting spot;
@@ -226,6 +228,7 @@ export function mount(shadow: ShadowRoot): () => void {
     const modeLabel = $<HTMLSpanElement>(shadow, "#modeLabel");
 
     let terrain = generateTerrain(1);
+    let terrainSeed = 1; // the world is rebuilt from this after a reload
     let owner = new Int8Array(GW * GH).fill(NEUTRAL);
     let nations: Nation[] = [];
     let attacks: Attack[] = [];
@@ -294,6 +297,7 @@ export function mount(shadow: ShadowRoot): () => void {
         // Re-roll until there's a good amount of land.
         for (let k = 0; k < 20; k++) {
             terrain = generateTerrain(seed + k);
+            terrainSeed = seed + k;
             const land = terrain.reduce((a, t) => a + (isLand(t) ? 1 : 0), 0);
             if (land > GW * GH * 0.42 && land < GW * GH * 0.7) break;
         }
@@ -1430,7 +1434,51 @@ export function mount(shadow: ShadowRoot): () => void {
     updateControls();
     render();
 
+    // Survive a reload: the whole war. Terrain is rebuilt from its seed; the owner map is
+    // stored run-length encoded (territories are big blobs, so it stays small).
+    const packOwner = (o: Int8Array): number[] => {
+        const out: number[] = [];
+        for (let k = 0; k < o.length;) { let n = 1; while (k + n < o.length && o[k + n] === o[k]) n++; out.push(o[k], n); k += n; }
+        return out;
+    };
+    const unpackOwner = (runs: number[], len: number) => {
+        const o = new Int8Array(len).fill(NEUTRAL);
+        let k = 0;
+        for (let i = 0; i + 1 < runs.length && k < len; i += 2) { o.fill(runs[i], k, Math.min(len, k + runs[i + 1])); k += runs[i + 1]; }
+        return o;
+    };
+    interface Saved {
+        size: MapSize; diff: Diff; seed: number; owner: number[]; nations: Nation[]; attacks: Attack[]; buildings: Building[];
+        boats: Boat[]; missiles: Missile[]; tick: number; cam: { x: number; y: number; z: number };
+    }
+    const saved = loadGame<Saved>("domination-front");
+    if (saved && saved.size in MAP_SIZES && Array.isArray(saved.nations) && Array.isArray(saved.owner)) {
+        size = saved.size;
+        diff = saved.diff in DIFFS ? saved.diff : diff;
+        setMapSize(size);
+        terrainSeed = saved.seed;
+        terrain = generateTerrain(terrainSeed);
+        landTotal = terrain.reduce((a, t) => a + (isLand(t) ? 1 : 0), 0);
+        owner = unpackOwner(saved.owner, GW * GH);
+        ({ nations, attacks, buildings, boats, missiles, tick } = saved);
+        Object.assign(cam, saved.cam);
+        rebuildForts();
+        blasts = [];
+        buildMode = null;
+        phase = "play";
+        popupEl.classList.add("hidden");
+        dirty = true;
+        recount();
+        updateControls();
+        run();
+        pause.pause();
+    }
+    const keeper = autoSave<Saved>("domination-front", () => (phase === "play"
+        ? { size, diff, seed: terrainSeed, owner: packOwner(owner), nations, attacks, buildings, boats, missiles, tick, cam: { ...cam } }
+        : phase === "spawn" ? undefined : null), 4000);
+
     return () => {
+        keeper.stop();
         if (rafId !== null) cancelAnimationFrame(rafId);
         pause.destroy();
         document.removeEventListener("keydown", onKey);

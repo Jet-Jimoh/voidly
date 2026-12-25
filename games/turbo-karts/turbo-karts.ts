@@ -6,6 +6,7 @@ import { createTouchPad } from "../../shared/touch-pad";
 import { createPause } from "../../shared/pause";
 import { saveGame, loadGame, clearGame } from "../../shared/saved-game";
 import { generateTrack, type Sample } from "./track";
+import { shadeColor, texture } from "../../shared/realism";
 
 // Top-down kart racing: a cup of 4 races, 3 laps each, 6 karts. Karts
 // accelerate on their own; steer, brake, and hold drift through corners to
@@ -678,7 +679,7 @@ export function mount(shadow: ShadowRoot): () => void {
     const visible = (x: number, y: number, pad = 30): boolean => Math.abs(x - cam.x) < VIEW_R + pad && Math.abs(y - cam.y) < VIEW_R + pad;
     const viewRotation = (): number => -Math.PI / 2 - cam.a;
 
-    function strokeTrack(width: number, color: string, dash?: number[]): void {
+    function strokeTrack(width: number, color: string | CanvasPattern, dash?: number[]): void {
         ctx.beginPath();
         track.forEach((s, i) => (i === 0 ? ctx.moveTo(sx(s.x), sy(s.y)) : ctx.lineTo(sx(s.x), sy(s.y))));
         ctx.closePath();
@@ -697,22 +698,30 @@ export function mount(shadow: ShadowRoot): () => void {
         ctx.save();
         ctx.translate(VIEW_X, VIEW_Y);
         ctx.rotate(viewRotation());
+        // Grass, pinned to the world so it turns and scrolls with the view.
+        ctx.fillStyle = texture(ctx, "grass", { scale: 0.6, tint: "#9fd28f", dx: sx(0), dy: sy(0) });
+        ctx.fillRect(-VIEW_R, -VIEW_R, VIEW_R * 2, VIEW_R * 2);
         // Mowed stripes in world space (they turn with the view).
-        ctx.fillStyle = "rgba(255, 255, 255, 0.04)";
+        ctx.fillStyle = "rgba(255, 255, 255, 0.05)";
         const stripe = 60;
         const x0 = Math.floor((cam.x - VIEW_R) / (stripe * 2)) * stripe * 2;
         for (let x = x0; x < cam.x + VIEW_R; x += stripe * 2) ctx.fillRect(sx(x), -VIEW_R, stripe, VIEW_R * 2);
         ctx.lineJoin = "round";
         ctx.lineCap = "round";
-        // Barrier wall (red/white blocks) right at the road edge, curbs, asphalt, centre line.
+        // Gravel run-off, then the barrier wall (red/white blocks) at the road edge, curbs, asphalt, centre line.
+        strokeTrack(HW * 2 + 64, texture(ctx, "sand", { scale: 0.5, tint: "#e8d6b0", dx: sx(0), dy: sy(0) }));
+        strokeTrack(HW * 2 + 64, "rgba(120, 100, 60, 0.15)");
+        strokeTrack(HW * 2 + 30, "rgba(0, 0, 0, 0.28)");
         strokeTrack(HW * 2 + 22, "rgba(0, 0, 0, 0.35)");
         strokeTrack(HW * 2 + 18, "#e5e7eb");
         strokeTrack(HW * 2 + 18, "#dc2626", [18, 18]);
         strokeTrack(HW * 2 + 6, "#1f2937");
         strokeTrack(HW * 2, "#f8fafc");
         strokeTrack(HW * 2, "#dc2626", [14, 14]);
-        strokeTrack(HW * 2 - 10, "#4b5563");
-        strokeTrack(HW * 2 - 18, "#525a68");
+        strokeTrack(HW * 2 - 10, texture(ctx, "asphalt", { scale: 0.5, tint: "#b8bec8", dx: sx(0), dy: sy(0) }));
+        // Darker rubbered-in racing line down the middle, and a worn sheen either side
+        strokeTrack(HW * 0.9, "rgba(10, 12, 18, 0.16)");
+        strokeTrack(HW * 0.5, "rgba(10, 12, 18, 0.12)");
         strokeTrack(3, "rgba(255, 255, 255, 0.55)", [20, 24]);
         // Start/finish checkers
         const s0 = track[0];
@@ -800,17 +809,33 @@ export function mount(shadow: ShadowRoot): () => void {
         for (const t of trees) {
             if (!visible(t.x, t.y, 40)) continue;
             const x = sx(t.x), y = sy(t.y);
-            ctx.fillStyle = "rgba(0, 0, 0, 0.25)";
+            ctx.fillStyle = "rgba(0, 20, 0, 0.3)";
             ctx.beginPath();
-            ctx.ellipse(x + t.r * 0.4, y + t.r * 0.4, t.r, t.r * 0.8, 0, 0, Math.PI * 2);
+            ctx.ellipse(x + t.r * 0.5, y + t.r * 0.5, t.r * 1.1, t.r * 0.9, 0, 0, Math.PI * 2);
             ctx.fill();
-            const g = ctx.createRadialGradient(x - t.r * 0.3, y - t.r * 0.3, 2, x, y, t.r);
-            g.addColorStop(0, "#5fae4a");
-            g.addColorStop(1, "#1f5a22");
-            ctx.fillStyle = g;
+            // A canopy of a few leafy clumps, each lit from the top left, then leaf texture over it.
+            const seed = Math.abs(Math.floor(t.x * 7 + t.y * 13));
+            const clumps = [[0, 0, 1], [-0.45, -0.25, 0.62], [0.4, -0.35, 0.58], [0.2, 0.42, 0.6], [-0.35, 0.35, 0.55]];
+            for (let c = 0; c < clumps.length; c++) {
+                const [ox, oy, rr] = clumps[(c + seed) % clumps.length];
+                const cx = x + ox * t.r, cy = y + oy * t.r, r = rr * t.r;
+                const g = ctx.createRadialGradient(cx - r * 0.35, cy - r * 0.35, 1, cx, cy, r);
+                g.addColorStop(0, "#7cc35e");
+                g.addColorStop(0.6, "#3f8a36");
+                g.addColorStop(1, "#1d4f1f");
+                ctx.fillStyle = g;
+                ctx.beginPath();
+                ctx.arc(cx, cy, r, 0, Math.PI * 2);
+                ctx.fill();
+            }
+            ctx.save();
+            ctx.globalAlpha = 0.35;
+            ctx.globalCompositeOperation = "multiply";
+            ctx.fillStyle = texture(ctx, "grass", { scale: 0.35, tint: "#d8f0c8", dx: sx(0), dy: sy(0) });
             ctx.beginPath();
-            ctx.arc(x, y, t.r, 0, Math.PI * 2);
+            ctx.arc(x, y, t.r * 1.05, 0, Math.PI * 2);
             ctx.fill();
+            ctx.restore();
         }
         ctx.restore();
         drawHud();
@@ -827,9 +852,18 @@ export function mount(shadow: ShadowRoot): () => void {
         ctx.beginPath();
         ctx.ellipse(2, 3, 15, 10, 0, 0, Math.PI * 2);
         ctx.fill();
-        // Wheels
-        ctx.fillStyle = "#111827";
-        for (const [wx, wy] of [[-9, -9], [-9, 9], [8, -9], [8, 9]]) ctx.fillRect(wx - 4, wy - 2.5, 8, 5);
+        // Wheels: fat slicks, rear ones wider, with a highlight along the tread
+        for (const [wx, wy, ww] of [[-9, -9, 9], [-9, 9, 9], [8, -9, 7], [8, 9, 7]]) {
+            ctx.fillStyle = "#0b0f17";
+            ctx.beginPath();
+            ctx.roundRect(wx - ww / 2, wy - 3, ww, 6, 2);
+            ctx.fill();
+            ctx.fillStyle = "rgba(255, 255, 255, 0.18)";
+            ctx.fillRect(wx - ww / 2 + 1, wy - 2.5, ww - 2, 1.2);
+        }
+        // Rear spoiler
+        ctx.fillStyle = shadeColor(d.color, -35);
+        ctx.fillRect(-16, -8, 3, 16);
         // Body
         const g = ctx.createLinearGradient(0, -8, 0, 8);
         g.addColorStop(0, d.light);
@@ -845,13 +879,27 @@ export function mount(shadow: ShadowRoot): () => void {
         // Nose + bumper
         ctx.fillStyle = "#1f2937";
         ctx.fillRect(12, -6, 3, 12);
-        // Driver
-        ctx.fillStyle = "#f8fafc";
+        // Side pods catch the light
+        ctx.fillStyle = "rgba(255, 255, 255, 0.28)";
+        ctx.beginPath();
+        ctx.roundRect(-10, -6, 20, 3, 1.5);
+        ctx.fill();
+        // Driver: a glossy helmet with a dark visor
+        const hg = ctx.createRadialGradient(-3.5, -2, 0.5, -2, 0, 5.5);
+        hg.addColorStop(0, "#ffffff");
+        hg.addColorStop(0.5, "#e5e7eb");
+        hg.addColorStop(1, "#9ca3af");
+        ctx.fillStyle = hg;
         ctx.beginPath();
         ctx.arc(-2, 0, 5, 0, Math.PI * 2);
         ctx.fill();
         ctx.fillStyle = d.color;
-        ctx.fillRect(-1, -3, 4, 6);
+        ctx.fillRect(-5, -1, 6, 2);
+        ctx.fillStyle = "#0f172a";
+        ctx.beginPath();
+        ctx.arc(-2, 0, 5, -0.7, 0.7);
+        ctx.lineTo(-2, 0);
+        ctx.fill();
         ctx.restore();
         if (k.shield > 0) {
             ctx.strokeStyle = `rgba(103, 232, 249, ${0.5 + Math.sin(frameNo * 0.3) * 0.2})`;

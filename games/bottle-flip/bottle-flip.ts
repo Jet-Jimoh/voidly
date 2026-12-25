@@ -1,5 +1,7 @@
 import { $ } from "../../src/dom";
 import { canvasFont, setupResponsiveCanvas } from "../../shared/canvas-theme";
+import { autoSave } from "../../shared/auto-save";
+import { loadGame } from "../../shared/saved-game";
 import { createPause } from "../../shared/pause";
 import { getHighScore, updateHighScore } from "../../shared/highscore";
 import { playSuccess, playFail, playPop, playThud } from "../../shared/sound";
@@ -411,7 +413,20 @@ export function mount(shadow: ShadowRoot): () => void {
     // Lets automated checks see the bottle.
     Object.defineProperty(canvas, "probe", { value: () => ({ state, bx, by, vy, flipsLeft, score, running, plats, on }) });
 
+    // Survive a reload: same furniture and score, standing where you last landed, paused.
+    interface Saved { plats: Plat[]; on: number; score: number; bx: number }
+    const saved = loadGame<Saved>("bottle-flip");
+    if (saved && Array.isArray(saved.plats) && saved.plats[saved.on]) {
+        start();
+        ({ plats, on, score, bx } = saved);
+        by = platY(plats[on]) - LEN / 2;
+        camX = bx - BOTTLE_X;
+        pause.pause();
+    }
+    const keeper = autoSave<Saved>("bottle-flip", () => (!running ? null : state === "run" ? { plats, on, score, bx } : undefined), 1000);
+
     return () => {
+        keeper.stop();
         pause.destroy();
         running = false;
         cancelAnimationFrame(raf);

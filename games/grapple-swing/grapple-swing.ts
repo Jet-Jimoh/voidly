@@ -8,6 +8,8 @@ import {
     CANVAS_COLORS,
 } from "../../shared/canvas-theme";
 import { playSuccess, playFail, playPop } from "../../shared/sound";
+import { autoSave } from "../../shared/auto-save";
+import { loadGame } from "../../shared/saved-game";
 import { createPause } from "../../shared/pause";
 
 // Rope-swinging: hold to latch onto the nearest hook ahead and swing,
@@ -596,7 +598,17 @@ export function mount(shadow: ShadowRoot): () => void {
     buildLevelGrid();
     selectLevel(levelIndex);
 
+    // Survive a reload: back into the level you were swinging through, paused.
+    const saved = loadGame<{ level: number }>("grapple-swing");
+    if (saved && Number.isInteger(saved.level) && saved.level >= 0 && saved.level <= Math.min(progress.unlocked, LEVEL_COUNT - 1)) {
+        levelIndex = saved.level; level = buildLevel(levelIndex); nextAction = "start"; buildLevelGrid();
+        start();
+        pause.pause();
+    }
+    const keeper = autoSave("grapple-swing", () => (popupEl.classList.contains("hidden") ? { level: levelIndex } : null));
+
     return () => {
+        keeper.stop();
         pause.destroy();
         stop();
         document.removeEventListener("keydown", onKeyDown);

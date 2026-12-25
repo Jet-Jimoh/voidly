@@ -8,7 +8,10 @@ import {
 } from "../../shared/canvas-theme";
 import { playSuccess, playFail, playPop } from "../../shared/sound";
 import { createTouchPad } from "../../shared/touch-pad";
+import { autoSave } from "../../shared/auto-save";
+import { loadGame } from "../../shared/saved-game";
 import { createPause } from "../../shared/pause";
+import { texture } from "../../shared/realism";
 
 // Tile platformer: run and jump a little cube hero to the exit portal.
 // Spikes and pits restart the level, walkers can be stomped from above,
@@ -1117,8 +1120,36 @@ export function mount(shadow: ShadowRoot): () => void {
             for (let x = CANVAS_W; x >= 0; x -= 20) ctx.lineTo(x, 130 + Math.sin(x * 0.01 + frames * 0.012) * 20);
             ctx.fill();
         }
-        // Far mountains (parallax)
-        ctx.fillStyle = frost ? "#2b4a78" : ember ? "#3b0f0a" : "#211a52";
+        // Stars on the clear nights
+        if (!ember) {
+            for (let k = 0; k < 60; k++) {
+                const sx = ((k * 137 - camera.x * 0.05) % CANVAS_W + CANVAS_W) % CANVAS_W, sy = (k * 53) % 230;
+                const tw = 0.35 + 0.65 * Math.abs(Math.sin(frames * 0.03 + k * 1.3));
+                ctx.fillStyle = `rgba(255, 255, 255, ${(tw * (k % 4 ? 0.55 : 0.9)).toFixed(2)})`;
+                ctx.fillRect(sx, sy, k % 4 ? 1.5 : 2.5, k % 4 ? 1.5 : 2.5);
+            }
+        }
+        // Distant range: snow-capped (or glowing, in the ember world), fading into the haze
+        {
+            const far = ctx.createLinearGradient(0, 170, 0, 330);
+            far.addColorStop(0, frost ? "#c7dcf2" : ember ? "#7a2a14" : "#5a4f9a");
+            far.addColorStop(0.3, frost ? "#4d6f9e" : ember ? "#4a160c" : "#342a6e");
+            far.addColorStop(1, frost ? "#3b5d8f" : ember ? "#5a1d0e" : "#2c2463");
+            ctx.fillStyle = far;
+            ctx.beginPath();
+            ctx.moveTo(0, CANVAS_H);
+            for (let x = 0; x <= CANVAS_W; x += 8) {
+                const wx = x + camera.x * 0.12;
+                ctx.lineTo(x, 200 + Math.abs(((wx % 220) + 220) % 220 - 110) * 0.8 + Math.sin(wx * 0.05) * 6);
+            }
+            ctx.lineTo(CANVAS_W, CANVAS_H);
+            ctx.fill();
+        }
+        // Nearer mountains (parallax), lit on their left slopes
+        const near = ctx.createLinearGradient(0, 250, 0, CANVAS_H);
+        near.addColorStop(0, frost ? "#2f5285" : ember ? "#3b0f0a" : "#2a2163");
+        near.addColorStop(1, frost ? "#1c3358" : ember ? "#1c0605" : "#15103a");
+        ctx.fillStyle = near;
         ctx.beginPath();
         ctx.moveTo(0, CANVAS_H);
         for (let x = 0; x <= CANVAS_W; x += 10) {
@@ -1153,14 +1184,53 @@ export function mount(shadow: ShadowRoot): () => void {
         ctx.save();
         ctx.translate(-Math.round(camera.x), -Math.round(camera.y));
         const c0 = Math.max(0, Math.floor(camera.x / TILE)), c1 = Math.min(world.cols - 1, Math.ceil((camera.x + CANVAS_W) / TILE));
+        const groundFill = frost ? texture(ctx, "rock", { scale: 0.5, tint: "#9db8dc" }) : ember ? texture(ctx, "rock", { scale: 0.5, tint: "#6b5f58" }) : texture(ctx, "dirt", { scale: 0.5, tint: "#b98a5e" });
         for (let r = 0; r < world.rows; r++) {
             for (let c = c0; c <= c1; c++) {
                 const t = world.tiles[r][c];
                 const x = c * TILE, y = r * TILE;
                 if (t === "#") {
-                    const topExposed = r === 0 || world.tiles[r - 1][c] !== "#";
-                    const [a, b] = frost ? (topExposed ? ["#f8fafc", "#93c5fd"] : ["#4a6fa5", "#2c4670"]) : ember ? (topExposed ? ["#78716c", "#44403c"] : ["#3f3a36", "#1c1917"]) : (topExposed ? ["#34d399", "#059669"] : [CANVAS_COLORS.purpleDim, "#3b2a8a"]);
-                    bubblyRect(ctx, x + 1, y + 1, TILE - 2, TILE - 2, { fill: diagonalGradient(ctx, x, y, TILE, TILE, a, b), radius: 5, lineWidth: 2 });
+                    const solid = (cc: number, rr: number): boolean => rr < 0 ? false : rr >= world.rows || cc < 0 || cc >= world.cols || world.tiles[rr][cc] === "#";
+                    const topExposed = !solid(c, r - 1);
+                    // Earth (or ice-rock, or basalt), textured and pinned to the level
+                    ctx.fillStyle = groundFill;
+                    ctx.fillRect(x, y, TILE + 0.5, TILE + 0.5);
+                    if (!topExposed && solid(c, r - 2)) { ctx.fillStyle = "rgba(10, 6, 20, 0.22)"; ctx.fillRect(x, y, TILE + 0.5, TILE + 0.5); }
+                    // Edges catch the light on the left and fall into shadow on the right and below
+                    if (!solid(c - 1, r)) { ctx.fillStyle = "rgba(255, 255, 255, 0.16)"; ctx.fillRect(x, y, 3, TILE); }
+                    if (!solid(c + 1, r)) { ctx.fillStyle = "rgba(0, 0, 0, 0.3)"; ctx.fillRect(x + TILE - 4, y, 4, TILE); }
+                    if (!solid(c, r + 1)) { ctx.fillStyle = "rgba(0, 0, 0, 0.35)"; ctx.fillRect(x, y + TILE - 4, TILE, 4); }
+                    if (ember && (c * 7 + r * 3) % 5 === 0) {
+                        // Glowing cracks in the basalt
+                        ctx.strokeStyle = `rgba(251, 146, 60, ${0.5 + 0.3 * Math.sin(frames * 0.05 + c)})`;
+                        ctx.lineWidth = 1.5;
+                        ctx.beginPath();
+                        ctx.moveTo(x + 6, y + 10); ctx.lineTo(x + 14, y + 18); ctx.lineTo(x + 12, y + 26); ctx.moveTo(x + 14, y + 18); ctx.lineTo(x + 24, y + 20);
+                        ctx.stroke();
+                    }
+                    if (topExposed) {
+                        // A cap of grass, snow or ash with a ragged lower edge
+                        const [capA, capB] = frost ? ["#ffffff", "#bcd6f2"] : ember ? ["#8a8178", "#4f4842"] : ["#7ddc63", "#2f9a45"];
+                        const cg = ctx.createLinearGradient(0, y, 0, y + 9);
+                        cg.addColorStop(0, capA);
+                        cg.addColorStop(1, capB);
+                        ctx.fillStyle = cg;
+                        ctx.beginPath();
+                        ctx.moveTo(x, y);
+                        ctx.lineTo(x + TILE + 0.5, y);
+                        for (let k = 4; k >= 0; k--) ctx.lineTo(x + k * (TILE / 4), y + 7 + ((c * 5 + k * 3) % 4));
+                        ctx.closePath();
+                        ctx.fill();
+                        ctx.fillStyle = "rgba(255, 255, 255, 0.35)";
+                        ctx.fillRect(x, y, TILE + 0.5, 1.5);
+                        if (!frost && !ember) {
+                            ctx.strokeStyle = "#5cc04a";
+                            ctx.lineWidth = 1.2;
+                            ctx.beginPath();
+                            for (let k = 0; k < 4; k++) { const bx = x + 3 + k * 8 + ((c * 3 + k) % 4); ctx.moveTo(bx, y + 1); ctx.lineTo(bx - 1, y - 3); }
+                            ctx.stroke();
+                        }
+                    }
                 } else if (t === "I") {
                     const g = ctx.createLinearGradient(x, y, x + TILE, y + TILE);
                     g.addColorStop(0, "rgba(224, 242, 254, 0.95)");
@@ -1354,7 +1424,17 @@ export function mount(shadow: ShadowRoot): () => void {
     buildLevelGrid();
     selectLevel(levelIndex);
 
+    // Survive a reload: back into the level you were climbing, paused.
+    const saved = loadGame<{ level: number; deaths: number }>("pixel-peak");
+    if (saved && Number.isInteger(saved.level) && saved.level >= 0 && saved.level <= Math.min(progress.unlocked, LEVELS.length - 1)) {
+        levelIndex = saved.level; deaths = saved.deaths | 0; nextAction = "start"; buildLevelGrid();
+        start();
+        pause.pause();
+    }
+    const keeper = autoSave("pixel-peak", () => (popupEl.classList.contains("hidden") ? { level: levelIndex, deaths } : null));
+
     return () => {
+        keeper.stop();
         pause.destroy();
         pad.destroy();
         stop();

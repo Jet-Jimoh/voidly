@@ -2,7 +2,10 @@ import { $ } from "../../src/dom";
 import { canvasFont, setupResponsiveCanvas } from "../../shared/canvas-theme";
 import { getHighScore, updateHighScore } from "../../shared/highscore";
 import { playSuccess, playFail, playPop, playThud } from "../../shared/sound";
+import { autoSave } from "../../shared/auto-save";
+import { loadGame } from "../../shared/saved-game";
 import { createPause } from "../../shared/pause";
+import { texture } from "../../shared/realism";
 
 // Snowboard Down. An endless slope seen from above: steer left and right
 // (pointing straight downhill is fastest, carving across is slower but
@@ -262,16 +265,35 @@ export function mount(shadow: ShadowRoot): () => void {
     const sy = (wy: number): number => wy - y + RIDER_Y;
 
     function drawSnow(): void {
-        ctx.fillStyle = "#f1f7fc";
+        ctx.fillStyle = "#eef5fb";
         ctx.fillRect(0, 0, W, H);
-        // Soft drifts scrolling with the slope
-        ctx.fillStyle = "rgba(186, 214, 238, 0.35)";
+        // Snow grain, pinned to the slope so it scrolls past
+        ctx.fillStyle = texture(ctx, "snow", { scale: 0.7, tint: "#f4f9ff", dy: sy(0) });
+        ctx.fillRect(0, 0, W, H);
+        // Wind-blown drifts: lit on the uphill side, a blue shadow below
         for (let k = 0; k < 9; k++) {
             const wy = Math.floor(y / 160) * 160 + k * 160 - 160;
-            const off = ((wy * 7919) % 300) / 300;
+            const off = ((wy * 7919) % 300) / 300, dx = off * W, dyy = sy(wy);
+            const g = ctx.createLinearGradient(dx - 40, dyy - 18, dx + 40, dyy + 18);
+            g.addColorStop(0, "rgba(255, 255, 255, 0.7)");
+            g.addColorStop(0.5, "rgba(230, 240, 250, 0.2)");
+            g.addColorStop(1, "rgba(140, 175, 215, 0.45)");
+            ctx.fillStyle = g;
             ctx.beginPath();
-            ctx.ellipse(off * W, sy(wy), 90, 18, 0.2, 0, Math.PI * 2);
+            ctx.ellipse(dx, dyy, 90, 18, 0.2, 0, Math.PI * 2);
             ctx.fill();
+        }
+        // Sparkles that twinkle as you pass
+        for (let k = 0; k < 40; k++) {
+            const wy = Math.floor(y / 400) * 400 + ((k * 97) % 1200) - 400;
+            const yy = sy(wy + (k % 5) * 37);
+            if (yy < 0 || yy > H) continue;
+            const tw = Math.sin(frame * 0.2 + k * 1.7);
+            if (tw < 0.4) continue;
+            ctx.fillStyle = k % 3 ? "rgba(255, 255, 255, 0.95)" : "rgba(180, 225, 255, 0.95)";
+            const xx = (k * 151) % W;
+            ctx.fillRect(xx - 0.5, yy - 2, 1, 4);
+            ctx.fillRect(xx - 2, yy - 0.5, 4, 1);
         }
         // Deep snow at the edges
         const edge = ctx.createLinearGradient(0, 0, 30, 0);
@@ -284,9 +306,7 @@ export function mount(shadow: ShadowRoot): () => void {
         ctx.scale(-1, 1);
         ctx.fillRect(0, 0, 30, H);
         ctx.restore();
-        // Board tracks
-        ctx.strokeStyle = "rgba(148, 174, 204, 0.55)";
-        ctx.lineWidth = 3;
+        // Board tracks: a carved groove, shaded on one side and catching light on the other
         ctx.beginPath();
         let pen = false;
         for (let k = 0; k < tracks.length; k++) {
@@ -294,7 +314,16 @@ export function mount(shadow: ShadowRoot): () => void {
             if (q && Math.abs(p.y - q.y) > 30) pen = false;
             if (!pen) { ctx.moveTo(p.x, sy(p.y)); pen = true; } else ctx.lineTo(p.x, sy(p.y));
         }
+        ctx.lineJoin = "round";
+        ctx.strokeStyle = "rgba(255, 255, 255, 0.9)";
+        ctx.lineWidth = 6;
         ctx.stroke();
+        ctx.save();
+        ctx.translate(1.2, 0.8);
+        ctx.strokeStyle = "rgba(120, 155, 195, 0.55)";
+        ctx.lineWidth = 3.5;
+        ctx.stroke();
+        ctx.restore();
     }
 
     function drawThing(t: Thing): void {
@@ -303,12 +332,19 @@ export function mount(shadow: ShadowRoot): () => void {
         ctx.lineWidth = 2;
         ctx.strokeStyle = "#1e293b";
         if (t.kind === "tree") {
-            ctx.fillStyle = "rgba(30, 58, 90, 0.18)";
+            // A long soft blue shadow down the slope
+            const sh = ctx.createRadialGradient(t.x + 12, ty + 12, 2, t.x + 12, ty + 12, t.r * 1.8);
+            sh.addColorStop(0, "rgba(60, 95, 150, 0.32)");
+            sh.addColorStop(1, "rgba(60, 95, 150, 0)");
+            ctx.fillStyle = sh;
             ctx.beginPath();
-            ctx.ellipse(t.x + 8, ty + 8, t.r + 4, t.r * 0.7, 0.4, 0, Math.PI * 2);
+            ctx.ellipse(t.x + 12, ty + 12, t.r * 1.8, t.r * 1.2, 0.6, 0, Math.PI * 2);
             ctx.fill();
-            for (const [r, c] of [[t.r + 4, "#166534"], [t.r - 1, "#15803d"], [t.r - 7, "#22c55e"]] as const) {
-                ctx.fillStyle = c;
+            for (const [r, c] of [[t.r + 4, "#123f27"], [t.r - 1, "#1b5e36"], [t.r - 7, "#2f8048"]] as const) {
+                const lg = ctx.createRadialGradient(t.x - r * 0.4, ty - r * 0.4, 1, t.x, ty, r);
+                lg.addColorStop(0, c === "#123f27" ? "#2c6b40" : c === "#1b5e36" ? "#3f8a52" : "#5fae64");
+                lg.addColorStop(1, c);
+                ctx.fillStyle = lg;
                 ctx.beginPath();
                 for (let k = 0; k < 14; k++) {
                     const a = (k / 14) * Math.PI * 2, rr = k % 2 ? r * 0.72 : r;
@@ -317,13 +353,30 @@ export function mount(shadow: ShadowRoot): () => void {
                 ctx.closePath();
                 ctx.fill();
                 if (r === t.r + 4) ctx.stroke();
+                // Snow lying on the branch tips
+                ctx.fillStyle = "rgba(248, 252, 255, 0.9)";
+                for (let k = 0; k < 14; k += 2) {
+                    const a = (k / 14) * Math.PI * 2;
+                    if (Math.cos(a - 3.9) < 0.2) continue; // only the side facing the light
+                    ctx.beginPath();
+                    ctx.arc(t.x + Math.cos(a) * r * 0.82, ty + Math.sin(a) * r * 0.82, Math.max(1.5, r * 0.13), 0, Math.PI * 2);
+                    ctx.fill();
+                }
             }
             ctx.fillStyle = "#f8fafc";
             ctx.beginPath();
-            ctx.arc(t.x - 3, ty - 3, 3, 0, Math.PI * 2);
+            ctx.arc(t.x - 2, ty - 2, 3, 0, Math.PI * 2);
             ctx.fill();
         } else if (t.kind === "rock") {
-            ctx.fillStyle = "#64748b";
+            ctx.fillStyle = "rgba(60, 95, 150, 0.25)";
+            ctx.beginPath();
+            ctx.ellipse(t.x + 6, ty + 6, t.r * 1.1, t.r * 0.6, 0.4, 0, Math.PI * 2);
+            ctx.fill();
+            const rg = ctx.createLinearGradient(t.x - t.r, ty - t.r, t.x + t.r, ty + t.r);
+            rg.addColorStop(0, "#9aa6b5");
+            rg.addColorStop(0.5, "#5d6878");
+            rg.addColorStop(1, "#333c4a");
+            ctx.fillStyle = rg;
             ctx.beginPath();
             ctx.moveTo(t.x - t.r, ty + 4);
             ctx.lineTo(t.x - t.r * 0.5, ty - t.r * 0.8);
@@ -338,14 +391,24 @@ export function mount(shadow: ShadowRoot): () => void {
             ctx.ellipse(t.x - 2, ty - t.r * 0.55, t.r * 0.5, 3, 0, 0, Math.PI * 2);
             ctx.fill();
         } else if (t.kind === "mound") {
-            ctx.fillStyle = "#dbe9f6";
+            const mg = ctx.createRadialGradient(t.x - t.r * 0.35, ty - t.r * 0.25, 2, t.x, ty, t.r);
+            mg.addColorStop(0, "#ffffff");
+            mg.addColorStop(0.6, "#e3eef9");
+            mg.addColorStop(1, "#b5cde6");
+            ctx.fillStyle = mg;
             ctx.beginPath();
             ctx.ellipse(t.x, ty, t.r, t.r * 0.55, 0, 0, Math.PI * 2);
             ctx.fill();
             ctx.strokeStyle = "#a8c4de";
             ctx.stroke();
         } else if (t.kind === "ramp") {
-            ctx.fillStyle = "#7dd3fc";
+            ctx.fillStyle = "rgba(60, 95, 150, 0.3)";
+            ctx.fillRect(t.x - t.r + 6, ty + 14, t.r * 2, 8);
+            const ig = ctx.createLinearGradient(0, ty - 18, 0, ty + 14);
+            ig.addColorStop(0, "#e0f4ff");
+            ig.addColorStop(0.5, "#93d5f7");
+            ig.addColorStop(1, "#5bb4e3");
+            ctx.fillStyle = ig;
             ctx.beginPath();
             ctx.moveTo(t.x - t.r, ty + 14);
             ctx.lineTo(t.x + t.r, ty + 14);
@@ -412,7 +475,11 @@ export function mount(shadow: ShadowRoot): () => void {
         ctx.rotate(-heading + spin + tumble);
         ctx.strokeStyle = "#0f172a";
         ctx.lineWidth = 2;
-        ctx.fillStyle = "#f97316";
+        const bg = ctx.createLinearGradient(0, -6, 0, 6);
+        bg.addColorStop(0, "#fdba74");
+        bg.addColorStop(0.5, "#f97316");
+        bg.addColorStop(1, "#c2410c");
+        ctx.fillStyle = bg;
         ctx.beginPath();
         ctx.roundRect(-22, -6, 44, 12, 6);
         ctx.fill();
@@ -423,7 +490,10 @@ export function mount(shadow: ShadowRoot): () => void {
         ctx.fillStyle = "#1e293b";
         ctx.fillRect(-11, -5, 6, 10);
         ctx.fillRect(5, -5, 6, 10);
-        ctx.fillStyle = "#2563eb";
+        const jg = ctx.createRadialGradient(-4, -3, 1, 0, 0, 12);
+        jg.addColorStop(0, "#60a5fa");
+        jg.addColorStop(1, "#1d4ed8");
+        ctx.fillStyle = jg;
         ctx.beginPath();
         ctx.ellipse(0, 0, 11, 8, 0, 0, Math.PI * 2);
         ctx.fill();
@@ -471,12 +541,18 @@ export function mount(shadow: ShadowRoot): () => void {
         ctx.strokeStyle = "#94a3b8";
         ctx.lineWidth = 2;
         ctx.stroke();
-        ctx.fillStyle = "rgba(255,255,255,0.9)";
-        for (let k = 0; k < 16; k++) {
-            const px = (k * 57 + frame * 3) % W;
-            const r = 6 + ((k * 13) % 8);
+        // Billowing powder: each puff shaded blue underneath
+        for (let k = 0; k < 22; k++) {
+            const px = (k * 41 + frame * 3) % (W + 40) - 20;
+            const r = 8 + ((k * 13) % 12);
+            const py = front + 4 + Math.sin(frame * 0.2 + k) * 7;
+            const g = ctx.createRadialGradient(px - r * 0.3, py - r * 0.4, 1, px, py, r);
+            g.addColorStop(0, "rgba(255, 255, 255, 1)");
+            g.addColorStop(0.7, "rgba(232, 240, 250, 0.95)");
+            g.addColorStop(1, "rgba(160, 185, 215, 0.6)");
+            ctx.fillStyle = g;
             ctx.beginPath();
-            ctx.arc(px, front + 6 + Math.sin(frame * 0.2 + k) * 6, r, 0, Math.PI * 2);
+            ctx.arc(px, py, r, 0, Math.PI * 2);
             ctx.fill();
         }
         ctx.fillStyle = "rgba(100, 116, 139, 0.6)";
@@ -596,7 +672,22 @@ export function mount(shadow: ShadowRoot): () => void {
     Object.defineProperty(canvas, "aim", { value: (v: number | null) => { target = v; } });
     Object.defineProperty(canvas, "spin", { value: trick });
 
+    // Survive a reload: same distance and points, a safe head start on the avalanche, paused.
+    interface Saved { y: number; speed: number; avSpeed: number; tricks: number; flags: number; combo: number }
+    const saved = loadGame<Saved>("snowboard-down");
+    if (saved && saved.y >= 0) {
+        start();
+        ({ y, avSpeed, tricks, flags, combo } = saved);
+        speed = Math.max(2, saved.speed);
+        things = [];
+        nextSpawn = y + 380;
+        while (nextSpawn < y + H * 2) spawnRow();
+        pause.pause();
+    }
+    const keeper = autoSave<Saved>("snowboard-down", () => (running && !over ? { y, speed, avSpeed, tricks, flags, combo } : null));
+
     return () => {
+        keeper.stop();
         running = false;
         cancelAnimationFrame(raf);
         pause.destroy();

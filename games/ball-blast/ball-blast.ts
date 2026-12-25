@@ -7,6 +7,8 @@ import {
 import { getHighScore, updateHighScore } from "../../shared/highscore";
 import { playPop, playFail, playSuccess } from "../../shared/sound";
 import { createUpgradeShop, showWalletIn, loadProgress, levelOf, addCoins, type UpgradeDef } from "../../shared/upgrades";
+import { autoSave } from "../../shared/auto-save";
+import { loadGame } from "../../shared/saved-game";
 import { createPause } from "../../shared/pause";
 
 const HIGH_SCORE_KEY = "ball-blast:best-score";
@@ -628,7 +630,22 @@ export function mount(shadow: ShadowRoot): () => void {
     showWallet();
     render();
 
+    // Survive a reload: same score, difficulty and unbanked coins, paused.
+    interface Saved { score: number; elapsed: number; coins: number }
+    const saved = loadGame<Saved>("ball-blast");
+    if (saved && saved.elapsed >= 0) {
+        beginRun();
+        score = saved.score | 0;
+        coinsThisRun = saved.coins | 0;
+        startTime = Date.now() - saved.elapsed;
+        scoreLineEl.textContent = `Score: ${score}`;
+        pause.pause();
+    }
+    const keeper = autoSave<Saved>("ball-blast", () => (running
+        ? { score, coins: coinsThisRun, elapsed: (pause.paused ? pausedAt : Date.now()) - startTime } : null));
+
     return () => {
+        keeper.stop();
         pause.destroy();
         running = false;
         if (rafId !== null) cancelAnimationFrame(rafId);

@@ -3,6 +3,8 @@ import { $ } from "../../src/dom";
 import { setupResponsiveCanvas } from "../../shared/canvas-theme";
 import { createTouchPad } from "../../shared/touch-pad";
 import { createPause } from "../../shared/pause";
+import { autoSave } from "../../shared/auto-save";
+import { loadGame } from "../../shared/saved-game";
 
 interface Point {
     x: number;
@@ -341,7 +343,20 @@ export function mount(shadow: ShadowRoot): () => void {
 
     highScoreEl.textContent = `Best: ${getHighScore(HIGH_SCORE_KEY) ?? 0}`;
 
+    // Survive a reload: carry on the same snake, paused.
+    interface Saved { snake: Point[]; direction: string; apple: Point; score: number }
+    const saved = loadGame<Saved>("snake");
+    if (saved && Array.isArray(saved.snake) && saved.snake.length > 0 && saved.apple) {
+        beginRun();
+        ({ snake, direction, apple, score } = saved);
+        nextDirection = direction;
+        scoreEl.textContent = `Score: ${score}`;
+        pause.pause();
+    }
+    const keeper = autoSave<Saved>("snake", () => (gameRunning ? { snake, direction, apple, score } : null), 1000);
+
     return () => {
+        keeper.stop();
         pause.destroy();
         cancelAnimationFrame(rafId);
         pad.destroy();

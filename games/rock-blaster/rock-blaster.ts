@@ -2,6 +2,8 @@ import { getHighScore, updateHighScore } from "../../shared/highscore";
 import { $ } from "../../src/dom";
 import { bubblyPanel, canvasFont, setupResponsiveCanvas, CANVAS_COLORS } from "../../shared/canvas-theme";
 import { createTouchPad } from "../../shared/touch-pad";
+import { autoSave } from "../../shared/auto-save";
+import { loadGame } from "../../shared/saved-game";
 import { createPause } from "../../shared/pause";
 
 const HIGH_SCORE_KEY = "rock-blaster:best-score";
@@ -543,7 +545,19 @@ export function mount(shadow: ShadowRoot): () => void {
         highScoreEl.textContent = best === null ? "Best: --" : `Best: ${best}`;
     }
 
+    // Survive a reload: same score, lives and wave (the wave starts over), paused.
+    interface Saved { score: number; lives: number; wave: number }
+    const saved = loadGame<Saved>("rock-blaster");
+    if (saved && saved.lives > 0 && saved.wave >= 0) {
+        beginRun();
+        ({ score, lives, wave } = saved);
+        spawnWave(wave === 0 ? 4 : 3 + wave);
+        pause.pause();
+    }
+    const keeper = autoSave<Saved>("rock-blaster", () => (running && lives > 0 ? { score, lives, wave } : null));
+
     return () => {
+        keeper.stop();
         pause.destroy();
         pad.destroy();
         stopFiring();

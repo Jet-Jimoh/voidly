@@ -12,6 +12,8 @@ import { playSuccess, playFail, playPop } from "../../shared/sound";
 import { wireDifficultyButtons, type Difficulty } from "../../shared/difficulty";
 import { createTouchPad, type TouchPad, type PadSide } from "../../shared/touch-pad";
 import { createPause } from "../../shared/pause";
+import { autoSave } from "../../shared/auto-save";
+import { loadGame } from "../../shared/saved-game";
 
 // Side-on (x-y) soccer: big bouncy heads run, jump and kick a ball with
 // gravity. Player 1 defends the left goal, Player 2 / the bot the right.
@@ -877,7 +879,21 @@ export function mount(shadow: ShadowRoot): () => void {
     highlightDifficulty(difficulty);
     setMode("1p");
 
+    // Survive a reload: same match and score, back in from kick-off.
+    interface Saved { mode: Mode; difficulty: Difficulty; score: { p1: number; p2: number } }
+    const saved = loadGame<Saved>("bounce-soccer");
+    if (saved && saved.score && (saved.mode === "1p" || saved.mode === "2p")) {
+        difficulty = saved.difficulty ?? difficulty;
+        highlightDifficulty(difficulty);
+        setMode(saved.mode);
+        beginMatch();
+        score = { ...saved.score };
+        renderScore();
+    }
+    const keeper = autoSave<Saved>("bounce-soccer", () => (running ? { mode, difficulty, score } : null));
+
     return () => {
+        keeper.stop();
         pause.destroy();
         pad?.destroy();
         stopMatch();

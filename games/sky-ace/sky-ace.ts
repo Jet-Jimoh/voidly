@@ -5,7 +5,10 @@ import { playSuccess, playFail, playPop } from "../../shared/sound";
 import type { Difficulty } from "../../shared/difficulty";
 import { createTouchPad } from "../../shared/touch-pad";
 import { createUpgradeShop, showWalletIn, loadProgress, saveProgress, coinHtml, levelOf, addCoins, type UpgradeDef, type Progress } from "../../shared/upgrades";
+import { autoSave } from "../../shared/auto-save";
+import { loadGame } from "../../shared/saved-game";
 import { createPause } from "../../shared/pause";
+import { shadeColor, texture } from "../../shared/realism";
 
 // Side-view propeller dogfight. Your plane always flies forward: turn to
 // loop, climb, and dive; climbing bleeds speed and too slow (or too high)
@@ -848,41 +851,70 @@ export function mount(shadow: ShadowRoot): () => void {
 
     function render(): void {
         const sky = ctx.createLinearGradient(0, 0, 0, GROUND_Y);
-        sky.addColorStop(0, "#1e1b4b");
-        sky.addColorStop(0.6, "#4c3a8f");
-        sky.addColorStop(1, "#c27aa8");
+        // Late-afternoon sky: deep blue overhead warming to a hazy gold horizon.
+        sky.addColorStop(0, "#1c2b5e");
+        sky.addColorStop(0.45, "#4f62a8");
+        sky.addColorStop(0.78, "#d99a8a");
+        sky.addColorStop(1, "#f6c88f");
         ctx.fillStyle = sky;
         ctx.fillRect(0, 0, W, H);
-        // Sun
-        ctx.fillStyle = "rgba(253, 230, 138, 0.85)";
+        // Sun with a wide soft bloom
+        const sunX = W * 0.7 - ((camU * 0.02) % W), sunY = 300;
+        const bloom = ctx.createRadialGradient(sunX, sunY, 20, sunX, sunY, 260);
+        bloom.addColorStop(0, "rgba(255, 236, 180, 0.75)");
+        bloom.addColorStop(0.25, "rgba(255, 200, 140, 0.3)");
+        bloom.addColorStop(1, "rgba(255, 190, 140, 0)");
+        ctx.fillStyle = bloom;
+        ctx.fillRect(0, 0, W, H);
+        const disc = ctx.createRadialGradient(sunX - 8, sunY - 8, 4, sunX, sunY, 40);
+        disc.addColorStop(0, "#fffbea");
+        disc.addColorStop(1, "#fde68a");
+        ctx.fillStyle = disc;
         ctx.beginPath();
-        ctx.arc(W * 0.7 - ((camU * 0.02) % W), 300, 46, 0, Math.PI * 2);
+        ctx.arc(sunX, sunY, 38, 0, Math.PI * 2);
         ctx.fill();
-        // Far mountains, near hills (parallax)
-        drawRidge(0.15, 330, 60, "#3b2d6e", 0.004);
-        drawRidge(0.35, 370, 45, "#2a1f55", 0.009);
-        // Clouds
+        // Far mountains, near hills (parallax), fading into the haze
+        drawRidge(0.15, 330, 60, "#6c5f9a", 0.004);
+        drawRidge(0.35, 370, 45, "#3d3a6e", 0.009);
+        // Clouds: puffy, lit gold on the sun side and shaded lilac underneath
         for (let i = 0; i < 7; i++) {
             const span = W + 300;
             const x = ((((i * 420 - camU * 0.6) % span) + span) % span) - 150;
             const y = 70 + ((i * 97) % 200);
-            ctx.fillStyle = "rgba(255, 255, 255, 0.22)";
-            for (const [ox, oy, r] of [[0, 0, 26], [24, 6, 20], [-24, 8, 18], [8, -10, 18]]) {
+            const sc = 0.8 + ((i * 37) % 5) * 0.12;
+            const puffs = [[0, 0, 26], [24, 6, 20], [-24, 8, 18], [8, -10, 18], [-10, -6, 16], [38, 10, 13]];
+            ctx.fillStyle = "rgba(120, 110, 170, 0.35)";
+            for (const [ox, oy, r] of puffs) { ctx.beginPath(); ctx.arc(x + ox * sc, y + oy * sc + 5, r * sc, 0, Math.PI * 2); ctx.fill(); }
+            for (const [ox, oy, r] of puffs) {
+                const cx = x + ox * sc, cy = y + oy * sc, rr = r * sc;
+                const g = ctx.createRadialGradient(cx + rr * 0.3, cy - rr * 0.45, rr * 0.1, cx, cy, rr);
+                g.addColorStop(0, "rgba(255, 246, 228, 0.95)");
+                g.addColorStop(0.7, "rgba(236, 214, 226, 0.75)");
+                g.addColorStop(1, "rgba(200, 180, 215, 0)");
+                ctx.fillStyle = g;
                 ctx.beginPath();
-                ctx.arc(x + ox, y + oy, r, 0, Math.PI * 2);
+                ctx.arc(cx, cy, rr, 0, Math.PI * 2);
                 ctx.fill();
             }
         }
-        // Ground
-        ctx.fillStyle = "#14532d";
+        // Ground: fields seen from the air, with a lit edge along the horizon
+        ctx.fillStyle = "#2f5a2a";
         ctx.fillRect(0, GROUND_Y, W, H - GROUND_Y);
-        ctx.fillStyle = "#166534";
-        for (let i = -1; i < 20; i++) {
-            const x = i * 50 - (((camU % 50) + 50) % 50);
-            ctx.fillRect(x, GROUND_Y + 8, 24, 4);
+        ctx.fillStyle = texture(ctx, "grass", { scale: 0.45, tint: "#a8cf86", dx: -camU });
+        ctx.fillRect(0, GROUND_Y, W, H - GROUND_Y);
+        for (let i = -1; i < 14; i++) {
+            const span = 70 + ((i * 29) % 40);
+            const x = i * 70 - (((camU % 70) + 70) % 70);
+            ctx.fillStyle = ["rgba(214, 190, 96, 0.35)", "rgba(40, 80, 30, 0.3)", "rgba(150, 170, 70, 0.3)"][(((i + Math.floor(camU / 70)) % 3) + 3) % 3];
+            ctx.fillRect(x, GROUND_Y + 5, span, H - GROUND_Y - 5);
         }
-        ctx.fillStyle = CANVAS_COLORS.success;
-        ctx.fillRect(0, GROUND_Y, W, 3);
+        const gl = ctx.createLinearGradient(0, GROUND_Y, 0, GROUND_Y + 14);
+        gl.addColorStop(0, "rgba(255, 214, 150, 0.45)");
+        gl.addColorStop(1, "rgba(255, 214, 150, 0)");
+        ctx.fillStyle = gl;
+        ctx.fillRect(0, GROUND_Y, W, 14);
+        ctx.fillStyle = "rgba(20, 50, 20, 0.6)";
+        ctx.fillRect(0, GROUND_Y, W, 2);
         // Ceiling haze
         const haze = ctx.createLinearGradient(0, 0, 0, CEILING + 20);
         haze.addColorStop(0, "rgba(10, 8, 23, 0.6)");
@@ -1002,7 +1034,11 @@ export function mount(shadow: ShadowRoot): () => void {
     }
 
     function drawRidge(parallax: number, base: number, amp: number, color: string, freq: number): void {
-        ctx.fillStyle = color;
+        const g = ctx.createLinearGradient(0, base - amp * 1.3, 0, GROUND_Y);
+        g.addColorStop(0, shadeColor(color, 12));
+        g.addColorStop(0.55, color);
+        g.addColorStop(1, "rgba(230, 170, 140, 0.9)");
+        ctx.fillStyle = g;
         ctx.beginPath();
         ctx.moveTo(0, GROUND_Y);
         for (let x = 0; x <= W; x += 10) {
@@ -1092,8 +1128,12 @@ export function mount(shadow: ShadowRoot): () => void {
         ctx.fill();
         ctx.stroke();
         ctx.fillRect(-23, -1, 9, 2.5);
-        // Fuselage
-        ctx.fillStyle = body;
+        // Fuselage: lit along the top, shaded underneath
+        const fg = ctx.createLinearGradient(0, -6, 0, 6);
+        fg.addColorStop(0, flash ? body : shadeColor(body, 35));
+        fg.addColorStop(0.45, body);
+        fg.addColorStop(1, flash ? body : shadeColor(body, -35));
+        ctx.fillStyle = fg;
         ctx.beginPath();
         ctx.moveTo(-21, -2);
         ctx.quadraticCurveTo(-4, -6, 14, -4.5);
@@ -1102,6 +1142,15 @@ export function mount(shadow: ShadowRoot): () => void {
         ctx.closePath();
         ctx.fill();
         ctx.stroke();
+        // Panel lines
+        ctx.strokeStyle = "rgba(0, 0, 0, 0.22)";
+        ctx.lineWidth = 0.8 / s;
+        ctx.beginPath();
+        ctx.moveTo(-14, -3.5); ctx.lineTo(-14, 3.5);
+        ctx.moveTo(8, -4.5); ctx.lineTo(8, 4.5);
+        ctx.stroke();
+        ctx.strokeStyle = CANVAS_COLORS.outline;
+        ctx.lineWidth = 1.5 / s;
         // Stripe(s)
         ctx.fillStyle = kind === "player" ? pd.stripe : kind === "ace" ? "#facc15" : "#fde68a";
         ctx.fillRect(-10, -4, 3, 8.5);
@@ -1122,12 +1171,17 @@ export function mount(shadow: ShadowRoot): () => void {
                 ctx.fillRect(gx, -7, 5, 1.2);
             }
         }
-        // Canopy
-        ctx.fillStyle = "#bae6fd";
+        // Canopy: glass with a sky reflection and a glint
+        const cg = ctx.createLinearGradient(0, -8, 0, -4);
+        cg.addColorStop(0, "#e0f2fe");
+        cg.addColorStop(1, "#3b6ea8");
+        ctx.fillStyle = cg;
         ctx.beginPath();
         ctx.ellipse(2, -4.5, 5, 3.2, 0, Math.PI, 0);
         ctx.fill();
         ctx.stroke();
+        ctx.fillStyle = "rgba(255, 255, 255, 0.8)";
+        ctx.fillRect(0, -7, 2.5, 1);
         // Wing
         ctx.fillStyle = dark;
         ctx.beginPath();
@@ -1242,7 +1296,23 @@ export function mount(shadow: ShadowRoot): () => void {
     hangarBtn.addEventListener("click", () => shop.open());
     showIntro();
 
+    // Survive a reload: the same dogfight (planes, wave, hull, coins picked up), paused.
+    type Saved = Omit<Game, "rand">;
+    const saved = loadGame<Saved>("sky-ace");
+    if (saved && saved.player && Array.isArray(saved.enemies) && !saved.over) {
+        newGame();
+        game = { ...saved, rand: Math.random, plane: PLANES.find((p) => p.id === saved.plane?.id) ?? selectedPlane(), particles: [], events: [] };
+        camX = game.player.x;
+        pause.pause();
+    }
+    const keeper = autoSave<Saved>("sky-ace", () => {
+        if (!playing || game.over) return null;
+        const { rand: _rand, ...rest } = game;
+        return { ...rest, particles: [], events: [] };
+    });
+
     return () => {
+        keeper.stop();
         pause.destroy();
         pad.destroy();
         playing = false;

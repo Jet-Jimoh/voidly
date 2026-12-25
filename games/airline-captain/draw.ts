@@ -2,6 +2,7 @@
 // plane, and close in with the wall cut away, to walk around the cabin.
 
 import { cityOf, planeOf, type City } from "./data";
+import { shadeColor, texture } from "../../shared/realism";
 import { FAULTS, ITEMS, NEED_ICON, ROTATE, RUNWAY, SHELF, STRIP, binX, glide, shelfX, type Flight, type Goal, type Helper, type Passenger } from "./flight";
 
 export interface Camera { /** 0 far out, 1 in the cabin. */ z: number; /** Plane-to-screen, from the last frame. */ ox: number; oy: number; s: number }
@@ -73,10 +74,23 @@ function paintSky(c: CanvasRenderingContext2D, W: number, H: number, kind: City[
         for (let i = 0; i < 70; i++) { c.globalAlpha = 0.3 + hash(i) * 0.6; c.fillRect(hash(i + 7) * W, hash(i + 90) * H * 0.6, 2, 2); }
         c.globalAlpha = 1;
     }
+    const sx = W * 0.8, sy = H * (kind === "sunset" ? 0.52 : 0.2), sr = Math.min(W, H) * 0.055;
+    const bloom = c.createRadialGradient(sx, sy, sr * 0.5, sx, sy, sr * (kind === "night" ? 4 : 9));
+    bloom.addColorStop(0, kind === "night" ? "rgba(240,240,220,0.25)" : kind === "sunset" ? "rgba(255,200,130,0.55)" : "rgba(255,250,220,0.6)");
+    bloom.addColorStop(1, "rgba(255,240,200,0)");
+    c.fillStyle = bloom;
+    c.fillRect(0, 0, W, H);
     c.fillStyle = kind === "night" ? "#f3f0dc" : kind === "sunset" ? "#ffe0a3" : "#fff6cf";
     c.beginPath();
-    c.arc(W * 0.8, H * (kind === "sunset" ? 0.52 : 0.2), Math.min(W, H) * 0.055, 0, 7);
+    c.arc(sx, sy, sr, 0, 7);
     c.fill();
+    if (kind === "night") { c.fillStyle = "rgba(180,175,150,0.35)"; c.beginPath(); c.arc(sx - sr * 0.3, sy - sr * 0.2, sr * 0.25, 0, 7); c.arc(sx + sr * 0.35, sy + sr * 0.3, sr * 0.18, 0, 7); c.fill(); }
+    // Haze thickening toward the horizon
+    const haze = c.createLinearGradient(0, H * 0.5, 0, H * 0.86);
+    haze.addColorStop(0, "rgba(255,255,255,0)");
+    haze.addColorStop(1, kind === "night" ? "rgba(60,80,130,0.35)" : kind === "sunset" ? "rgba(255,190,150,0.4)" : "rgba(255,255,255,0.4)");
+    c.fillStyle = haze;
+    c.fillRect(0, H * 0.5, W, H * 0.4);
 }
 
 function sky(c: CanvasRenderingContext2D, W: number, H: number, f: Flight, travel: number, ground: number, perSec: number, z: number): void {
@@ -86,14 +100,39 @@ function sky(c: CanvasRenderingContext2D, W: number, H: number, f: Flight, trave
     if (f.offer.weather === 2 && f.phase === "cruise") { c.fillStyle = "rgba(60,72,100,0.28)"; c.fillRect(0, 0, W, H); }
     const [, , hills, land] = SKY[k < 0.5 ? a.sky : b.sky], drop = z * H * 0.5, base = ground + drop;
     // Hills, then the ground, each sliding at its own speed.
+    // Far range, pale with distance, then the nearer hills
     c.fillStyle = hills;
+    c.globalAlpha = 0.45;
+    c.beginPath();
+    c.moveTo(0, H + 2);
+    for (let x = 0; x <= W + 20; x += 20) { const u = (x + travel * perSec * 0.07) / 260 + 9; c.lineTo(x, base - 30 - (Math.sin(u) + Math.sin(u * 1.7 + 2) * 0.6 + 1.6) * H * 0.04); }
+    c.lineTo(W, H + 2);
+    c.fill();
+    c.globalAlpha = 1;
+    const hg = c.createLinearGradient(0, base - H * 0.12, 0, base);
+    hg.addColorStop(0, hills); hg.addColorStop(1, shadeColor(hills, -18));
+    c.fillStyle = hg;
     c.beginPath();
     c.moveTo(0, H + 2);
     for (let x = 0; x <= W + 20; x += 20) { const u = (x + travel * perSec * 0.16) / 170; c.lineTo(x, base - 14 - (Math.sin(u) + Math.sin(u * 2.3 + 1) * 0.5 + 1.5) * H * 0.028); }
     c.lineTo(W, H + 2);
     c.fill();
+    c.save(); c.clip(); c.globalAlpha = 0.3; c.globalCompositeOperation = "multiply";
+    c.fillStyle = texture(c, "grass", { scale: 1.2, dx: -travel * perSec * 0.16 });
+    c.fillRect(0, base - H * 0.15, W, H * 0.15);
+    c.restore();
     if (f.phase !== "cruise") skyline(c, W, base, H, travel * perSec * 0.3, f.phase === "ready" || f.phase === "roll" ? a : b);
     c.fillStyle = land;
+    c.fillRect(0, base - 6, W, H);
+    c.save();
+    c.globalAlpha = 0.55;
+    c.globalCompositeOperation = "multiply";
+    c.fillStyle = texture(c, land === SKY.snow[3] ? "snow" : "grass", { scale: 0.9, dx: -travel * perSec });
+    c.fillRect(0, base - 6, W, H);
+    c.restore();
+    const gshade = c.createLinearGradient(0, base - 6, 0, H);
+    gshade.addColorStop(0, "rgba(255,255,255,0.12)"); gshade.addColorStop(1, "rgba(0,0,0,0.2)");
+    c.fillStyle = gshade;
     c.fillRect(0, base - 6, W, H);
     c.fillStyle = "rgba(255,255,255,0.13)";
     for (let i = 0; i < 9; i++) { const w = 90 + hash(i) * 120, x = ((hash(i + 3) * 1600 - travel * perSec) % (W + 260) + W + 260) % (W + 260) - 220; c.fillRect(x, base + 12 + hash(i + 40) * 40, w, 5); }
@@ -105,11 +144,23 @@ function sky(c: CanvasRenderingContext2D, W: number, H: number, f: Flight, trave
 function cloud(c: CanvasRenderingContext2D, x: number, y: number, r: number, alpha: number, color = "#ffffff"): void {
     c.save();
     c.globalAlpha *= alpha;
-    c.fillStyle = color;
+    // Puffy cumulus: shaded flat base, sunlit tops
+    const g = c.createLinearGradient(0, y - r * 1.2, 0, y + r * 0.55);
+    g.addColorStop(0, color);
+    g.addColorStop(0.6, color);
+    g.addColorStop(1, shadeColor(color, -22));
+    c.fillStyle = g;
     c.beginPath();
     c.ellipse(x - r, y, r * 0.8, r * 0.55, 0, 0, 7);
     c.ellipse(x, y - r * 0.35, r, r * 0.8, 0, 0, 7);
     c.ellipse(x + r * 1.1, y, r * 0.9, r * 0.5, 0, 0, 7);
+    c.ellipse(x - r * 0.45, y - r * 0.55, r * 0.6, r * 0.5, 0, 0, 7);
+    c.ellipse(x + r * 0.55, y - r * 0.6, r * 0.55, r * 0.45, 0, 0, 7);
+    c.ellipse(x + r * 0.2, y + r * 0.2, r * 1.3, r * 0.35, 0, 0, 7);
+    c.fill();
+    c.fillStyle = "rgba(255,255,255,0.35)";
+    c.beginPath();
+    c.ellipse(x - r * 0.2, y - r * 0.75, r * 0.5, r * 0.25, 0, 0, 7);
     c.fill();
     c.restore();
 }
@@ -132,6 +183,13 @@ function runway(c: CanvasRenderingContext2D, W: number, f: Flight, px: number, g
     if (b > a) {
         c.fillStyle = "#48536a";
         c.fillRect(a, y, b - a, 20);
+        c.fillStyle = texture(c, "asphalt", { scale: 0.5, dx: px });
+        c.fillRect(a, y, b - a, 20);
+        c.fillStyle = "rgba(255,255,255,0.75)";
+        c.fillRect(a, y + 1, b - a, 1.5);
+        c.fillRect(a, y + 17, b - a, 1.5);
+        c.fillStyle = "rgba(0,0,0,0.25)";
+        c.fillRect(a, y + 20, b - a, 3);
         c.fillStyle = "#fff";
         for (let k = Math.ceil(from * 2) / 2; k < to; k += 0.5) { const x = px + (Math.floor((k - from) * 2) / 2 + from) * perSec; if (x > a - 5 && x < b - 26) c.fillRect(x, y + 8, 26, 4); }
         for (let k = 0; k < (to - from) * 3; k++) { const x = px + (from + k / 3) * perSec; if (x < -5 || x > W + 5) continue; c.fillStyle = landing && k < 4 ? "#4ade80" : "#ffd166"; c.beginPath(); c.arc(x, y, 3, 0, 7); c.fill(); }
@@ -232,6 +290,17 @@ function shell(c: CanvasRenderingContext2D, len: number, body: string, stripe: s
     c.fill();
     c.save();
     c.clip();
+    // Polished-metal shading: bright band along the crown, darker belly
+    const sheen = c.createLinearGradient(0, ROOF - 12, 0, FLOOR + 26);
+    sheen.addColorStop(0, "rgba(255,255,255,0.25)");
+    sheen.addColorStop(0.18, "rgba(255,255,255,0.55)");
+    sheen.addColorStop(0.35, "rgba(255,255,255,0)");
+    sheen.addColorStop(0.75, "rgba(20,30,50,0.08)");
+    sheen.addColorStop(1, "rgba(20,30,50,0.3)");
+    c.fillStyle = sheen;
+    c.fillRect(0, ROOF - 14, len + 10, FLOOR - ROOF + 42);
+    c.strokeStyle = "rgba(29,43,69,0.12)"; c.lineWidth = 1.5; // panel seams
+    for (let x = 140; x < len - 120; x += 120) { c.beginPath(); c.moveTo(x, ROOF - 12); c.lineTo(x, FLOOR + 26); c.stroke(); }
     c.fillStyle = stripe;
     c.fillRect(0, FLOOR + 2, len + 10, 9);
     c.fillStyle = "rgba(29,43,69,0.1)";
@@ -242,7 +311,9 @@ function shell(c: CanvasRenderingContext2D, len: number, body: string, stripe: s
     if (z < 1) {
         c.save();
         c.globalAlpha = 1 - z;
-        c.fillStyle = "#7cc4ea";
+        const glass = c.createLinearGradient(0, -46, 0, -5);
+        glass.addColorStop(0, "#d8f0ff"); glass.addColorStop(0.45, "#6ab0dc"); glass.addColorStop(1, "#2a5a88");
+        c.fillStyle = glass;
         c.lineWidth = 3;
         for (let x = 170; x < len - 150; x += 46) { c.beginPath(); c.roundRect(x - 9, -30, 18, 25, 8); c.fill(); c.stroke(); }
         c.beginPath(); c.moveTo(len - 96, -46); c.lineTo(len - 58, -40); c.lineTo(len - 30, -12); c.lineTo(len - 92, -14); c.closePath(); c.fill(); c.stroke();
@@ -260,11 +331,15 @@ function wing(c: CanvasRenderingContext2D, f: Flight, stripe: string, z: number)
     c.globalAlpha = 1 - z * 0.12;
     c.strokeStyle = INK;
     c.lineWidth = 5;
-    c.fillStyle = "#dfe6f0";
+    const eg = c.createLinearGradient(0, y + 14, 0, y + 54);
+    eg.addColorStop(0, "#ffffff"); eg.addColorStop(0.35, "#dfe6f0"); eg.addColorStop(1, "#8a98ac");
+    c.fillStyle = eg;
     c.beginPath(); c.roundRect(x - 40, y + 14, 104, 40, 20); c.fill(); c.stroke();
     c.fillStyle = stripe;
     c.beginPath(); c.ellipse(x + 62, y + 34, 9, 19, 0, 0, 7); c.fill(); c.stroke();
-    c.fillStyle = "#f3f6fb";
+    const wg = c.createLinearGradient(x + 70, y - 4, x - 130, y + 40);
+    wg.addColorStop(0, "#ffffff"); wg.addColorStop(1, "#b8c4d4");
+    c.fillStyle = wg;
     c.beginPath(); c.moveTo(x + 70, y - 4); c.lineTo(x - 130, y + 40); c.lineTo(x - 162, y + 40); c.lineTo(x - 80, y - 4); c.closePath(); c.fill(); c.stroke();
     c.restore();
     if (hot) for (let i = 0; i < 7; i++) {

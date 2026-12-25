@@ -2,6 +2,8 @@ import { $ } from "../../src/dom";
 import { canvasFont, setupResponsiveCanvas } from "../../shared/canvas-theme";
 import { playBoing, playBoom, playFail, playPop, playSuccess, playThud } from "../../shared/sound";
 import { createTouchPad } from "../../shared/touch-pad";
+import { autoSave } from "../../shared/auto-save";
+import { loadGame } from "../../shared/saved-game";
 import { createPause } from "../../shared/pause";
 import { carById } from "./cars";
 import { LEVELS, WORLD_NAMES } from "./levels";
@@ -416,7 +418,17 @@ export function mount(shadow: ShadowRoot): () => void {
         Object.assign(window, { __rr: { get sim() { return sim; }, input, select, start, step, render, get running() { return running; } } });
     }
 
+    // Survive a reload: back into the level you were driving, paused.
+    const saved = loadGame<{ level: number }>("rough-ride");
+    if (saved && Number.isInteger(saved.level) && saved.level >= 0 && saved.level <= unlocked()) {
+        index = saved.level; nextLevel = false;
+        start();
+        pause.pause();
+    }
+    const keeper = autoSave("rough-ride", () => (popupEl.classList.contains("hidden") ? { level: index } : null));
+
     return () => {
+        keeper.stop();
         stop();
         pause.destroy();
         pad.destroy();

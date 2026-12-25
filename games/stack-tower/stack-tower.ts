@@ -1,6 +1,8 @@
 import { $ } from "../../src/dom";
 import { canvasFont, setupResponsiveCanvas } from "../../shared/canvas-theme";
 import { createPause } from "../../shared/pause";
+import { autoSave } from "../../shared/auto-save";
+import { loadGame } from "../../shared/saved-game";
 import { getHighScore, updateHighScore } from "../../shared/highscore";
 import { playSuccess, playFail, playPop } from "../../shared/sound";
 
@@ -271,7 +273,20 @@ export function mount(shadow: ShadowRoot): () => void {
     showBest();
     raf = requestAnimationFrame(loop);
 
+    // Survive a reload: rebuild the same tower and carry on, paused.
+    interface Saved { tower: Block[]; hue0: number; combo: number; axis: "x" | "z" }
+    const saved = loadGame<Saved>("stack-tower");
+    if (saved && Array.isArray(saved.tower) && saved.tower.length > 0) {
+        start();
+        ({ tower, hue0, combo } = saved);
+        axis = saved.axis === "x" ? "z" : "x"; // spawn() flips it back
+        spawn();
+        pause.pause();
+    }
+    const keeper = autoSave<Saved>("stack-tower", () => (running ? { tower, hue0, combo, axis } : null), 1000);
+
     return () => {
+        keeper.stop();
         pause.destroy();
         running = false;
         cancelAnimationFrame(raf);

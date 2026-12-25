@@ -8,6 +8,7 @@ import { playSuccess, playFail, playPop } from "../../shared/sound";
 import { wireDifficultyButtons, type Difficulty } from "../../shared/difficulty";
 import { saveGame, loadGame, clearGame } from "../../shared/saved-game";
 import { createPause } from "../../shared/pause";
+import { texture } from "../../shared/realism";
 
 // Retro-style arcade football, 11 on 11, top-down, driving left to right.
 // Call a play from the playbook, snap, then either throw (tap a spot),
@@ -57,7 +58,7 @@ const OPP_TD_BASE: Record<Difficulty, number> = { easy: 0.18, medium: 0.26, hard
 // trailing (negative) leaves throwing windows; over the top takes them away.
 const CB_CUSHION: Record<Difficulty, number> = { easy: -0.7, medium: -0.4, hard: -0.3 };
 const SHED_PASS: Record<Difficulty, number> = { easy: 170, medium: 135, hard: 110 };
-const SHED_RUN: Record<Difficulty, number> = { easy: 42, medium: 40, hard: 38 };
+const SHED_RUN: Record<Difficulty, number> = { easy: 80, medium: 68, hard: 58 };
 // Pursuit speed of the ball carrier's chasers, as a fraction of the carrier's speed.
 const PURSUIT: Record<Difficulty, number> = { easy: 0.94, medium: 0.96, hard: 0.975 };
 // Defensive backs are the fastest players on the field: in pursuit they're a
@@ -70,7 +71,20 @@ const KICK_SPEED: Record<Difficulty, number> = { easy: 0.03, medium: 0.038, hard
 const FUMBLE: Record<Difficulty, number> = { easy: 0.015, medium: 0.025, hard: 0.04 }; // per hard hit
 const JUKE_FRAMES = 16;
 const JUKE_COOLDOWN = 75;
-export type Look = "Man" | "Cover 2" | "Blitz";
+export type Look = "Man" | "Cover 2" | "Cover 3" | "Blitz";
+export const LOOKS: Look[] = ["Man", "Cover 2", "Cover 3", "Blitz"];
+// Bot QB: how long he reads before throwing (frames), how open a man must be (px), throw error (px).
+const BOT_READ: Record<Difficulty, number> = { easy: 36, medium: 40, hard: 42 };
+const BOT_NOISE: Record<Difficulty, number> = { easy: 40, medium: 22, hard: 8 }; // how badly he misjudges who's best
+const BOT_THINK: Record<Difficulty, number> = { easy: 16, medium: 9, hard: 5 }; // frames between a carrier's lane choices
+const BOT_OPEN: Record<Difficulty, number> = { easy: 30, medium: 22, hard: 16 };
+const BOT_ERR: Record<Difficulty, number> = { easy: 15, medium: 9, hard: 5 };
+const BOT_JUKE: Record<Difficulty, number> = { easy: 0.15, medium: 0.3, hard: 0.45 };
+const BOT_WILD: Record<Difficulty, number> = { easy: 0.3, medium: 0.22, hard: 0.15 }; // chance of a bad throw
+// Your defensive teammates' extra closing speed when you're on defense.
+const DEF_BOOST: Record<Difficulty, number> = { easy: 1.07, medium: 1.035, hard: 1.0 };
+const DIVE_FRAMES = 12;
+const DIVE_REACH = 21;
 
 export type Phase = "presnap" | "handoff" | "dropback" | "ballAir" | "run" | "dead";
 export type Role = "qb" | "rb" | "wr" | "te" | "ol" | "dl" | "lb" | "cb" | "s";
@@ -149,6 +163,15 @@ export interface Play {
     lateral: boolean; // the ball in the air is a backward pitch, not a pass
     laterals: number;
     qbGoal: { x: number; yd: number } | null; // where you're walking the QB in the pocket
+    userDef: boolean; // you're on defense: the offense is the bot
+    user: Mover | null; // the defender you control
+    userGoal: { x: number; yd: number } | null; // where you're steering him (null: AI plays him)
+    dive: number; // frames left in your dive
+    flag: null | { on: "off" | "def"; name: string; yd: number; spot?: number };
+    botSteer: number;
+    botJuked: boolean;
+    readJitter: number;
+    tackler: Mover | null; // who made the tackle, sack or interception
 }
 
 function mk(role: Role, x: number, yd: number): Mover {
@@ -176,7 +199,7 @@ function routePoints(name: RouteName, x: number, yd: number): { x: number; yd: n
     }
 }
 
-export function setupPlay(los: number, call: PlayCall, diff: Difficulty = "medium", rand: () => number = Math.random): Play {
+export function setupPlay(los: number, call: PlayCall, diff: Difficulty = "medium", rand: () => number = Math.random, forceLook?: Look, userDef = false): Play {
     const X = mk("wr", 45, los), S = mk("wr", 110, los), Z = mk("wr", 355, los);
     const TE = mk("te", 262, los - 0.8), RB = mk("rb", 222, los - 5);
     const qb = mk("qb", MID_X, los - 5);
@@ -204,7 +227,7 @@ export function setupPlay(los: number, call: PlayCall, diff: Difficulty = "mediu
     lbM.zone = { x: MID_X, yd: deepY(6) };
     // The defense's call: man-to-man, two deep safeties with zones underneath, or a blitz.
     const roll = rand();
-    const look: Look = roll < BLITZ_CHANCE[diff] * 1.4 ? "Blitz" : roll < BLITZ_CHANCE[diff] * 1.4 + 0.33 ? "Cover 2" : "Man";
+    const look: Look = forceLook ?? (roll < BLITZ_CHANCE[diff] * 1.4 ? "Blitz" : roll < BLITZ_CHANCE[diff] * 1.4 + 0.27 ? "Cover 2" : roll < BLITZ_CHANCE[diff] * 1.4 + 0.45 ? "Cover 3" : "Man");
     if (look === "Blitz") {
         lbM.blitz = true;
         lbS.blitz = true;
@@ -217,6 +240,16 @@ export function setupPlay(los: number, call: PlayCall, diff: Difficulty = "mediu
         cb1.cover = cb2.cover = null;
         cb1.zone = { x: 70, yd: deepY(5) };
         cb2.zone = { x: 330, yd: deepY(5) };
+    } else if (look === "Cover 3") {
+        // Three deep thirds (both corners and the free safety), four underneath.
+        cb1.cover = cb2.cover = s1.cover = lbS.cover = lbW.cover = null;
+        s2.deep = false;
+        cb1.zone = { x: 70, yd: deepY(15) };
+        cb2.zone = { x: 330, yd: deepY(15) };
+        s2.zone = { x: MID_X, yd: deepY(17) };
+        s1.zone = { x: 95, yd: deepY(6) };
+        lbW.zone = { x: 155, yd: deepY(5) };
+        lbS.zone = { x: 290, yd: deepY(6) };
     }
     // A linebacker whose man stays in to block drops into a short zone instead.
     for (const d of [lbW, lbS]) {
@@ -230,11 +263,19 @@ export function setupPlay(los: number, call: PlayCall, diff: Difficulty = "mediu
     // extra lineman, tight end and receivers block the second level too.
     ol.forEach((o, i) => { if (i < 4) o.assign = dl[i]; });
     if (call.kind === "run") {
-        ol[4].assign = lbM;
-        TE.assign = lbS;
         X.assign = cb1;
         Z.assign = cb2;
-        S.assign = s1;
+        if ((call.gapX ?? MID_X) < 160) {
+            // Run to the left: the right guard pulls through the hole for the weak backer,
+            // the tight end climbs to the middle backer, the slot takes the safety.
+            ol[4].assign = lbW;
+            TE.assign = lbM;
+            S.assign = s1;
+        } else {
+            ol[4].assign = lbM;
+            TE.assign = lbS;
+            S.assign = lbW; // the slot crack-blocks the weak-side backer
+        }
     }
 
     // Variety: nobody runs or lines up exactly the same way every snap.
@@ -257,6 +298,7 @@ export function setupPlay(los: number, call: PlayCall, diff: Difficulty = "mediu
         ball: null, target: null, carrier: null, frames: 0, throwFrame: 0, runFrame: 0,
         userSteered: false, thrown: false, caught: false, broken: 0, result: null,
         look, jukeCd: 0, jukes: 0, fumbleKept: false, lateral: false, laterals: 0, qbGoal: null,
+        userDef, user: userDef ? lbM : null, userGoal: null, dive: 0, flag: null, botSteer: 0, botJuked: false, readJitter: Math.floor(rand() * 30) - 8, tackler: null,
     };
 }
 
@@ -289,11 +331,18 @@ export function snap(play: Play): void {
     if (play.phase === "presnap") play.phase = play.call.kind === "run" ? "handoff" : "dropback";
 }
 
-export function throwTo(play: Play, tx: number, tyd: number): void {
-    if (play.phase !== "dropback") return;
+/** The QB has tucked it but is still behind the line: he can still throw on the run. */
+export function canThrowOnRun(play: Play): boolean {
+    return play.phase === "run" && play.carrier === play.qb && play.qb.yd < play.los;
+}
+
+export function throwTo(play: Play, tx: number, tyd: number, throwAway = false): void {
+    if (play.phase !== "dropback" && !canThrowOnRun(play)) return;
+    const onRun = play.phase === "run";
     const d = Math.hypot(tx - play.qb.x, (tyd - play.qb.yd) * YARD);
-    play.ball = { x: play.qb.x, yd: play.qb.yd, tx, tyd, t: 0, dur: Math.max(10, d / BALL_SPEED), sx: play.qb.x, syd: play.qb.yd };
-    play.target = nearestTo(play.eligible.filter((w) => w.route), tx, tyd);
+    play.ball = { x: play.qb.x, yd: play.qb.yd, tx, tyd, t: 0, dur: Math.max(10, d / (onRun ? BALL_SPEED * 0.9 : BALL_SPEED)), sx: play.qb.x, syd: play.qb.yd };
+    play.carrier = null;
+    play.target = throwAway ? null : nearestTo(play.eligible.filter((w) => w.route), tx, tyd);
     play.phase = "ballAir";
     play.thrown = true;
     play.throwFrame = play.frames;
@@ -343,6 +392,104 @@ export function moveQb(play: Play, goal: { x: number; yd: number } | null): void
     play.qbGoal = goal ? { x: clamp(goal.x, 120, 280), yd: clamp(goal.yd, play.los - 13, play.los - 1.5) } : null;
 }
 
+/** You're on defense: launch your defender at the ball carrier (or the QB). */
+export function dive(play: Play): boolean {
+    const u = play.user, t = play.carrier ?? (play.phase === "dropback" ? play.qb : null);
+    if (!u || !t || play.dive > 0 || u.stun > 0 || u.blockedBy || dist(u, t) > 60) return false;
+    const dx = t.x + t.vx * 5 - u.x, dy = (t.yd - u.yd) * YARD + t.vy * 5;
+    const len = Math.hypot(dx, dy) || 1;
+    u.vx = (dx / len) * 4.2;
+    u.vy = (dy / len) * 4.2;
+    play.dive = DIVE_FRAMES;
+    return true;
+}
+
+/** Hand control to another defender (the one nearest the ball if none is given). */
+export function switchDefender(play: Play, to?: Mover): void {
+    if (!play.userDef || play.dive > 0) return;
+    const focus = play.ball ? { x: play.ball.tx, yd: play.ball.tyd } : play.carrier ?? play.qb;
+    play.user = to ?? nearestTo(play.defs.filter((d) => d !== play.user && !d.blockedBy), focus.x, focus.yd) ?? play.user;
+    play.userGoal = null;
+}
+
+/**
+ * The bot offense's brain for one frame (when you're on defense): the QB
+ * reads his receivers and throws to the most open one (or scrambles, or
+ * throws it away under pressure); the ball carrier picks the lane with the
+ * most room and jukes a tackler closing in. Returns the carrier's steering.
+ */
+export function botThink(play: Play, diff: Difficulty, toGo: number, rand: () => number = Math.random): number | null {
+    const { qb } = play;
+    if (play.phase === "dropback") {
+        if (play.call.playAction && play.frames < FAKE_FRAMES) return null;
+        const rushers = play.defs.filter((d) => !d.blockedBy && d.stun <= 0);
+        const near = nearestTo(rushers, qb.x, qb.yd);
+        const pressure = near ? dist(near, qb) : Infinity;
+        // Slide away from the nearest rusher, otherwise settle.
+        if (near && pressure < 55) {
+            const dx = qb.x - near.x, dy = (qb.yd - near.yd) * YARD, l = Math.hypot(dx, dy) || 1;
+            moveQb(play, { x: qb.x + (dx / l) * 30, yd: qb.yd + ((dy / l) * 30) / YARD + 0.8 });
+        } else moveQb(play, null);
+        if (play.frames < BOT_READ[diff] + play.readJitter && pressure > 24) return null;
+        // Read: where would each man be when the ball gets there, and who's near that spot?
+        let best: { x: number; yd: number; sep: number; val: number } | null = null;
+        const cover = play.defs.filter((d) => d.role !== "dl" && !d.blockedBy);
+        for (const w of play.eligible) {
+            if (!w.route) continue;
+            const T = dist(qb, w) / BALL_SPEED;
+            const x = clampX(w.x + w.vx * T), yd = Math.min(108, w.yd + (w.vy / YARD) * T);
+            let sep = Infinity;
+            // How far each defender is from the catch point, less the ground he covers before the ball arrives.
+            for (const d of cover) sep = Math.min(sep, dist(d, { x, yd }) - 2 * Math.max(0, T - 6));
+            const gain = yd - play.los;
+            const val = Math.min(sep, 60) + Math.min(gain, toGo + 10) * 1.6 + (gain >= toGo ? 14 : 0) + (rand() - 0.5) * BOT_NOISE[diff];
+            if (!best || val > best.val) best = { x, yd, sep, val };
+        }
+        const late = play.frames > 150 || pressure < 17;
+        const need = late ? BOT_OPEN[diff] * 0.35 : BOT_OPEN[diff];
+        if (best && best.sep > need) {
+            let e = BOT_ERR[diff] * (0.6 + dist(qb, best) / 300);
+            if (rand() < BOT_WILD[diff] + (pressure < 30 ? 0.15 : 0)) e = 45 + rand() * 30; // sails it / throws behind
+            const a = rand() * Math.PI * 2, r = e * (0.5 + rand() * 0.5);
+            throwTo(play, best.x + Math.cos(a) * r, best.yd + (Math.sin(a) * r) / YARD);
+        } else if (late) {
+            // Room to run? Take it. Otherwise throw it out of bounds.
+            const ahead = rushers.filter((d) => d.yd > qb.yd - 1 && Math.abs(d.x - qb.x) < 70);
+            if (ahead.length <= 2 && pressure > 12 && rand() < 0.5) {
+                scramble(play);
+                play.userSteered = true;
+            } else throwTo(play, qb.x < MID_X ? FIELD_L - 30 : FIELD_R + 30, qb.yd + 6, true);
+        }
+        return null;
+    }
+    if (play.phase !== "run" || !play.carrier) return null;
+    const c = play.carrier;
+    // Follow the play's blocking for a moment on a designed run.
+    if (play.call.kind === "run" && c === play.rb && c.yd < play.los + 0.5 && !play.userSteered) return null;
+    play.userSteered = true;
+    const close = nearestTo(play.defs.filter((d) => !d.blockedBy && d.stun <= 0), c.x, c.yd);
+    if (close && !play.botJuked && dist(close, c) < 24 && play.jukeCd <= 0) {
+        play.botJuked = true; // one decision per tackler
+        if (rand() < BOT_JUKE[diff]) juke(play);
+    } else if (!close || dist(close, c) > 40) play.botJuked = false;
+    if (play.frames % BOT_THINK[diff] !== 0) return play.botSteer;
+    const threats = play.defs.filter((d) => !d.blockedBy && d.stun <= 0 && d.yd > c.yd - 4);
+    let bestS = play.botSteer, bestScore = -Infinity;
+    for (let s = -1; s <= 1.001; s += 0.25) {
+        const vx = s * CARRIER_SPEED * 0.85, fwd = Math.sqrt(CARRIER_SPEED ** 2 - vx ** 2);
+        let margin = 80, edge = 0;
+        for (const T of [8, 18, 32]) {
+            const px = c.x + vx * T, pyd = c.yd + (fwd * T) / YARD;
+            if (px < FIELD_L + 14 || px > FIELD_R - 14) edge += 40;
+            for (const d of threats) margin = Math.min(margin, Math.hypot(d.x - px, (d.yd - pyd) * YARD) - CARRIER_SPEED * T);
+        }
+        const score = margin + fwd * 9 - edge - Math.abs(s - play.botSteer) * 4;
+        if (score > bestScore) { bestScore = score; bestS = s; }
+    }
+    play.botSteer = bestS;
+    return bestS;
+}
+
 /** QB tucks the ball and runs. */
 export function scramble(play: Play): void {
     if (play.phase !== "dropback") return;
@@ -382,9 +529,14 @@ function stepBlocker(b: Mover, protect: Mover, play: Play, shedFor: (d: Mover) =
 }
 
 /** Advances the play one frame. `steer` (-1..1, or null for no input) moves the QB in the pocket or the ball carrier sideways. Exported for tests. */
-export function stepPlay(play: Play, diff: Difficulty, steer: number | null, rand: () => number = Math.random, back = 0): void {
+export function stepPlay(play: Play, diffIn: Difficulty, steer: number | null, rand: () => number = Math.random, back = 0): void {
     if (play.phase === "presnap" || play.phase === "dead") return;
     play.frames++;
+    // The tables are tuned for you on offense; when you're defending, the AI
+    // defenders around you always play at full strength and the bot offense's
+    // own skill (read speed, accuracy, jukes) carries the difficulty.
+    const diff: Difficulty = play.userDef ? "hard" : diffIn;
+    if (play.dive > 0) play.dive--;
     if (play.jukeCd > 0) play.jukeCd--;
     const f = play.frames;
     if (steer) play.userSteered = true;
@@ -426,8 +578,10 @@ export function stepPlay(play: Play, diff: Difficulty, steer: number | null, ran
 
     // A pitch: the teammate it's meant for moves to the ball.
     if (play.phase === "ballAir" && play.lateral && play.ball && play.target) moveToward(play.target, play.ball.tx, play.ball.tyd, CARRIER_SPEED, 0.5);
+    // A QB scrambling behind the line can still throw: receivers keep working to get open.
+    const qbScramble = canThrowOnRun(play);
     // Receivers run their routes (the target goes for the ball).
-    if ((play.phase === "dropback" || play.phase === "ballAir") && !play.lateral) {
+    if ((play.phase === "dropback" || play.phase === "ballAir" || qbScramble) && !play.lateral) {
         for (const w of play.eligible) {
             if (!w.route) continue;
             if (play.phase === "ballAir" && play.ball && w === play.target) {
@@ -438,7 +592,12 @@ export function stepPlay(play: Play, diff: Difficulty, steer: number | null, ran
             const route = w.route;
             const target = route[Math.min(w.leg, route.length - 1)];
             if (w.leg < route.length && dist(w, target) < 4) w.leg++;
-            if (w.leg >= route.length) {
+            if (w.leg >= route.length && qbScramble) {
+                // Scramble drill: drift away from the nearest defender, along with the QB.
+                const nd = nearestTo(play.defs, w.x, w.yd);
+                const ax = nd ? w.x - nd.x : 0, ay = nd ? (w.yd - nd.yd) * YARD : 1, al = Math.hypot(ax, ay) || 1;
+                moveToward(w, clampX(w.x + (ax / al) * 30 + qb.vx * 8), Math.max(play.los + 2, w.yd + (ay / al) * 2), speed * 0.8, 0.3);
+            } else if (w.leg >= route.length) {
                 if (w.routeName === "go") moveToward(w, w.x, Math.min(108, w.yd + 10), speed, 0.3);
                 else moveToward(w, target.x, target.yd + (w.routeName?.startsWith("flat") ? 3 : 0), speed * 0.5, 0.3);
             } else moveToward(w, target.x, target.yd, speed, 0.6);
@@ -453,6 +612,7 @@ export function stepPlay(play: Play, diff: Difficulty, steer: number | null, ran
             if (faking) moveToward(rb, 205, play.los - 3, 1.4, 0.3);
             continue;
         }
+        if (qbScramble && b.route) continue;
         const blocking = b.role === "ol" || b.routeName === "block" || play.call.kind === "run" || play.phase === "run";
         if (blocking) stepBlocker(b, protect, play, shedFor);
     }
@@ -479,7 +639,7 @@ export function stepPlay(play: Play, diff: Difficulty, steer: number | null, ran
             gx = runner.x + runner.vx * lead;
             gyd = runner.yd + (runner.vy / YARD) * lead;
             const chase = d.role === "cb" || d.role === "s" ? DB_PURSUIT[diff] : PURSUIT[diff] * (d.role === "dl" ? 0.88 : 1);
-            speed = CARRIER_SPEED * chase * d.spd * (d.role === "lb" ? 0.95 : 1);
+            speed = CARRIER_SPEED * chase * d.spd * (d.role === "lb" ? 0.95 : 1) * (play.userDef ? DEF_BOOST[diffIn] : 1);
             accel = 0.4;
         } else if (reacting && play.ball && d.role !== "dl") {
             gx = play.ball.tx;
@@ -488,6 +648,9 @@ export function stepPlay(play: Play, diff: Difficulty, steer: number | null, ran
         } else if (d.role === "dl" || d.blitz) {
             gx = qb.x;
             gyd = qb.yd;
+            // The ends keep contain: rush wide of the QB until they're level with him.
+            const end = d === play.defs[0] ? -1 : d === play.defs[3] ? 1 : 0;
+            if (end && d.yd > qb.yd + 1.5) gx = qb.x + end * 34;
             accel = 0.35;
         } else if (faking && d.role === "lb") {
             gyd = Math.max(play.los + 1, d.yd - 3); // biting on the fake
@@ -505,15 +668,51 @@ export function stepPlay(play: Play, diff: Difficulty, steer: number | null, ran
             accel = 0.25;
         } else if (d.zone) {
             const z = d.zone;
-            const w = nearestTo(routeRunners.filter((r) => dist(r, z) < 70), z.x, z.yd);
+            const deepZone = z.yd - play.los >= 12;
+            const w = nearestTo(routeRunners.filter((r) => dist(r, z) < (deepZone ? 110 : 70)), z.x, z.yd);
             gx = w ? z.x + (w.x - z.x) * 0.6 : z.x;
             gyd = w ? z.yd + (w.yd - z.yd) * 0.6 : z.yd;
+            // A deep zone defender never lets a receiver behind him.
+            if (deepZone && w) gyd = Math.max(gyd, w.yd + 2.5);
         }
 
+        const isUser = d === play.user;
+        if (isUser && play.dive > 0) {
+            d.x += d.vx;
+            d.yd += d.vy / YARD;
+            if (play.dive === 1) { d.stun = 32; d.vx *= 0.2; d.vy *= 0.2; } // missed: back up off the turf
+            continue;
+        }
+        if (isUser && play.userGoal) {
+            gx = play.userGoal.x;
+            gyd = play.userGoal.yd;
+            speed = CARRIER_SPEED * (d.role === "dl" ? 0.9 : d.role === "lb" ? 0.98 : 1.04);
+            accel = 0.5;
+        }
+        if (d.blockedBy && play.call.kind === "run" && runner && runner.yd < play.los + 3) {
+            // Run blocking: the blocker drives his man back and away from the hole.
+            const b = d.blockedBy;
+            d.shed -= isUser && play.userGoal ? 2 : 1;
+            const hole = play.call.gapX ?? MID_X;
+            const side = Math.sign(d.x - hole) || (d.x < runner.x ? -1 : 1);
+            d.x = clampX(d.x + side * 0.45);
+            d.yd += 0.025;
+            d.vx = d.vy = 0;
+            b.x = d.x - side * 6;
+            b.yd = d.yd - 0.75;
+            b.vx = b.vy = 0;
+            if (d.shed <= 0) {
+                d.blockedBy = null;
+                b.assign = null;
+                d.free = 40;
+                if (!play.flag && dist(d, runner) < 60 && rand() < 0.05) play.flag = { on: "off", name: "Holding", yd: 10 };
+            }
+            continue;
+        }
         if (d.blockedBy) {
             // Engaged: drive slowly toward the goal with the blocker in front.
             const b = d.blockedBy;
-            d.shed--;
+            d.shed -= isUser && play.userGoal ? 2 : 1; // fighting the block yourself sheds it faster
             const dx = gx - d.x, dy = (gyd - d.yd) * YARD;
             const len = Math.hypot(dx, dy) || 1;
             d.x += (dx / len) * PUSH;
@@ -526,6 +725,8 @@ export function stepPlay(play: Play, diff: Difficulty, steer: number | null, ran
                 d.blockedBy = null;
                 b.assign = null;
                 d.free = 50;
+                // A beaten blocker sometimes grabs a fistful of jersey.
+                if (!play.flag && runner && dist(d, runner) < 60 && rand() < 0.05) play.flag = { on: "off", name: "Holding", yd: 10 };
                 const side = rand() < 0.5 ? 1 : -1; // swim move past him
                 d.x += (-dy / len) * 8 * side;
                 d.yd += ((dx / len) * 8 * side) / YARD;
@@ -538,8 +739,9 @@ export function stepPlay(play: Play, diff: Difficulty, steer: number | null, ran
     // Sacks
     if (play.phase === "dropback") {
         for (const d of play.defs) {
-            if (d.blockedBy || d.stun > 0 || dist(d, qb) >= TACKLE_DIST) continue;
+            if (d.blockedBy || d.stun > 0 || dist(d, qb) >= (d === play.user && play.dive > 0 ? DIVE_REACH : TACKLE_DIST)) continue;
             play.phase = "dead";
+            play.tackler = d;
             play.result = { kind: qb.yd <= 0 ? "safety" : "sack", yd: qb.yd };
             return;
         }
@@ -581,11 +783,13 @@ export function stepPlay(play: Play, diff: Difficulty, steer: number | null, ran
             // closer than the receiver; a defender who's merely close breaks
             // the pass up instead.
             if (dd < 10 && dd < wd * 0.55) {
+                play.tackler = df;
                 play.phase = "dead";
                 play.result = { kind: "int", yd: b.yd };
-            } else if (wr && wd < 22 && !(dd < 9 && dd < wd * 0.8)) {
+            } else if (wr && wd < 22 && !(dd < 9 && dd < wd * 0.8) && rand() > (dd < 16 ? 0.45 * (1 - dd / 16) : 0) + 0.03) {
                 play.carrier = wr;
                 play.caught = true;
+                wr.slow = 8; // gathering the catch
                 play.phase = "run";
                 play.runFrame = f;
                 wr.x = b.x;
@@ -596,6 +800,8 @@ export function stepPlay(play: Play, diff: Difficulty, steer: number | null, ran
                     play.result = { kind: "td", yd: 100 };
                 }
             } else {
+                // Arriving early through the receiver is pass interference.
+                if (wr && df && wd < 26 && dist(df, wr) < 10 && !play.flag && rand() < 0.3) play.flag = { on: "def", name: "Pass interference", yd: 0, spot: b.yd };
                 play.phase = "dead";
                 play.result = { kind: "incomplete", yd: play.los };
             }
@@ -640,8 +846,9 @@ export function stepPlay(play: Play, diff: Difficulty, steer: number | null, ran
             return;
         }
         for (const d of play.defs) {
-            if (d.blockedBy || d.stun > 0 || dist(d, c) >= TACKLE_DIST) continue;
-            if (!d.tried && rand() < BROKEN_TACKLE[diff] + (c.juke > 0 ? 0.45 : 0)) {
+            const diving = d === play.user && play.dive > 0;
+            if (d.blockedBy || d.stun > 0 || dist(d, c) >= (diving ? DIVE_REACH : TACKLE_DIST)) continue;
+            if (!d.tried && rand() < (diving ? 0.08 : BROKEN_TACKLE[diff] + (c.juke > 0 ? 0.45 : 0))) {
                 d.tried = true;
                 d.stun = 40;
                 c.slow = 14;
@@ -649,6 +856,7 @@ export function stepPlay(play: Play, diff: Difficulty, steer: number | null, ran
                 continue;
             }
             play.phase = "dead";
+            play.tackler = d;
             // A hard hit can knock the ball loose; it's a coin flip who falls on it.
             if (c.yd > 0 && Math.hypot(d.vx, d.vy) > 1.4 && rand() < FUMBLE[diff]) {
                 if (rand() < 0.5) {
@@ -678,13 +886,53 @@ export function simulateOpponentDrive(diff: Difficulty, start: number, rand: () 
 }
 
 interface Tally { p1: number; p2: number }
-interface Stats { cmp: number; att: number; passYds: number; passTd: number; ints: number; rush: number; rushYds: number; rushTd: number; sacks: number; broken: number; fumbles: number; jukes: number; laterals: number }
-const newStats = (): Stats => ({ cmp: 0, att: 0, passYds: 0, passTd: 0, ints: 0, rush: 0, rushYds: 0, rushTd: 0, sacks: 0, broken: 0, fumbles: 0, jukes: 0, laterals: 0 });
+interface Stats {
+    cmp: number; att: number; passYds: number; passTd: number; ints: number; rush: number; rushYds: number; rushTd: number; sacks: number; broken: number; fumbles: number; jukes: number; laterals: number;
+    tackles: number; sacksMade: number; picks: number; allowed: number; penalties: number;
+}
+const newStats = (): Stats => ({ cmp: 0, att: 0, passYds: 0, passTd: 0, ints: 0, rush: 0, rushYds: 0, rushTd: 0, sacks: 0, broken: 0, fumbles: 0, jukes: 0, laterals: 0, tackles: 0, sacksMade: 0, picks: 0, allowed: 0, penalties: 0 });
+
+const LOOK_INFO: Record<Look, string> = {
+    "Man": "lock on every receiver",
+    "Cover 2": "two deep, zones under",
+    "Cover 3": "three deep, four under",
+    "Blitz": "send extra rushers",
+};
+
+/**
+ * The bot offense's play call: down and distance first, then it leans toward
+ * plays that beat the coverages you've been calling most.
+ */
+export function botPlayCall(down: number, toGo: number, los: number, seen: Record<Look, number>, mustScore: boolean, last: PlayCall | null, rand: () => number = Math.random): PlayCall {
+    let passP = toGo >= 8 ? 0.72 : toGo <= 2 ? 0.3 : 0.55;
+    if (down === 3 && toGo > 3) passP = 0.85;
+    if (los >= 95) passP -= 0.15;
+    if (mustScore) passP += 0.2;
+    const beats: Record<Look, string[]> = {
+        "Man": ["Mesh", "Slants", "Play Action", "Outside Sweep"],
+        "Cover 2": ["Four Verticals", "Smash", "Inside Run"],
+        "Cover 3": ["Smash", "Slants", "Mesh", "Counter"],
+        "Blitz": ["RB Screen", "Slants", "Counter", "Mesh"],
+    };
+    const total = LOOKS.reduce((a, l) => a + seen[l], 0) || 1;
+    const pass = rand() < passP;
+    const pool = PLAYBOOK.filter((p) => (p.kind === "pass") === pass);
+    const weights = pool.map((p) => {
+        let w = 1;
+        for (const l of LOOKS) if (beats[l].includes(p.name)) w += (seen[l] / total) * 2.5;
+        if (p === last) w *= 0.4;
+        if (p.name === "Four Verticals" && los > 85) w *= 0.3; // no room for go routes
+        return w;
+    });
+    let r = rand() * weights.reduce((a, b) => a + b, 0);
+    for (let i = 0; i < pool.length; i++) if ((r -= weights[i]) <= 0) return pool[i];
+    return pool[pool.length - 1];
+}
 
 const TEMPLATE = `
 <div class="page-shell">
     <h1>Retro Football</h1>
-    <p id="hint">Call a play, tap to snap. Drag back &amp; release to throw · tap QB to scramble · steer with ↑/↓ or drag · drag the QB or hold ← to move in the pocket · tap or Space to juke · tap a ringed teammate or L to pitch.</p>
+    <p id="hint">Offense: call a play, tap to snap, drag back &amp; release to throw (even on the run behind the line) · tap QB to scramble · Space juke · L pitch. Defense: call a coverage, drag or use arrows to move your ringed defender, tap a defender (or E) to switch, Space to dive.</p>
     <p id="scoreboard">HOME 0 – 0 AWAY</p>
     <p id="downLine"></p>
     <div class="canvas-wrap">
@@ -693,6 +941,13 @@ const TEMPLATE = `
             <p id="playcallText">Call a play</p>
             <div class="playbook">
                 ${PLAYBOOK.map((c, i) => `<button class="play-btn ${c.kind}" data-play="${i}"><span class="play-key">${i + 1}</span>${c.name}<span class="play-kind">${c.playAction ? "pass · fake" : c.kind}</span></button>`).join("")}
+            </div>
+        </div>
+        <div class="decision hidden" id="defcall">
+            <p id="defcallText">AWAY ball: call a coverage</p>
+            <div class="playbook">
+                ${LOOKS.map((l, i) => `<button class="play-btn def" data-look="${i}"><span class="play-key">${i + 1}</span>${l}<span class="play-kind">${LOOK_INFO[l]}</span></button>`).join("")}
+                <button class="play-btn sim" id="simBtn"><span class="play-key">5</span>Sim drive<span class="play-kind">skip to the result</span></button>
             </div>
         </div>
         <div class="decision hidden" id="decision">
@@ -746,7 +1001,9 @@ export function mount(shadow: ShadowRoot): () => void {
     const statsLineEl = $<HTMLParagraphElement>(shadow, "#statsLine");
     const tallyEl = $<HTMLParagraphElement>(shadow, "#tally");
     const actionBtn = $<HTMLButtonElement>(shadow, "#actionBtn");
-    const panels = [playcallEl, decisionEl, convertEl];
+    const defcallEl = $<HTMLDivElement>(shadow, "#defcall");
+    const defcallTextEl = $<HTMLParagraphElement>(shadow, "#defcallText");
+    const panels = [playcallEl, decisionEl, convertEl, defcallEl];
 
     let difficulty: Difficulty = "medium";
     let home = 0, away = 0;
@@ -762,7 +1019,15 @@ export function mount(shadow: ShadowRoot): () => void {
     // Slingshot throw: where the drag started (screen px) and how far it's pulled.
     let aimStart: { x: number; y: number; onQb: boolean } | null = null;
     let aimPull = { x: 0, y: 0 };
-    const keys = { up: false, down: false, back: false };
+    const keys = { up: false, down: false, back: false, fwd: false };
+    // Defense
+    let defending = false;
+    let look: Look = "Man";
+    let userIdx = 5; // which defender you control (index into play.defs; 5 = middle linebacker)
+    let presnapT = 0;
+    let defDrag = false;
+    const seenLooks: Record<Look, number> = { "Man": 0, "Cover 2": 0, "Cover 3": 0, "Blitz": 0 };
+    let lastBotCall: PlayCall | null = null;
     let rafId: number | null = null;
     let lastTime = 0;
     let accumulator = 0;
@@ -805,9 +1070,11 @@ export function mount(shadow: ShadowRoot): () => void {
         }
     }
 
+    // Yard lines are kept from the offense's goal; field position is said from your side.
     function fieldPos(yd: number): string {
         const y = Math.round(yd);
         if (y === 50) return "midfield";
+        if (defending) return y < 50 ? `opp ${y}` : `own ${100 - y}`;
         return y < 50 ? `own ${y}` : `opp ${100 - y}`;
     }
 
@@ -820,7 +1087,7 @@ export function mount(shadow: ShadowRoot): () => void {
         scoreboardEl.textContent = `HOME ${home} – ${away} AWAY  ·  ${overtime ? "OT" : `Drive ${Math.min(drive + 1, POSSESSIONS)}/${POSSESSIONS}`}`;
         if (kick) downLineEl.textContent = `${kick.yards}-yard kick`;
         else if (conversion) downLineEl.textContent = "2-point try from the 3";
-        else downLineEl.textContent = `${downText()} at ${fieldPos(los)}`;
+        else downLineEl.textContent = `${defending ? "AWAY ball · " : ""}${downText()} at ${fieldPos(los)}`;
     }
 
     // A game in progress survives a reload: saved at every break between
@@ -828,10 +1095,10 @@ export function mount(shadow: ShadowRoot): () => void {
     const SAVE_ID = "retro-football";
     interface Saved {
         difficulty: Difficulty; home: number; away: number; drive: number; down: number; toGo: number; los: number;
-        overtime: boolean; conversion: boolean; stats: Stats; atTry: boolean;
+        overtime: boolean; conversion: boolean; stats: Stats; atTry: boolean; defending?: boolean; userIdx?: number;
     }
     function persist(atTry = false): void {
-        saveGame<Saved>(SAVE_ID, { difficulty, home, away, drive, down, toGo, los, overtime, conversion, stats, atTry });
+        saveGame<Saved>(SAVE_ID, { difficulty, home, away, drive, down, toGo, los, overtime, conversion, stats, atTry, defending, userIdx });
     }
 
     function showIntro(): void {
@@ -871,6 +1138,16 @@ export function mount(shadow: ShadowRoot): () => void {
     }
 
     function startDrive(start: number): void {
+        defending = false;
+        conversion = false;
+        down = 1;
+        toGo = 10;
+        los = start;
+        nextPlay();
+    }
+
+    function startDefense(start: number): void {
+        defending = true;
         conversion = false;
         down = 1;
         toGo = 10;
@@ -879,14 +1156,75 @@ export function mount(shadow: ShadowRoot): () => void {
     }
 
     function nextPlay(): void {
-        play = setupPlay(los, call, difficulty);
+        play = setupPlay(los, defending ? PLAYBOOK[0] : call, difficulty, Math.random, defending ? look : undefined, defending);
         cameraYd = los;
         dragX = null;
         aimStart = null;
+        defDrag = false;
         updateHud();
-        if (down === 4 && !conversion) offerFourthDown();
-        else showPlaycall();
         if (running) persist();
+        if (defending) {
+            if (down === 4) botFourthDown();
+            else showDefcall();
+        } else if (down === 4 && !conversion) offerFourthDown();
+        else showPlaycall();
+    }
+
+    function showDefcall(): void {
+        defcallTextEl.textContent = `AWAY ball, ${downText()} at ${fieldPos(los)}: call a coverage`;
+        defcallEl.classList.remove("hidden");
+    }
+
+    /** Your last drive of the game (or overtime): the bot plays to win. */
+    const finalDrive = (): boolean => overtime || drive >= POSSESSIONS - 1;
+
+    function chooseLook(i: number): void {
+        if (defcallEl.classList.contains("hidden")) return;
+        if (i === LOOKS.length) return simDrive();
+        if (!LOOKS[i]) return;
+        look = LOOKS[i];
+        seenLooks[look]++;
+        const botCall = botPlayCall(down, toGo, los, seenLooks, finalDrive() && away <= home, lastBotCall);
+        lastBotCall = botCall;
+        play = setupPlay(los, botCall, difficulty, Math.random, look, true);
+        play.user = play.defs[userIdx] ?? play.defs[5];
+        presnapT = 0;
+        defcallEl.classList.add("hidden");
+        render();
+    }
+
+    function simDrive(): void {
+        defcallEl.classList.add("hidden");
+        const opp = simulateOpponentDrive(difficulty, los);
+        away += opp.points;
+        updateHud();
+        showBanner(`${opp.text}${opp.points ? ` (+${opp.points})` : ""}`, opp.points ? CANVAS_COLORS.danger : CANVAS_COLORS.success, () => endDefense(20 + Math.floor(Math.random() * 15)));
+    }
+
+    // The bot's 4th-down call: go for it when it's short or it must, kick in range, otherwise punt.
+    function botFourthDown(): void {
+        const kickYds = 100 - los + 17;
+        const must = finalDrive() && away + 3 <= home;
+        const short = toGo <= 1 && los >= 40 && los < 80;
+        if (must || short || (toGo <= 2 && los >= 60 && kickYds > 45)) {
+            showBanner(`AWAY goes for it on 4th & ${toGo}!`, CANVAS_COLORS.warning, showDefcall);
+            return;
+        }
+        if (kickYds <= 52) {
+            const p = clamp(1.02 - (kickYds - 20) * 0.017 + (difficulty === "hard" ? 0.04 : difficulty === "easy" ? -0.08 : 0), 0.3, 0.97);
+            if (Math.random() < p) {
+                away += 3;
+                updateHud();
+                playFail();
+                showBanner(`AWAY ${kickYds}-yard field goal is good (+3)`, CANVAS_COLORS.danger, () => endDefense(25));
+            } else {
+                playSuccess();
+                showBanner(`AWAY misses from ${kickYds}! Your ball`, CANVAS_COLORS.success, () => endDefense(Math.max(20, 100 - los)));
+            }
+            return;
+        }
+        const landing = Math.min(95, los + 38 + Math.round(Math.random() * 10));
+        showBanner(`AWAY punts ${landing - los} yards`, CANVAS_COLORS.textPrimary, () => endDefense(Math.max(5, 100 - landing)));
     }
 
     function showPlaycall(): void {
@@ -950,25 +1288,28 @@ export function mount(shadow: ShadowRoot): () => void {
         }
     }
 
-    // Your drive is over; the opponent goes, then it's your ball again (or game over).
+    // Your drive is over: the AWAY offense takes the field (you play defense).
     function endDrive(opponentStart: number): void {
-        drive++;
         conversion = false;
-        const opp = simulateOpponentDrive(difficulty, opponentStart);
-        away += opp.points;
+        startDefense(opponentStart);
+    }
+
+    // Their drive is over; it's your ball again (or game over).
+    function endDefense(yourStart: number): void {
+        drive++;
+        defending = false;
+        conversion = false;
         updateHud();
-        showBanner(`${opp.text}${opp.points ? ` (+${opp.points})` : ""}`, opp.points ? CANVAS_COLORS.danger : CANVAS_COLORS.success, () => {
-            if (drive >= POSSESSIONS || overtime) {
-                if (home === away && !overtime) {
-                    overtime = true;
-                    drive = POSSESSIONS - 1;
-                    showBanner("Tied! Overtime: one more drive each", CANVAS_COLORS.warning, () => startDrive(25));
-                    return;
-                }
-                return finishGame();
+        if (drive >= POSSESSIONS || overtime) {
+            if (home === away && !overtime) {
+                overtime = true;
+                drive = POSSESSIONS - 1;
+                showBanner("Tied! Overtime: one more drive each", CANVAS_COLORS.warning, () => startDrive(25));
+                return;
             }
-            startDrive(20 + Math.floor(Math.random() * 15));
-        });
+            return finishGame();
+        }
+        startDrive(yourStart);
     }
 
     function finishGame(): void {
@@ -983,7 +1324,7 @@ export function mount(shadow: ShadowRoot): () => void {
         tallyEl.textContent = `Record (${difficulty}): ${t.p1}–${t.p2}`;
         popupMessageEl.textContent = msg;
         const s = stats;
-        statsLineEl.textContent = `Passing ${s.cmp}/${s.att}, ${s.passYds} yds, ${s.passTd} TD, ${s.ints} INT · Rushing ${s.rush} for ${s.rushYds} yds, ${s.rushTd} TD · Sacked ${s.sacks}× · ${s.broken} broken tackles · ${s.jukes ?? 0} jukes · ${s.laterals ?? 0} laterals · ${s.fumbles ?? 0} fumbles lost`;
+        statsLineEl.textContent = `Passing ${s.cmp}/${s.att}, ${s.passYds} yds, ${s.passTd} TD, ${s.ints} INT · Rushing ${s.rush} for ${s.rushYds} yds, ${s.rushTd} TD · Sacked ${s.sacks}× · ${s.broken} broken tackles · ${s.jukes ?? 0} jukes · ${s.laterals ?? 0} laterals · ${s.fumbles ?? 0} fumbles lost · Defense: ${s.tackles ?? 0} tackles, ${s.sacksMade ?? 0} sacks, ${s.picks ?? 0} INT by you, ${s.allowed ?? 0} yds allowed · ${s.penalties ?? 0} flags`;
         actionBtn.textContent = "New Game";
         popupEl.classList.remove("hidden");
         render();
@@ -1010,8 +1351,84 @@ export function mount(shadow: ShadowRoot): () => void {
         }
     }
 
+    /** Enforce a flag thrown on the play, unless the other side would rather keep the result. */
+    function applyFlag(r: NonNullable<Play["result"]>): boolean {
+        const f = play.flag;
+        if (!f || conversion) return false;
+        const offName = defending ? "AWAY" : "HOME", defName = defending ? "HOME" : "AWAY";
+        const good = (): string => (defending ? CANVAS_COLORS.success : CANVAS_COLORS.danger);
+        if (f.on === "off") {
+            // Declined when the play already went badly for the offense.
+            const gained = r.kind === "td" || ((r.kind === "tackle" || r.kind === "oob") && r.yd > los);
+            if (!gained) return false;
+            const yds = Math.min(f.yd, Math.floor(los / 2));
+            los -= yds;
+            toGo += yds;
+            stats.penalties = (stats.penalties ?? 0) + 1;
+            playFail();
+            showBanner(`Flag: ${f.name} on ${offName}, ${yds} yards. Replay ${["", "1st", "2nd", "3rd", "4th"][down]} down`, good(), nextPlay);
+            return true;
+        }
+        const spot = f.spot ?? los;
+        if (r.kind === "td" || ((r.kind === "tackle" || r.kind === "oob") && r.yd >= spot)) return false;
+        los = Math.max(los + 1, Math.min(99, Math.round(spot)));
+        down = 1;
+        toGo = Math.min(10, 100 - los);
+        stats.penalties = (stats.penalties ?? 0) + 1;
+        playPop();
+        showBanner(`Flag: ${f.name} on ${defName}. Automatic first down`, defending ? CANVAS_COLORS.danger : CANVAS_COLORS.success, nextPlay);
+        return true;
+    }
+
+    /** A play while you're on defense (yards are kept from AWAY's goal). */
+    function resolveDefense(r: NonNullable<Play["result"]>): void {
+        const mine = play.tackler === play.user && !!play.user;
+        if (mine && (r.kind === "tackle" || r.kind === "safety" || r.kind === "fumble")) stats.tackles = (stats.tackles ?? 0) + 1;
+        const gainedYds = Math.round((r.kind === "td" ? 100 : r.kind === "incomplete" || r.kind === "int" ? los : r.yd) - los);
+        stats.allowed = (stats.allowed ?? 0) + gainedYds;
+        switch (r.kind) {
+            case "td":
+                away += 6;
+                playFail();
+                updateHud();
+                return showBanner("AWAY touchdown (+6)", CANVAS_COLORS.danger, () => {
+                    const good = Math.random() < (difficulty === "easy" ? 0.88 : 0.95);
+                    if (good) away += 1;
+                    updateHud();
+                    showBanner(good ? "AWAY extra point is good" : "AWAY misses the extra point!", good ? CANVAS_COLORS.danger : CANVAS_COLORS.success, () => endDefense(25));
+                });
+            case "int":
+                if (mine) stats.picks = (stats.picks ?? 0) + 1;
+                playSuccess();
+                return showBanner(mine ? "YOU PICKED IT OFF!" : "Intercepted! Your ball", CANVAS_COLORS.success, () => endDefense(Math.max(5, 100 - Math.round(r.yd))));
+            case "fumble":
+                playSuccess();
+                return showBanner("FUMBLE! You recover", CANVAS_COLORS.success, () => endDefense(Math.max(5, 100 - Math.round(r.yd))));
+            case "safety":
+                home += 2;
+                playSuccess();
+                updateHud();
+                return showBanner("Safety! +2 HOME", CANVAS_COLORS.success, () => endDefense(40));
+            case "incomplete":
+                playPop();
+                return advance(los, "Incomplete");
+            case "sack":
+                if (mine) stats.sacksMade = (stats.sacksMade ?? 0) + 1;
+                playSuccess();
+                return advance(r.yd, `${mine ? "YOU sacked him" : "Sacked"}! −${Math.max(0, Math.round(los - r.yd))}`);
+            case "tackle":
+            case "oob": {
+                playPop();
+                const g = Math.round(r.yd - los);
+                return advance(r.yd, `${mine ? "Your tackle! " : ""}${play.thrown ? "Catch" : "Run"}${r.kind === "oob" ? ", out of bounds" : ""}: ${g >= 0 ? "+" : ""}${g} yd`);
+            }
+        }
+    }
+
     function resolvePlay(): void {
         const r = play.result!;
+        if (applyFlag(r)) return;
+        if (defending) return resolveDefense(r);
         recordStats(r.kind, r.yd);
         if (conversion) {
             if (r.kind === "td") {
@@ -1066,13 +1483,14 @@ export function mount(shadow: ShadowRoot): () => void {
         if (gained >= toGo) {
             down = 1;
             toGo = Math.min(10, 100 - Math.round(los));
-            showBanner(`${text}. First down!`, CANVAS_COLORS.success, nextPlay);
+            showBanner(`${text}. ${defending ? "AWAY first down" : "First down!"}`, defending ? CANVAS_COLORS.danger : CANVAS_COLORS.success, nextPlay);
             return;
         }
         toGo = Math.max(1, Math.round(toGo - gained));
         down++;
         if (down > 4) {
-            showBanner(`${text}. Turnover on downs`, CANVAS_COLORS.danger, () => endDrive(Math.max(5, 100 - Math.round(los))));
+            if (defending) showBanner(`${text}. Stopped on downs! Your ball`, CANVAS_COLORS.success, () => endDefense(Math.max(5, 100 - Math.round(los))));
+            else showBanner(`${text}. Turnover on downs`, CANVAS_COLORS.danger, () => endDrive(Math.max(5, 100 - Math.round(los))));
             return;
         }
         showBanner(text, CANVAS_COLORS.textPrimary, nextPlay);
@@ -1092,9 +1510,20 @@ export function mount(shadow: ShadowRoot): () => void {
         if (kick) return stepKick();
         if (panelsOpen()) return;
         let s: number | null = null;
-        if (keys.up || keys.down) s = (keys.down ? 1 : 0) - (keys.up ? 1 : 0);
-        else if (dragX !== null && play.carrier) s = clamp((dragX - play.carrier.x) / 40, -1, 1);
-        stepPlay(play, difficulty, s, Math.random, keys.back ? 1 : 0);
+        if (defending) {
+            // The offense breaks the huddle and snaps on its own; pick your man meanwhile.
+            if (play.phase === "presnap" && ++presnapT > 110) snap(play);
+            const kx = (keys.down ? 1 : 0) - (keys.up ? 1 : 0), ky = (keys.fwd ? 1 : 0) - (keys.back ? 1 : 0);
+            if (play.user && (kx || ky)) play.userGoal = { x: play.user.x + kx * 40, yd: play.user.yd + ky * 3.5 };
+            else if (!defDrag) play.userGoal = null;
+            if (play.user) userIdx = Math.max(0, play.defs.indexOf(play.user));
+            s = botThink(play, difficulty, toGo);
+            stepPlay(play, difficulty, s);
+        } else {
+            if (keys.up || keys.down) s = (keys.down ? 1 : 0) - (keys.up ? 1 : 0);
+            else if (dragX !== null && play.carrier) s = clamp((dragX - play.carrier.x) / 40, -1, 1);
+            stepPlay(play, difficulty, s, Math.random, keys.back ? 1 : 0);
+        }
         const focus = play.carrier ? play.carrier.yd : play.ball ? play.ball.yd : play.phase === "presnap" ? los : play.qb.yd + 5;
         cameraYd += (focus - cameraYd) * 0.08;
         if (play.phase === "dead" && play.result) {
@@ -1138,11 +1567,17 @@ export function mount(shadow: ShadowRoot): () => void {
         ctx.restore();
 
         if (kick) drawKickMeter();
-        else if (play.phase === "presnap" && !banner && running && !panelsOpen()) {
+        else if (defending && !banner && running && !panelsOpen()) {
+            if (play.phase === "presnap") promptPill(`${look}: tap a defender to control him · Space to snap`, CANVAS_COLORS.warning);
+            else if (play.phase !== "dead") promptPill("Drag or arrows to move · tap a defender (E) to switch · Space to dive at the ball", "#f2f0fb");
+        } else if (play.phase === "presnap" && !banner && running && !panelsOpen()) {
             promptPill(`${call.name} vs ${play.look}: tap to snap`, CANVAS_COLORS.warning);
         } else if (play.phase === "dropback" && !banner) {
             if (aimStart) drawAimPreview();
             promptPill("Drag back & release to throw · drag the QB (or ←) to move · tap QB or → to run", "#f2f0fb");
+        } else if (canThrowOnRun(play) && !banner && running) {
+            if (aimStart) drawAimPreview();
+            promptPill("Throw on the run: drag back away from the QB & release · steer near him", "#f2f0fb");
         } else if (play.phase === "run" && !banner && running) {
             promptPill(lateralTargets(play).length ? "Tap a ringed teammate (or L) to pitch · tap / Space to juke" : "Tap / Space to juke · steer with ↑/↓ or drag", "#f2f0fb");
         }
@@ -1161,26 +1596,66 @@ export function mount(shadow: ShadowRoot): () => void {
     }
 
     function drawWorld(): void {
-        ctx.fillStyle = "#14532d";
+        // Turf: real grass texture pinned to the field as it scrolls, mown in 5-yard stripes.
+        const ay = screenY(0);
+        ctx.fillStyle = "#1c5a30";
         ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
-        // Mowed stripes every 5 yards
+        ctx.fillStyle = texture(ctx, "grass", { scale: 0.55, tint: "#86c98a", dy: ay });
+        ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+        // Out of bounds: the darker sideline apron
+        ctx.fillStyle = "rgba(8, 30, 14, 0.32)";
+        ctx.fillRect(0, 0, FIELD_L - 3, CANVAS_H);
+        ctx.fillRect(FIELD_R + 3, 0, CANVAS_W - FIELD_R - 3, CANVAS_H);
         for (let yd = -10; yd < 110; yd += 5) {
             const y = screenY(yd + 5);
             if (y > CANVAS_H || y + 5 * YARD < 0) continue;
-            ctx.fillStyle = (Math.floor(yd / 5) % 2 === 0) ? "#166534" : "#15803d";
+            ctx.fillStyle = (Math.floor(yd / 5) % 2 === 0) ? "rgba(255, 255, 255, 0.06)" : "rgba(0, 20, 0, 0.07)";
             ctx.fillRect(FIELD_L, y, FIELD_R - FIELD_L, 5 * YARD);
         }
-        // End zones
-        for (const [y0, label, col] of [[-10, "HOME", "#1d4ed8"], [100, "AWAY", "#b91c1c"]] as const) {
+        // End zones: team colour painted over the grass, with diagonal stripes and the name.
+        const zones: [number, string, string][] = defending ? [[-10, "AWAY", "#b91c1c"], [100, "HOME", "#1d4ed8"]] : [[-10, "HOME", "#1d4ed8"], [100, "AWAY", "#b91c1c"]];
+        for (const [y0, label, col] of zones) {
             const top = screenY(y0 + 10), h = 10 * YARD;
             if (top < CANVAS_H && top + h > 0) {
+                ctx.save();
+                ctx.beginPath();
+                ctx.rect(FIELD_L, top, FIELD_R - FIELD_L, h);
+                ctx.clip();
+                ctx.globalAlpha = 0.78;
                 ctx.fillStyle = col;
                 ctx.fillRect(FIELD_L, top, FIELD_R - FIELD_L, h);
-                ctx.fillStyle = "rgba(242, 240, 251, 0.35)";
+                ctx.globalAlpha = 0.12;
+                ctx.strokeStyle = "#ffffff";
+                ctx.lineWidth = 8;
+                ctx.beginPath();
+                for (let d = -h; d < FIELD_R - FIELD_L + h; d += 26) { ctx.moveTo(FIELD_L + d, top + h); ctx.lineTo(FIELD_L + d + h, top); }
+                ctx.stroke();
+                ctx.restore();
+                ctx.save();
+                ctx.fillStyle = "rgba(255, 255, 255, 0.82)";
+                ctx.strokeStyle = "rgba(15, 23, 42, 0.5)";
+                ctx.lineWidth = 2;
                 ctx.font = canvasFont(40, 700);
                 ctx.textAlign = "center";
+                ctx.strokeText(label, CANVAS_W / 2, top + h / 2 + 14);
                 ctx.fillText(label, CANVAS_W / 2, top + h / 2 + 14);
-                ctx.textAlign = "left";
+                ctx.restore();
+            }
+        }
+        // Midfield logo
+        {
+            const y = screenY(50);
+            if (y > -60 && y < CANVAS_H + 60) {
+                ctx.fillStyle = "rgba(255, 255, 255, 0.16)";
+                ctx.beginPath();
+                ctx.arc(MID_X, y, 34, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.strokeStyle = "rgba(255, 255, 255, 0.5)";
+                ctx.lineWidth = 3;
+                ctx.stroke();
+                ctx.fillStyle = "rgba(255, 255, 255, 0.55)";
+                ctx.font = canvasFont(20, 700);
+                uprightText("V", MID_X, y);
             }
         }
         // Yard lines + numbers
@@ -1201,20 +1676,42 @@ export function mount(shadow: ShadowRoot): () => void {
                 uprightText(n, FIELD_R - 14, y);
             }
         }
-        // Sidelines
+        // Hash marks every yard, along both sides and down the middle
+        ctx.strokeStyle = "rgba(242, 240, 251, 0.6)";
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        for (let yd = 1; yd < 100; yd++) {
+            if (yd % 5 === 0) continue;
+            const y = screenY(yd);
+            if (y < -4 || y > CANVAS_H + 4) continue;
+            for (const [x0, x1] of [[FIELD_L, FIELD_L + 6], [FIELD_R - 6, FIELD_R], [MID_X - 26, MID_X - 20], [MID_X + 20, MID_X + 26]]) { ctx.moveTo(x0, y); ctx.lineTo(x1, y); }
+        }
+        ctx.stroke();
+        // Sidelines: a wide white border
         ctx.fillStyle = "#f2f0fb";
-        ctx.fillRect(FIELD_L - 3, 0, 3, CANVAS_H);
-        ctx.fillRect(FIELD_R, 0, 3, CANVAS_H);
+        ctx.fillRect(FIELD_L - 4, 0, 4, CANVAS_H);
+        ctx.fillRect(FIELD_R, 0, 4, CANVAS_H);
         // Goalposts at the back of each end zone
         for (const gy of [110, -10]) {
             const y = screenY(gy);
             if (y < -20 || y > CANVAS_H + 20) continue;
-            ctx.strokeStyle = "#facc15";
-            ctx.lineWidth = 5;
             ctx.lineCap = "round";
+            ctx.strokeStyle = "rgba(0, 0, 0, 0.25)"; // the posts' shadow on the grass
+            ctx.lineWidth = 5;
+            ctx.beginPath();
+            ctx.moveTo(MID_X - 18, y + 9);
+            ctx.lineTo(MID_X + 24, y + 9);
+            ctx.stroke();
+            ctx.strokeStyle = "#eab308";
             ctx.beginPath();
             ctx.moveTo(MID_X - 21, y);
             ctx.lineTo(MID_X + 21, y);
+            ctx.stroke();
+            ctx.strokeStyle = "#fde68a";
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.moveTo(MID_X - 20, y - 1);
+            ctx.lineTo(MID_X + 20, y - 1);
             ctx.stroke();
             ctx.fillStyle = "#facc15";
             for (const px of [MID_X - 21, MID_X + 21]) {
@@ -1234,8 +1731,8 @@ export function mount(shadow: ShadowRoot): () => void {
             ctx.fillRect(FIELD_L, screenY(los + toGo) - 1.5, FIELD_R - FIELD_L, 3);
         }
 
-        // Pre-snap: show the play.
-        if (play.phase === "presnap" && !banner && !panelsOpen()) {
+        // Pre-snap: show the play (yours only: the bot's call is a secret).
+        if (play.phase === "presnap" && !banner && !panelsOpen() && !defending) {
             ctx.setLineDash([6, 6]);
             ctx.lineWidth = 2;
             ctx.strokeStyle = "rgba(253, 230, 138, 0.85)";
@@ -1265,12 +1762,28 @@ export function mount(shadow: ShadowRoot): () => void {
             ctx.setLineDash([]);
         }
 
-        for (const d of play.defs) drawPlayer(d, 1, "");
+        const offKit: 0 | 1 = defending ? 1 : 0, defKit: 0 | 1 = defending ? 0 : 1;
+        if (play.user) {
+            // Your defender: a pulsing ring (and a dive streak).
+            const u = play.user, uy = screenY(u.yd);
+            ctx.strokeStyle = play.dive > 0 ? "#fde047" : "rgba(103, 232, 249, 0.95)";
+            ctx.lineWidth = 3;
+            ctx.beginPath();
+            ctx.arc(u.x, uy, 15 + Math.sin(performance.now() / 160) * 1.5, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.fillStyle = "rgba(103, 232, 249, 0.95)";
+            ctx.beginPath();
+            ctx.moveTo(u.x - 24, uy);
+            ctx.lineTo(u.x - 31, uy - 6);
+            ctx.lineTo(u.x - 31, uy + 6);
+            ctx.fill();
+        }
+        for (const d of play.defs) drawPlayer(d, defKit, d === play.user ? "YOU" : "");
         for (const m of play.offense) {
             if (m === play.qb && play.carrier !== play.qb) continue;
-            drawPlayer(m, 0, "");
+            drawPlayer(m, offKit, "");
         }
-        if (play.carrier !== play.qb) drawPlayer(play.qb, 0, "QB");
+        if (play.carrier !== play.qb) drawPlayer(play.qb, offKit, "QB");
         if (play.phase === "run") {
             ctx.strokeStyle = "rgba(255, 255, 255, 0.8)";
             ctx.lineWidth = 2;
@@ -1292,10 +1805,19 @@ export function mount(shadow: ShadowRoot): () => void {
             ctx.beginPath();
             ctx.ellipse(b.x, screenY(b.yd), 5, 3, 0, 0, Math.PI * 2);
             ctx.fill();
-            ctx.fillStyle = "#92400e";
+            const bg = ctx.createRadialGradient(b.x - h - 2, screenY(b.yd) - 1.5, 0.5, b.x - h, screenY(b.yd), 6);
+            bg.addColorStop(0, "#c2703a");
+            bg.addColorStop(1, "#6b2d0c");
+            ctx.fillStyle = bg;
             ctx.beginPath();
             ctx.ellipse(b.x - h, screenY(b.yd), 6, 4, -0.6, 0, Math.PI * 2); // height reads as "up" on screen
             ctx.fill();
+            ctx.strokeStyle = "#fff7ed";
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.moveTo(b.x - h - 2, screenY(b.yd) - 1.2);
+            ctx.lineTo(b.x - h + 2, screenY(b.yd) + 1.2);
+            ctx.stroke();
             ctx.strokeStyle = "rgba(253, 230, 138, 0.8)";
             ctx.lineWidth = 2;
             ctx.beginPath();
@@ -1441,8 +1963,9 @@ export function mount(shadow: ShadowRoot): () => void {
         const k = KITS[team];
         const speed = Math.hypot(m.vx, m.vy);
         // Field-frame direction: x across, upfield is screen-up (−y).
-        let ang = speed > 0.25 ? Math.atan2(-m.vy, m.vx) : team === 0 ? -Math.PI / 2 : Math.PI / 2;
-        if (m.blockedBy || (m.assign && m.assign.blockedBy === m)) ang = team === 0 ? -Math.PI / 2 : Math.PI / 2;
+        const onOffense = play.offense.includes(m) || m.role === "qb" || (kick !== null && m.role === "wr");
+        let ang = speed > 0.25 ? Math.atan2(-m.vy, m.vx) : onOffense ? -Math.PI / 2 : Math.PI / 2;
+        if (m.blockedBy || (m.assign && m.assign.blockedBy === m)) ang = onOffense ? -Math.PI / 2 : Math.PI / 2;
         const big = m.role === "ol" || m.role === "dl" ? 1.18 : 1;
         const carrier = m === play.carrier || (!play.carrier && m === play.qb && play.phase === "dropback");
         const down = play.phase === "dead" && m === play.carrier && (play.result?.kind === "tackle" || play.result?.kind === "fumble" || play.result?.kind === "safety");
@@ -1455,9 +1978,12 @@ export function mount(shadow: ShadowRoot): () => void {
             ctx.arc(0, 0, 14 * big, 0, Math.PI * 2);
             ctx.fill();
         }
-        ctx.fillStyle = "rgba(0, 0, 0, 0.28)";
+        const shadow = ctx.createRadialGradient(3, 3, 0, 3, 3, 11 * big);
+        shadow.addColorStop(0, "rgba(0, 20, 0, 0.4)");
+        shadow.addColorStop(1, "rgba(0, 20, 0, 0)");
+        ctx.fillStyle = shadow;
         ctx.beginPath();
-        ctx.ellipse(2, 2, 9 * big, 9 * big, 0, 0, Math.PI * 2);
+        ctx.arc(3, 3, 11 * big, 0, Math.PI * 2);
         ctx.fill();
         ctx.rotate(ang + (down ? Math.PI / 2 : 0));
         ctx.scale(big * (down ? 1.25 : 1), big * (down ? 0.8 : 1));
@@ -1511,10 +2037,15 @@ export function mount(shadow: ShadowRoot): () => void {
         ctx.arc(1.2, 0, 5.9, -0.9, 0.9);
         ctx.stroke();
         ctx.restore();
+        // Glossy helmet highlight, lit from the top left of the screen whichever way he faces.
+        ctx.fillStyle = "rgba(255, 255, 255, 0.55)";
+        ctx.beginPath();
+        ctx.arc(m.x - 1.6 * big + Math.cos(ang) * 1.2 * big, y - 1.6 * big - Math.sin(ang) * 1.2 * big, 1.6 * big, 0, Math.PI * 2);
+        ctx.fill();
         // Shirt number (or QB label) drawn upright next to the player.
         const list = NUMBERS[m.role];
-        const idx = Math.max(0, (team === 0 ? play.offense : play.defs).filter((o) => o.role === m.role).indexOf(m)) % list.length;
-        ctx.fillStyle = label ? "#f2f0fb" : team === 0 ? "rgba(219, 234, 254, 0.85)" : "rgba(254, 226, 226, 0.85)";
+        const idx = Math.max(0, (play.offense.includes(m) ? play.offense : play.defs).filter((o) => o.role === m.role).indexOf(m)) % list.length;
+        ctx.fillStyle = label === "YOU" ? "#67e8f9" : label ? "#f2f0fb" : team === 0 ? "rgba(219, 234, 254, 0.85)" : "rgba(254, 226, 226, 0.85)";
         ctx.font = canvasFont(label ? 9 : 7, 700);
         uprightText(label || String(list[idx]), m.x + 13 * big, y);
     }
@@ -1540,6 +2071,22 @@ export function mount(shadow: ShadowRoot): () => void {
         if (kick) return stopKick();
         canvas.setPointerCapture(e.pointerId);
         const p = toField(e);
+        if (defending) {
+            if (play.phase === "dead") return;
+            // Tap a defender to take him over; tap the ball carrier to dive; drag to run.
+            const mate = nearestTo(play.defs, p.x, p.yd);
+            const target = play.carrier ?? (play.phase === "dropback" ? play.qb : null);
+            if (target && dist(p, target) < 24 && dive(play)) return;
+            if (mate && mate !== play.user && dist(p, mate) < 20) {
+                if (play.phase === "presnap") { play.user = mate; play.userGoal = null; }
+                else switchDefender(play, mate);
+                return;
+            }
+            if (play.phase === "presnap") return snap(play);
+            defDrag = true;
+            play.userGoal = p;
+            return;
+        }
         if (play.phase === "presnap") snap(play);
         else if (play.phase === "dropback") {
             // Grab the QB to walk him around the pocket (a plain tap on him scrambles);
@@ -1549,12 +2096,19 @@ export function mount(shadow: ShadowRoot): () => void {
                 aimStart = { ...toLogical(e), onQb: false };
                 aimPull = { x: 0, y: 0 };
             }
+        } else if (canThrowOnRun(play) && dist(p, play.qb) > 45) {
+            aimStart = { ...toLogical(e), onQb: false };
+            aimPull = { x: 0, y: 0 };
         } else if (play.phase === "run") {
             dragX = p.x;
             tap = { t: performance.now(), x: e.clientX, y: e.clientY, f: p };
         }
     });
     canvas.addEventListener("pointermove", (e) => {
+        if (defDrag) {
+            play.userGoal = toField(e);
+            return;
+        }
         if (qbDrag && play.phase === "dropback") {
             if (Math.hypot(e.clientX - qbDrag.x, e.clientY - qbDrag.y) > 8) qbDrag.moved = true;
             if (qbDrag.moved) moveQb(play, toField(e));
@@ -1569,6 +2123,11 @@ export function mount(shadow: ShadowRoot): () => void {
     let tap: { t: number; x: number; y: number; f: { x: number; yd: number } } | null = null;
     let qbDrag: { t: number; x: number; y: number; moved: boolean } | null = null;
     canvas.addEventListener("pointerup", (e) => {
+        if (defDrag) {
+            defDrag = false;
+            play.userGoal = null;
+            return;
+        }
         if (qbDrag) {
             if (!qbDrag.moved && play.phase === "dropback") scramble(play);
             moveQb(play, null);
@@ -1583,7 +2142,7 @@ export function mount(shadow: ShadowRoot): () => void {
             else juke(play);
         }
         tap = null;
-        if (aimStart && play.phase === "dropback") {
+        if (aimStart && (play.phase === "dropback" || canThrowOnRun(play))) {
             const t = aimTarget();
             if (t) throwTo(play, t.x, t.yd);
             else if (aimStart.onQb) scramble(play);
@@ -1591,7 +2150,7 @@ export function mount(shadow: ShadowRoot): () => void {
         aimStart = null;
         dragX = null;
     });
-    canvas.addEventListener("pointercancel", () => { aimStart = null; dragX = null; qbDrag = null; moveQb(play, null); });
+    canvas.addEventListener("pointercancel", () => { aimStart = null; dragX = null; qbDrag = null; defDrag = false; play.userGoal = null; if (!defending) moveQb(play, null); });
 
     function onKey(event: KeyboardEvent, isDown: boolean): void {
         const idle = running && !banner && !panelsOpen();
@@ -1599,28 +2158,37 @@ export function mount(shadow: ShadowRoot): () => void {
         else if (event.code === "ArrowDown" || event.code === "KeyS") keys.down = isDown;
         else if (event.code === "ArrowLeft" || event.code === "KeyA") keys.back = isDown;
         else if (event.code === "KeyL") {
-            if (isDown && idle) lateral(play);
+            if (isDown && idle && !defending) lateral(play);
+        } else if (event.code === "KeyE") {
+            if (isDown && idle && defending) switchDefender(play);
         } else if (event.code === "ArrowRight" || event.code === "KeyD") {
-            if (isDown && idle && play.phase === "dropback") scramble(play);
+            keys.fwd = isDown;
+            if (isDown && idle && play.phase === "dropback" && !defending) scramble(play);
         } else if (event.code === "Space") {
             if (isDown && idle) {
                 if (kick) stopKick();
                 else if (play.phase === "presnap") snap(play);
+                else if (defending) { if (!dive(play)) switchDefender(play); }
                 else if (play.phase === "run") juke(play);
             }
         } else if (/^Digit[1-9]$/.test(event.code)) {
             if (isDown && running && !playcallEl.classList.contains("hidden")) choosePlay(Number(event.code.slice(5)) - 1);
+            else if (isDown && running && !defcallEl.classList.contains("hidden")) chooseLook(Number(event.code.slice(5)) - 1);
             else return;
         } else return;
         if (running) event.preventDefault();
     }
     const onKeyDown = (e: KeyboardEvent): void => onKey(e, true);
     const onKeyUp = (e: KeyboardEvent): void => onKey(e, false);
-    const onBlur = (): void => { keys.up = keys.down = keys.back = false; dragX = null; aimStart = null; };
+    const onBlur = (): void => { keys.up = keys.down = keys.back = keys.fwd = false; dragX = null; aimStart = null; defDrag = false; };
 
-    shadow.querySelectorAll<HTMLButtonElement>(".play-btn").forEach((btn) => {
+    shadow.querySelectorAll<HTMLButtonElement>(".play-btn[data-play]").forEach((btn) => {
         btn.addEventListener("click", () => choosePlay(Number(btn.dataset.play)));
     });
+    shadow.querySelectorAll<HTMLButtonElement>(".play-btn[data-look]").forEach((btn) => {
+        btn.addEventListener("click", () => chooseLook(Number(btn.dataset.look)));
+    });
+    $<HTMLButtonElement>(shadow, "#simBtn").addEventListener("click", simDrive);
     $<HTMLButtonElement>(shadow, "#goBtn").addEventListener("click", () => {
         decisionEl.classList.add("hidden");
         showPlaycall();
@@ -1678,7 +2246,10 @@ export function mount(shadow: ShadowRoot): () => void {
         highlightDifficulty(difficulty);
         showIntro();
         newGame();
-        ({ home, away, drive, down, toGo, los, overtime, conversion, stats } = saved);
+        ({ home, away, drive, down, toGo, los, overtime, conversion } = saved);
+        stats = { ...newStats(), ...saved.stats };
+        defending = !!saved.defending;
+        userIdx = saved.userIdx ?? 5;
         hidePanels();
         if (saved.atTry) {
             play = setupPlay(los, call, difficulty);

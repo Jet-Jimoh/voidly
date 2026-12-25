@@ -8,6 +8,8 @@ import {
     CANVAS_COLORS,
 } from "../../shared/canvas-theme";
 import { createPause } from "../../shared/pause";
+import { autoSave } from "../../shared/auto-save";
+import { loadGame } from "../../shared/saved-game";
 import { getHighScore, updateHighScore } from "../../shared/highscore";
 import { playSuccess, playFail, playPop } from "../../shared/sound";
 
@@ -543,7 +545,20 @@ export function mount(shadow: ShadowRoot): () => void {
     highScoreEl.textContent = best === null ? "Best: --" : `Best: ${best}`;
     render();
 
+    // Survive a reload: the same jar of orbs, paused.
+    interface Saved { world: World; current: number; next: number; biggest: number }
+    const saved = loadGame<Saved>("orb-merge");
+    if (saved && saved.world && Array.isArray(saved.world.orbs)) {
+        newGame();
+        world = { ...saved.world, events: [] };
+        ({ current, next, biggest } = saved);
+        scoreLineEl.textContent = `Score: ${world.score}`;
+        pause.pause();
+    }
+    const keeper = autoSave<Saved>("orb-merge", () => (running ? { world: { ...world, events: [] }, current, next, biggest } : null));
+
     return () => {
+        keeper.stop();
         pause.destroy();
         running = false;
         if (rafId !== null) cancelAnimationFrame(rafId);

@@ -11,6 +11,8 @@ import { getHighScore, updateHighScore } from "../../shared/highscore";
 import { playPop, playFail, playSuccess } from "../../shared/sound";
 import { createUpgradeShop, showWalletIn, loadProgress, levelOf, addCoins, type UpgradeDef } from "../../shared/upgrades";
 import { createTouchPad } from "../../shared/touch-pad";
+import { autoSave } from "../../shared/auto-save";
+import { loadGame } from "../../shared/saved-game";
 import { createPause } from "../../shared/pause";
 
 // Side-scrolling endless runner: the world scrolls left, faster and faster.
@@ -741,7 +743,18 @@ export function mount(shadow: ShadowRoot): () => void {
     showWallet();
     render();
 
+    // Survive a reload: same distance, speed and coins, with a fresh clear run-up, paused.
+    interface Saved { speed: number; distance: number; coins: number; shields: number }
+    const saved = loadGame<Saved>("endless-runner");
+    if (saved && saved.distance >= 0 && saved.speed > 0) {
+        begin();
+        ({ speed, distance, coins, shields } = saved);
+        pause.pause();
+    }
+    const keeper = autoSave<Saved>("endless-runner", () => (running && !dead ? { speed, distance, coins, shields } : null));
+
     return () => {
+        keeper.stop();
         pause.destroy();
         pad.destroy();
         running = false;

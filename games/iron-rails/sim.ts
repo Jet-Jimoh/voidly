@@ -8,7 +8,7 @@
 // busy lines need upgrading. Well-served cities grow, which means more
 // passengers, which means more upgrades: the railway is never quite done.
 
-import { type World, type MapId, type WorldMap, isLand, regionAt, km as cityKm } from "./world";
+import { type World, regionAt, km as cityKm } from "./world";
 
 export interface Line {
     a: string;
@@ -17,7 +17,7 @@ export interface Line {
 }
 
 export interface Save {
-    v: 1;
+    v: 2;
     cash: number;
     earned: number;
     /** Seconds played. */
@@ -29,8 +29,6 @@ export interface Save {
     lines: Line[];
     grow: Record<string, number>;
     goals: string[];
-    europe: boolean;
-    view: MapId;
 }
 
 export const LEVELS = [
@@ -49,14 +47,12 @@ const PAIRS_PER_CITY = 10;
 const DEMAND = 0.22;
 const MAX_GROW = 3;
 export const START_CASH = 250_000;
-export const EUROPE_NEEDS = 30;
-export const EUROPE_COST = 40_000_000;
 /** Money made while the game is closed: this share of the usual rate, for up to this long. */
 export const AWAY_SHARE = 0.35;
 export const AWAY_MAX_S = 8 * 3600;
 
 export function newSave(): Save {
-    return { v: 1, cash: START_CASH, earned: 0, played: 0, last: Date.now(), rate: 0, open: [], lines: [], grow: {}, goals: [], europe: false, view: "na" };
+    return { v: 2, cash: START_CASH, earned: 0, played: 0, last: Date.now(), rate: 0, open: [], lines: [], grow: {}, goals: [] };
 }
 
 interface Edge {
@@ -220,16 +216,14 @@ export class Railway {
         const w = this.world, ca = w.cities[a], cb = w.cities[b];
         const fail = (why: string, k = 0, wt = 0): Check => ({ ok: false, why, km: k, water: wt, cost: 0 });
         if (a === b) return fail("Pick a different city.");
-        if (ca.map !== cb.map) return fail("Those are on different maps.");
-        const map: WorldMap = w.maps[ca.map];
         const dist = cityKm(w, a, b);
-        const steps = Math.max(2, Math.ceil(dist / 8));
+        const steps = Math.max(2, Math.ceil(Math.hypot(cb.x - ca.x, cb.y - ca.y) / 6));
         let water = 0, blocked = -1;
         for (let k = 1; k < steps; k++) {
             const x = ca.x + ((cb.x - ca.x) * k) / steps, y = ca.y + ((cb.y - ca.y) * k) / steps;
-            if (!isLand(map, x, y)) water += dist / steps;
-            const r = regionAt(w, map, x, y);
-            if (!this.open.has(r) && blocked < 0) blocked = r;
+            const r = regionAt(w, x, y);
+            if (r < 0) water += dist / steps;
+            else if (!this.open.has(r) && blocked < 0) blocked = r;
         }
         water = Math.round(water);
         const cost = Math.round(LEVELS[1].perKm * ((dist - water) + water * WATER_COST));
@@ -286,22 +280,22 @@ export class Railway {
         this.rebuild();
     }
 
-    /** How many regions are open on the whole board (sets the price of the next one). */
+    /** The next region costs more the more you have, and extra in a new country. */
     unlockCost(r: number): number {
         const w = this.world, reg = w.regions[r];
         const n = this.save.open.length;
-        if (!this.save.open.some((id) => w.regions[w.region.get(id)!].map === reg.map)) return 0;
+        if (!n) return 0;
         const newCountry = !this.save.open.some((id) => w.regions[w.region.get(id)!].country === reg.country);
         const size = reg.cities.reduce((s, c) => s + SIZE_WEIGHT[w.cities[c].size], 0);
-        return Math.round((10_000 * Math.pow(n, 2) * Math.sqrt(size / 8) * (newCountry ? 2.5 : 1)) / 1000) * 1000;
+        // Squared at first, then gentler, or the far side of the world would never be affordable.
+        const grow = n <= 50 ? n * n : 2500 * Math.pow(n / 50, 1.3);
+        return Math.round((10_000 * grow * Math.sqrt(size / 8) * (newCountry ? 1.8 : 1)) / 1000) * 1000;
     }
 
     canUnlock(r: number): boolean {
         if (this.open.has(r)) return false;
-        const reg = this.world.regions[r];
-        const anyHere = this.save.open.some((id) => this.world.regions[this.world.region.get(id)!].map === reg.map);
-        if (!anyHere) return reg.map === "na" || this.save.europe;
-        return reg.next.some((q) => this.open.has(q));
+        if (!this.open.size) return true;
+        return this.world.regions[r].next.some((q) => this.open.has(q));
     }
 
     unlock(r: number): boolean {

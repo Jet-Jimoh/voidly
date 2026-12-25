@@ -7,6 +7,8 @@ import {
 import { playSuccess, playFail, playPop } from "../../shared/sound";
 import { wireDifficultyButtons, type Difficulty } from "../../shared/difficulty";
 import { createPause } from "../../shared/pause";
+import { autoSave } from "../../shared/auto-save";
+import { loadGame } from "../../shared/saved-game";
 
 const CANVAS_W = 400;
 const CANVAS_H = 600;
@@ -869,7 +871,21 @@ export function mount(shadow: ShadowRoot): () => void {
     renderTally();
     resetMatch();
 
+    // Survive a reload: same match and score, back in with a fresh face-off.
+    interface Saved { mode: Mode; difficulty: Difficulty; score: { p1: number; p2: number } }
+    const saved = loadGame<Saved>("air-hockey");
+    if (saved && saved.score && (saved.mode === "1p" || saved.mode === "2p")) {
+        difficulty = saved.difficulty ?? difficulty;
+        highlightDifficulty(difficulty);
+        setMode(saved.mode);
+        beginRun();
+        score = { ...saved.score };
+        renderScore();
+    }
+    const keeper = autoSave<Saved>("air-hockey", () => (running ? { mode, difficulty, score } : null));
+
     return () => {
+        keeper.stop();
         pause.destroy();
         running = false;
         if (rafId !== null) cancelAnimationFrame(rafId);

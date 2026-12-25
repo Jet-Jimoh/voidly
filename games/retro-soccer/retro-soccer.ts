@@ -2,6 +2,7 @@ import { $ } from "../../src/dom";
 import { canvasFont, setupResponsiveCanvas } from "../../shared/canvas-theme";
 import { playFail, playPop, playSuccess, playThud } from "../../shared/sound";
 import { createPause } from "../../shared/pause";
+import { texture } from "../../shared/realism";
 import { createTouchPad } from "../../shared/touch-pad";
 import { loadKeep, storeKeep } from "../../shared/keep-save";
 import { Match, GOAL_D, GOAL_H, HALF_FRAMES, PH, PW, type Controls, type Man, type Side } from "./match";
@@ -329,11 +330,30 @@ export function mount(shadow: ShadowRoot): () => void {
     };
 
     function drawPitch(): void {
-        px(-400, -400, PW + 800, PH + 800, "#1d6b34");
-        for (let i = 0; i < 12; i++) px((PW / 12) * i, 0, PW / 12 + 1, PH, i % 2 ? "#2f9e4f" : "#2a9148");
-        // Crowd: one row of heads per step of the stand, on both long sides.
+        // Grass round the pitch, then the turf: real grass texture, mown in stripes and a faint check.
+        ctx.fillStyle = "#1f6a33";
+        ctx.fillRect(-400, -400, PW + 800, PH + 800);
+        ctx.fillStyle = texture(ctx, "grass", { scale: 0.7, tint: "#7fc77f" });
+        ctx.fillRect(-60, -40, PW + 120, PH + 80);
+        for (let i = 0; i < 14; i++) px(-60 + ((PW + 120) / 14) * i, -40, (PW + 120) / 14 + 1, PH + 80, i % 2 ? "rgba(255,255,255,0.07)" : "rgba(0,0,0,0.05)");
+        for (let j = 0; j < 8; j++) if (j % 2) px(-60, -40 + ((PH + 80) / 8) * j, PW + 120, (PH + 80) / 8, "rgba(0,0,0,0.035)");
+        // Worn turf where play is hardest: the goalmouths and the centre spot.
+        for (const [wx, wy, wr] of [[50, PH / 2, 70], [PW - 50, PH / 2, 70], [PW / 2, PH / 2, 40]] as const) {
+            const g = ctx.createRadialGradient(wx, wy, 0, wx, wy, wr);
+            g.addColorStop(0, "rgba(150, 120, 60, 0.35)");
+            g.addColorStop(1, "rgba(150, 120, 60, 0)");
+            ctx.fillStyle = g;
+            ctx.fillRect(wx - wr, wy - wr, wr * 2, wr * 2);
+        }
+        // Stands: concrete steps with the crowd on them, advertising boards in front.
         for (const [y0, dir] of [[-26, -1], [PH + 18, 1]] as const) {
-            px(-200, dir < 0 ? -200 : PH + 14, PW + 400, 186, "#3b3550");
+            const top = dir < 0 ? -200 : PH + 14;
+            px(-200, top, PW + 400, 186, "#4a4658");
+            for (let r = 0; r < 8; r++) {
+                const sy = y0 + dir * r * 13 + (dir < 0 ? 4 : -6);
+                px(-200, sy, PW + 400, 2, "#6b6680");
+                px(-200, sy + 2, PW + 400, 2, "#332f42");
+            }
             for (let r = 0; r < 7; r++) for (let i = 0; i < 105; i++) {
                 const seed = (i * 73 + r * 151) % 17;
                 if (seed < 3) continue;
@@ -343,8 +363,25 @@ export function mount(shadow: ShadowRoot): () => void {
                 px(x, y, 7, 7, col);
                 px(x + 1, y - 4, 5, 5, ["#f1c7a0", "#a8693f", "#e0a878"][seed % 3]);
             }
+            // Boards: alternating sponsor panels in bold pixel stripes
+            const by = dir < 0 ? -15 : PH + 5;
+            px(-200, by - 1, PW + 400, 12, "#0f172a");
+            for (let k = 0; k < 24; k++) {
+                const bx = -200 + k * 64;
+                const pal = [["#e11d48", "#fde047"], ["#1d4ed8", "#f8fafc"], ["#15803d", "#fef08a"], ["#f97316", "#1e293b"]][k % 4];
+                px(bx + 1, by, 62, 10, pal[0]);
+                for (let q = 0; q < 6; q++) px(bx + 8 + q * 8, by + 3, 5, 4, pal[1]);
+                px(bx + 1, by, 62, 2, "rgba(255,255,255,0.25)");
+            }
         }
-        ctx.strokeStyle = "rgba(255,255,255,0.8)";
+        // The main stand's shadow falls across the near touchline.
+        const sh = ctx.createLinearGradient(0, -4, 0, 46);
+        sh.addColorStop(0, "rgba(0, 20, 10, 0.28)");
+        sh.addColorStop(1, "rgba(0, 20, 10, 0)");
+        ctx.fillStyle = sh;
+        ctx.fillRect(-60, -4, PW + 120, 50);
+        // Markings: slightly chalky white.
+        ctx.strokeStyle = "rgba(255,255,255,0.85)";
         ctx.lineWidth = 3;
         ctx.strokeRect(0, 0, PW, PH);
         ctx.beginPath();
@@ -352,24 +389,43 @@ export function mount(shadow: ShadowRoot): () => void {
         ctx.lineTo(PW / 2, PH);
         ctx.moveTo(PW / 2 + 70, PH / 2);
         ctx.arc(PW / 2, PH / 2, 70, 0, Math.PI * 2);
+        for (const [cx, cy, a0] of [[0, 0, 0], [PW, 0, Math.PI / 2], [PW, PH, Math.PI], [0, PH, -Math.PI / 2]] as const) {
+            ctx.moveTo(cx + 10 * Math.cos(a0), cy + 10 * Math.sin(a0));
+            ctx.arc(cx, cy, 10, a0, a0 + Math.PI / 2);
+        }
         ctx.stroke();
+        px(PW / 2 - 3, PH / 2 - 3, 6, 6, "#ffffff");
         for (const s of [0, 1]) {
             const x = (w: number): number => (s ? PW - w : 0);
             ctx.strokeRect(x(160), PH / 2 - 165, 160, 330);
             ctx.strokeRect(x(60), PH / 2 - 90, 60, 180);
-            px(s ? PW - 116 : 112, PH / 2 - 2, 4, 4, "#ffffff");
-            // Goal
+            // The "D" on the edge of the box
+            const spot = s ? PW - 114 : 114;
+            ctx.beginPath();
+            const ang = Math.acos(46 / 70);
+            if (s) ctx.arc(spot, PH / 2, 70, Math.PI - ang, Math.PI + ang);
+            else ctx.arc(spot, PH / 2, 70, -ang, ang);
+            ctx.stroke();
+            px(spot - 2, PH / 2 - 2, 4, 4, "#ffffff");
+            // Goal: net shadow on the grass, the net, then shaded posts and crossbar.
             const gx = s ? PW : -GOAL_D;
-            px(gx, PH / 2 - GOAL_H / 2, GOAL_D, GOAL_H, "rgba(15,23,42,0.45)");
-            ctx.strokeStyle = "rgba(255,255,255,0.35)";
+            px(gx + (s ? 4 : -4), PH / 2 - GOAL_H / 2 + 6, GOAL_D, GOAL_H, "rgba(0,0,0,0.22)");
+            px(gx, PH / 2 - GOAL_H / 2, GOAL_D, GOAL_H, "rgba(226,232,240,0.18)");
+            ctx.strokeStyle = "rgba(255,255,255,0.45)";
             ctx.lineWidth = 1;
             ctx.beginPath();
-            for (let i = 0; i <= GOAL_D; i += 8) { ctx.moveTo(gx + i, PH / 2 - GOAL_H / 2); ctx.lineTo(gx + i, PH / 2 + GOAL_H / 2); }
-            for (let i = 0; i <= GOAL_H; i += 10) { ctx.moveTo(gx, PH / 2 - GOAL_H / 2 + i); ctx.lineTo(gx + GOAL_D, PH / 2 - GOAL_H / 2 + i); }
+            for (let i = 0; i <= GOAL_D; i += 6) { ctx.moveTo(gx + i, PH / 2 - GOAL_H / 2); ctx.lineTo(gx + i, PH / 2 + GOAL_H / 2); }
+            for (let i = 0; i <= GOAL_H; i += 7) { ctx.moveTo(gx, PH / 2 - GOAL_H / 2 + i); ctx.lineTo(gx + GOAL_D, PH / 2 - GOAL_H / 2 + i); }
             ctx.stroke();
-            ctx.strokeStyle = "rgba(255,255,255,0.8)";
+            ctx.strokeStyle = "rgba(255,255,255,0.85)";
             ctx.lineWidth = 3;
-            for (const y of [PH / 2 - GOAL_H / 2 - 4, PH / 2 + GOAL_H / 2]) px(gx - (s ? 2 : 0), y, GOAL_D + 2, 5, "#f8fafc");
+            const fx = s ? PW - 2 : -3;
+            px(fx, PH / 2 - GOAL_H / 2 - 4, 5, GOAL_H + 8, "#cbd5e1");
+            px(fx, PH / 2 - GOAL_H / 2 - 4, 3, GOAL_H + 8, "#ffffff");
+            for (const y of [PH / 2 - GOAL_H / 2 - 4, PH / 2 + GOAL_H / 2]) {
+                px(gx - (s ? 2 : 0), y, GOAL_D + 2, 5, "#cbd5e1");
+                px(gx - (s ? 2 : 0), y, GOAL_D + 2, 3, "#f8fafc");
+            }
         }
     }
 
@@ -395,7 +451,10 @@ export function mount(shadow: ShadowRoot): () => void {
             for (const [a, b, w, h] of parts) px(a - 1, b - 1, w + 2, h + 2, INK);
             for (const [a, b, w, h, c] of parts) px(a, b, w, h, c);
         };
-        px(x - 9, y + 6, 18, 4, "rgba(0,0,0,0.28)");
+        ctx.fillStyle = "rgba(0, 30, 10, 0.32)";
+        ctx.beginPath();
+        ctx.ellipse(x + 2, y + 8, 10, 3.5, 0, 0, Math.PI * 2);
+        ctx.fill();
         if (m.stun > 0 || m.slide > 0) {
             // Down on the grass (or sliding in, boot first).
             const d = (m.slide > 0 ? m.fx : -m.fx) < 0 ? -1 : 1;
@@ -493,11 +552,16 @@ export function mount(shadow: ShadowRoot): () => void {
         let drawn = false;
         const ball = (): void => {
             drawn = true;
-            px(b.x - 4, b.y + 3, 8, 4, "rgba(0,0,0,0.3)");
+            ctx.fillStyle = `rgba(0, 30, 10, ${Math.max(0.12, 0.34 - b.z * 0.006)})`;
+            ctx.beginPath();
+            ctx.ellipse(b.x + 1 + b.z * 0.25, b.y + 4, 5 + b.z * 0.04, 2.5, 0, 0, Math.PI * 2);
+            ctx.fill();
             const by = b.y - b.z;
             px(b.x - 5, by - 4, 10, 8, "#0f172a");
             px(b.x - 4, by - 5, 8, 10, "#0f172a");
             px(b.x - 4, by - 4, 8, 8, "#ffffff");
+            px(b.x + 1, by + 1, 3, 3, "#cbd5e1");
+            px(b.x - 3, by - 3, 2, 2, "#ffffff");
             if (Math.floor((b.x + b.y) / 9) % 2) px(b.x - 1, by - 2, 3, 3, "#334155"); else px(b.x - 3, by, 3, 3, "#334155");
         };
         for (const { man, i } of order) {

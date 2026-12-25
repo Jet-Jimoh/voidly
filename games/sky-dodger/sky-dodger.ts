@@ -1,6 +1,8 @@
 import { getHighScore, updateHighScore } from "../../shared/highscore";
 import { $ } from "../../src/dom";
 import { canvasFont, setupResponsiveCanvas, CANVAS_COLORS } from "../../shared/canvas-theme";
+import { autoSave } from "../../shared/auto-save";
+import { loadGame } from "../../shared/saved-game";
 import { createPause } from "../../shared/pause";
 
 const HIGH_SCORE_KEY = "sky-dodger:best-score";
@@ -413,7 +415,18 @@ export function mount(shadow: ShadowRoot): () => void {
 
     resetState();
 
+    // Survive a reload: keep the score and wait at a fresh start for your next tap.
+    const saved = loadGame<{ score: number }>("sky-dodger");
+    if (saved && saved.score > 0) {
+        resetAndWait();
+        score = saved.score | 0;
+        render();
+    }
+    // Kept while flying, and while waiting to carry on from a reload.
+    const keeper = autoSave("sky-dodger", () => (running || (popupVisible === false && score > 0) ? { score } : null));
+
     return () => {
+        keeper.stop();
         pause.destroy();
         running = false;
         if (rafId !== null) cancelAnimationFrame(rafId);

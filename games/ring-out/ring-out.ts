@@ -3,6 +3,8 @@ import { canvasFont, setupResponsiveCanvas, CANVAS_COLORS } from "../../shared/c
 import { shadeColor, texture } from "../../shared/realism";
 import { playSuccess, playFail, playPop } from "../../shared/sound";
 import { createPause } from "../../shared/pause";
+import { autoSave } from "../../shared/auto-save";
+import { loadGame } from "../../shared/saved-game";
 import { createTouchPad } from "../../shared/touch-pad";
 
 // Platform fighter. Two fighters on a floating stage: hits raise the
@@ -937,7 +939,22 @@ export function mount(shadow: ShadowRoot): () => void {
     fighters = [makeFighter(0, pick[0], 280), makeFighter(1, pick[1], 520)];
     if (rafId === null) rafId = requestAnimationFrame(frame);
 
+    // Survive a reload: same fighters, lives and damage, back on the stage.
+    interface Saved { mode: "bot" | "2p"; pick: [CharId, CharId]; stocks: number[]; damage: number[] }
+    const saved = loadGame<Saved>("ring-out");
+    if (saved && Array.isArray(saved.pick) && saved.pick.every((c) => c in CHARS) && Array.isArray(saved.stocks)) {
+        mode = saved.mode === "2p" ? "2p" : "bot";
+        pick = [saved.pick[0], saved.pick[1]];
+        renderPicks();
+        start();
+        fighters.forEach((f, i) => { f.stocks = saved.stocks[i] ?? f.stocks; f.damage = saved.damage[i] ?? 0; });
+        pause.pause();
+    }
+    const keeper = autoSave<Saved>("ring-out", () => (running && endTimer === 0 && fighters.every((f) => f.stocks > 0)
+        ? { mode, pick, stocks: fighters.map((f) => f.stocks), damage: fighters.map((f) => Math.round(f.damage)) } : null));
+
     return () => {
+        keeper.stop();
         running = false;
         if (rafId !== null) cancelAnimationFrame(rafId);
         pause.destroy();

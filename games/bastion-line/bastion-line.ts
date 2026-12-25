@@ -2,6 +2,8 @@ import { $ } from "../../src/dom";
 import { canvasFont, setupResponsiveCanvas, CANVAS_COLORS } from "../../shared/canvas-theme";
 import { shadeColor, texture } from "../../shared/realism";
 import { playSuccess, playFail, playPop } from "../../shared/sound";
+import { autoSave } from "../../shared/auto-save";
+import { loadGame } from "../../shared/saved-game";
 import { createPause } from "../../shared/pause";
 import { createUpgradeShop, showWalletIn, loadProgress, saveProgress, levelOf, addCoins, type UpgradeDef } from "../../shared/upgrades";
 
@@ -921,7 +923,21 @@ export function mount(shadow: ShadowRoot): () => void {
     showMenu("Hold the line.", `Survive ${WIN_WAVE} waves to win a map.`, "Start");
     rafId = requestAnimationFrame(loop);
 
+    // Survive a reload: the same map, towers, gold, lives and wave (enemies included), paused.
+    interface Saved { mapIndex: number; towers: Tower[]; enemies: Enemy[]; spawnQueue: { kind: EnemyKind; at: number }[]; gold: number; lives: number; wave: number; waveActive: boolean; frame: number; meteorCd: number; speed: number; nextId: number }
+    const saved = loadGame<Saved>("bastion-line");
+    if (saved && Array.isArray(saved.towers) && saved.lives > 0 && MAPS[saved.mapIndex]) {
+        mapIndex = saved.mapIndex;
+        newGame();
+        ({ towers, enemies, spawnQueue, gold, lives, wave, waveActive, frame, meteorCd, speed, nextId } = saved);
+        updateBar();
+        pause.pause();
+    }
+    const keeper = autoSave<Saved>("bastion-line", () => (running && lives > 0
+        ? { mapIndex, towers, enemies, spawnQueue, gold, lives, wave, waveActive, frame, meteorCd, speed, nextId } : null));
+
     return () => {
+        keeper.stop();
         running = false;
         if (rafId !== null) cancelAnimationFrame(rafId);
         pause.destroy();
