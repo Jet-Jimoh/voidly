@@ -1,5 +1,6 @@
 import { $ } from "../../src/dom";
 import { canvasFont, setupResponsiveCanvas, CANVAS_COLORS } from "../../shared/canvas-theme";
+import { shadeColor, texture } from "../../shared/realism";
 import { playSuccess, playFail, playPop } from "../../shared/sound";
 import { createPause } from "../../shared/pause";
 import { createUpgradeShop, showWalletIn, loadProgress, saveProgress, levelOf, addCoins, type UpgradeDef } from "../../shared/upgrades";
@@ -185,61 +186,89 @@ export function mount(shadow: ShadowRoot): () => void {
 
     function paintBackground(rnd: () => number): void {
         const g = bgCtx;
-        for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) {
-            g.fillStyle = (r + c) % 2 ? "#4d9a45" : "#55a34b";
-            g.fillRect(c * TILE, r * TILE, TILE, TILE);
-            for (let k = 0; k < 4; k++) {
-                g.fillStyle = "rgba(30, 80, 30, 0.35)";
-                g.fillRect(c * TILE + rnd() * TILE, r * TILE + rnd() * TILE, 2, 4);
-            }
+        // Meadow: real grass with broad patches of lighter and darker growth
+        g.fillStyle = texture(g, "grass", { tint: "#e0f8c8", scale: 0.8 });
+        g.fillRect(0, 0, W, H);
+        for (let k = 0; k < 10; k++) {
+            const px = rnd() * W, py = rnd() * H, pr = 60 + rnd() * 120;
+            const pg = g.createRadialGradient(px, py, 0, px, py, pr);
+            pg.addColorStop(0, k % 2 ? "rgba(255, 255, 200, 0.12)" : "rgba(20, 60, 20, 0.14)");
+            pg.addColorStop(1, "rgba(0,0,0,0)");
+            g.fillStyle = pg;
+            g.fillRect(px - pr, py - pr, pr * 2, pr * 2);
         }
-        // Road: darker edge, then dirt, then ruts
+        for (let k = 0; k < COLS * ROWS * 2; k++) { // tufts
+            const tx = rnd() * W, ty = rnd() * H;
+            g.strokeStyle = rnd() < 0.5 ? "rgba(30, 80, 30, 0.35)" : "rgba(190, 230, 140, 0.3)";
+            g.lineWidth = 1;
+            g.beginPath(); g.moveTo(tx, ty + 3); g.lineTo(tx - 1.5, ty - 2); g.moveTo(tx + 1.5, ty + 3); g.lineTo(tx + 2.5, ty - 1.5); g.stroke();
+        }
+        // Road: trampled verge, packed dirt, then two wheel ruts
         g.lineCap = "round";
         g.lineJoin = "round";
-        const road = (w: number, color: string): void => {
-            g.strokeStyle = color;
-            g.lineWidth = w;
-            g.beginPath();
-            pathPts.forEach((p, k) => (k ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y)));
-            g.stroke();
+        const trace = (): void => { g.beginPath(); pathPts.forEach((p, k) => (k ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y))); };
+        const road = (w: number, style: string | CanvasPattern, alpha = 1): void => {
+            g.save(); g.globalAlpha = alpha; g.strokeStyle = style; g.lineWidth = w; trace(); g.stroke(); g.restore();
         };
-        road(TILE + 6, "#6b4f2a");
-        road(TILE - 2, "#c8a66b");
-        road(TILE - 14, "#d6b47c");
-        g.setLineDash([3, 9]);
-        road(2, "rgba(107, 79, 42, 0.5)");
+        road(TILE + 14, "rgba(60, 50, 20, 0.18)");
+        road(TILE + 8, texture(g, "dirt", { tint: "#b89870", scale: 0.6 }), 0.6);
+        road(TILE + 2, "rgba(70, 45, 20, 0.5)");
+        road(TILE - 2, texture(g, "dirt", { tint: "#f0d0a0", scale: 0.6 }));
+        road(TILE - 10, texture(g, "sand", { tint: "#f8e0b8", scale: 0.5 }), 0.45);
+        g.save();
         g.setLineDash([]);
+        for (const off of [-7, 7]) { // ruts follow the road, offset sideways
+            g.strokeStyle = "rgba(80, 50, 20, 0.28)";
+            g.lineWidth = 3;
+            g.beginPath();
+            pathPts.forEach((p, k) => {
+                const a = pathPts[Math.max(0, k - 1)], b = pathPts[Math.min(pathPts.length - 1, k + 1)];
+                const len = Math.hypot(b.x - a.x, b.y - a.y) || 1, nx = -(b.y - a.y) / len, ny = (b.x - a.x) / len;
+                const x = p.x + nx * off, y = p.y + ny * off;
+                k ? g.lineTo(x, y) : g.moveTo(x, y);
+            });
+            g.stroke();
+        }
+        g.restore();
+        for (let k = 0; k < pathPts.length * 6; k++) { // pebbles on the road
+            const p = pathPts[Math.floor(rnd() * pathPts.length)], q = pathPts[Math.min(pathPts.length - 1, pathPts.indexOf(p) + 1)], f = rnd();
+            const x = p.x + (q.x - p.x) * f + (rnd() - 0.5) * (TILE - 12), y = p.y + (q.y - p.y) * f + (rnd() - 0.5) * (TILE - 12);
+            g.fillStyle = "rgba(60, 40, 20, 0.35)"; g.beginPath(); g.arc(x + 0.7, y + 0.7, 1.4, 0, Math.PI * 2); g.fill();
+            g.fillStyle = "#c8b498"; g.beginPath(); g.arc(x, y, 1.3, 0, Math.PI * 2); g.fill();
+        }
         for (const d of decor) {
             const x = d.c * TILE + TILE / 2, y = d.r * TILE + TILE / 2;
             if (d.kind === 0) {
-                g.fillStyle = "rgba(0,0,0,0.2)";
-                g.beginPath();
-                g.ellipse(x + 3, y + 10, 13, 6, 0, 0, Math.PI * 2);
-                g.fill();
-                g.fillStyle = "#166534";
-                g.beginPath();
-                g.arc(x, y - 2, 13, 0, Math.PI * 2);
-                g.fill();
-                g.fillStyle = "#22c55e";
-                g.beginPath();
-                g.arc(x - 4, y - 6, 7, 0, Math.PI * 2);
-                g.fill();
+                const sg = g.createRadialGradient(x + 5, y + 9, 1, x + 5, y + 9, 16);
+                sg.addColorStop(0, "rgba(0,0,0,0.35)"); sg.addColorStop(1, "rgba(0,0,0,0)");
+                g.fillStyle = sg;
+                g.beginPath(); g.ellipse(x + 5, y + 9, 16, 8, 0, 0, Math.PI * 2); g.fill();
+                for (const [dx, dy, r] of [[0, 0, 10], [-6, -4, 7], [6, -4, 7], [0, -8, 7], [-3, 3, 7]] as const) {
+                    const cg = g.createRadialGradient(x + dx - r * 0.4, y - 2 + dy - r * 0.45, r * 0.1, x + dx, y - 2 + dy, r);
+                    cg.addColorStop(0, "#6fcf6a"); cg.addColorStop(0.55, "#2f8a3e"); cg.addColorStop(1, "#14501f");
+                    g.fillStyle = cg;
+                    g.beginPath(); g.arc(x + dx, y - 2 + dy, r, 0, Math.PI * 2); g.fill();
+                }
             } else {
-                g.fillStyle = "#9ca3af";
-                g.beginPath();
-                g.ellipse(x, y + 4, 12, 9, 0, 0, Math.PI * 2);
-                g.fill();
-                g.fillStyle = "#d1d5db";
-                g.beginPath();
-                g.ellipse(x - 3, y + 1, 6, 4, 0, 0, Math.PI * 2);
-                g.fill();
+                g.fillStyle = "rgba(0,0,0,0.3)";
+                g.beginPath(); g.ellipse(x + 3, y + 8, 13, 6, 0, 0, Math.PI * 2); g.fill();
+                g.fillStyle = "#9a9ca4";
+                g.beginPath(); g.moveTo(x - 12, y + 7); g.lineTo(x - 10, y - 2); g.lineTo(x - 2, y - 7); g.lineTo(x + 8, y - 5); g.lineTo(x + 12, y + 3); g.lineTo(x + 8, y + 9); g.lineTo(x - 6, y + 10); g.closePath(); g.fill();
+                g.save(); g.clip();
+                g.globalAlpha = 0.5; g.fillStyle = texture(g, "rock", { scale: 0.4 }); g.fillRect(x - 14, y - 10, 28, 22); g.globalAlpha = 1;
+                const rg = g.createLinearGradient(x - 12, y - 7, x + 12, y + 10);
+                rg.addColorStop(0, "rgba(255,255,255,0.4)"); rg.addColorStop(0.5, "rgba(0,0,0,0)"); rg.addColorStop(1, "rgba(0,0,0,0.4)");
+                g.fillStyle = rg; g.fillRect(x - 14, y - 10, 28, 22);
+                g.restore();
             }
         }
-        // Gate at the exit
+        // Gate at the exit: stone gatehouse
         const end = pathPts[pathPts.length - 1];
-        g.fillStyle = "#57534e";
+        g.fillStyle = "rgba(0,0,0,0.3)"; g.fillRect(W - 18, end.y - 26, 4, 60);
+        g.fillStyle = texture(g, "rock", { tint: "#c8c0b8", scale: 0.4 });
         g.fillRect(W - 14, end.y - 30, 14, 60);
-        g.fillStyle = "#a8a29e";
+        g.fillStyle = "rgba(0,0,0,0.3)"; for (let yy = end.y - 30; yy < end.y + 30; yy += 7) g.fillRect(W - 14, yy, 14, 1);
+        g.fillStyle = "#e0d8cc";
         g.fillRect(W - 12, end.y - 28, 10, 8);
         g.fillRect(W - 12, end.y + 20, 10, 8);
     }
@@ -617,14 +646,27 @@ export function mount(shadow: ShadowRoot): () => void {
         ctx.beginPath();
         ctx.ellipse(x + 2, y + 13, 15, 6, 0, 0, Math.PI * 2);
         ctx.fill();
+        // Dressed-stone keep: shaded side wall, textured top with battlements
         ctx.fillStyle = "#57534e";
         ctx.beginPath();
-        ctx.roundRect(x - 15, y - 9, 30, 24, 6);
+        ctx.roundRect(x - 15, y - 9, 30, 24, 4);
         ctx.fill();
-        ctx.fillStyle = "#a8a29e";
+        ctx.fillStyle = texture(ctx, "rock", { tint: "#9a948c", scale: 0.35 });
+        ctx.fill();
+        ctx.fillStyle = "rgba(0,0,0,0.3)";
+        for (const yy of [y + 2, y + 8]) ctx.fillRect(x - 15, yy, 30, 0.8);
+        ctx.fillStyle = texture(ctx, "rock", { tint: "#e0d8cc", scale: 0.35 });
         ctx.beginPath();
-        ctx.roundRect(x - 13, y - 11, 26, 20, 5);
+        ctx.roundRect(x - 13, y - 11, 26, 20, 3);
         ctx.fill();
+        const tl = ctx.createLinearGradient(x - 13, y - 11, x + 13, y + 9);
+        tl.addColorStop(0, "rgba(255,255,255,0.3)"); tl.addColorStop(1, "rgba(0,0,0,0.25)");
+        ctx.fillStyle = tl; ctx.fill();
+        ctx.fillStyle = "#c8c0b4";
+        for (const [bx, by] of [[-13, -11], [-3, -11], [7, -11], [-13, 3], [7, 3]] as const) {
+            ctx.fillRect(x + bx, y + by - 2, 6, 4);
+            ctx.fillStyle = "rgba(0,0,0,0.3)"; ctx.fillRect(x + bx, y + by + 2, 6, 1); ctx.fillStyle = "#c8c0b4";
+        }
         // Level pips
         for (let i = 0; i <= t.level; i++) {
             ctx.fillStyle = "#fde047";
@@ -636,7 +678,12 @@ export function mount(shadow: ShadowRoot): () => void {
         ctx.save();
         ctx.translate(x, y - 3);
         ctx.rotate(t.aim);
-        ctx.fillStyle = def.color;
+        {
+            const mg = ctx.createLinearGradient(0, -8, 0, 8);
+            mg.addColorStop(0, shadeColor(def.color, 40)); mg.addColorStop(0.5, def.color); mg.addColorStop(1, shadeColor(def.color, -45));
+            ctx.fillStyle = mg;
+            ctx.shadowColor = "rgba(0,0,0,0.4)"; ctx.shadowBlur = 4; ctx.shadowOffsetX = 2; ctx.shadowOffsetY = 3;
+        }
         if (t.kind === "tesla") {
             ctx.restore();
             ctx.fillStyle = def.color;
@@ -682,6 +729,7 @@ export function mount(shadow: ShadowRoot): () => void {
             ctx.stroke();
         }
         ctx.restore();
+        ctx.shadowColor = "transparent";
     }
 
     function drawEnemy(e: Enemy): void {

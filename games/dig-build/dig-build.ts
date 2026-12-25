@@ -5,6 +5,7 @@ import { createPause } from "../../shared/pause";
 import { createTouchPad } from "../../shared/touch-pad";
 import { loadKeep, storeKeep } from "../../shared/keep-save";
 import { ITEMS, RECIPES, type Recipe } from "./items";
+import { sphereGradient, texture, type TextureKind } from "../../shared/realism";
 import { TILES, Tile, WH, WW, applyDiff, columnTop, diff, generate, solidAt, type World } from "./world";
 
 // Dig & Build: a side-on world to dig through, build in and survive. Craft
@@ -666,9 +667,11 @@ export function mount(shadow: ShadowRoot): () => void {
     let ground: Int16Array | null = null;
     /** The original ground line, for drawing the dark wall behind tunnels. */
     const groundAt = (x: number): number => {
-        if (!ground) { ground = new Int16Array(WW); for (let i = 0; i < WW; i++) ground[i] = columnTop(world!.base, i); }
+        if (!ground) { ground = new Int16Array(WW); for (let i = 0; i < WW; i++) { let y = columnTop(world!.base, i); while (y < WH && !TILES[world!.base[y * WW + i]].solid) y++; ground[i] = y; } }
         return ground[x];
     };
+
+    const shadeCan = document.createElement("canvas"), shadeCtx = shadeCan.getContext("2d")!;
 
     function render(): void {
         if (!world || !s) { ctx.fillStyle = "#1b1530"; ctx.fillRect(0, 0, W, H); return; }
@@ -682,6 +685,21 @@ export function mount(shadow: ShadowRoot): () => void {
         sky.addColorStop(1, sun > 0.5 ? "#c8e9fb" : sun > 0 ? "#f4c08a" : "#232a52");
         ctx.fillStyle = sky;
         ctx.fillRect(0, 0, W, H);
+        if (sun > 0) { // soft sun glow and two layers of hazy hills, scrolling slower than the world
+            ctx.save();
+            ctx.globalAlpha = sun;
+            const sg = ctx.createRadialGradient(W * 0.78, H * 0.18, 0, W * 0.78, H * 0.18, 160);
+            sg.addColorStop(0, "rgba(255,250,220,0.9)"); sg.addColorStop(0.15, "rgba(255,240,200,0.5)"); sg.addColorStop(1, "rgba(255,240,200,0)");
+            ctx.fillStyle = sg; ctx.fillRect(0, 0, W, H);
+            const horizon = (world.top[Math.floor((me.x + 7) / T)] * T - cam.y) * zoom;
+            for (const [par, amp, col, off] of [[0.15, 50, "rgba(120,160,190,0.55)", 0], [0.35, 34, "rgba(90,140,110,0.6)", 40]] as const) {
+                ctx.fillStyle = col;
+                ctx.beginPath(); ctx.moveTo(0, H);
+                for (let px = 0; px <= W; px += 8) { const wx = px + cam.x * zoom * par; ctx.lineTo(px, horizon - off + 10 - amp * (0.5 + 0.3 * Math.sin(wx * 0.006) + 0.2 * Math.sin(wx * 0.017 + 1))); }
+                ctx.lineTo(W, H); ctx.closePath(); ctx.fill();
+            }
+            ctx.restore();
+        }
         ctx.save();
         ctx.scale(zoom, zoom);
         ctx.translate(-Math.round(cam.x), -Math.round(cam.y));
@@ -719,10 +737,17 @@ export function mount(shadow: ShadowRoot): () => void {
         ctx.globalAlpha = 1;
         // Darkness
         const lw = x1 - x0 + 1;
-        for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
-            const l = light[(y - y0) * lw + (x - x0)], a = Math.pow(1 - Math.min(15, l) / 15, 1.3) * 0.96;
-            if (a > 0.02) { ctx.fillStyle = `rgba(6,4,14,${a})`; ctx.fillRect(x * T, y * T, T, T); }
+        // One pixel per tile, scaled up with smoothing: soft light falloff, no seams.
+        const lh = y1 - y0 + 1;
+        if (shadeCan.width !== lw || shadeCan.height !== lh) { shadeCan.width = lw; shadeCan.height = lh; }
+        const img = shadeCtx.createImageData(lw, lh);
+        for (let i = 0; i < lw * lh; i++) {
+            const a = Math.pow(1 - Math.min(15, light[i]) / 15, 1.3) * 0.96;
+            img.data[i * 4] = 6; img.data[i * 4 + 1] = 4; img.data[i * 4 + 2] = 14; img.data[i * 4 + 3] = Math.round(a * 255);
         }
+        shadeCtx.putImageData(img, 0, 0);
+        ctx.imageSmoothingEnabled = true;
+        ctx.drawImage(shadeCan, x0 * T, y0 * T, lw * T, lh * T);
         ctx.restore();
         hud();
     }
@@ -752,55 +777,182 @@ export function mount(shadow: ShadowRoot): () => void {
         void lh;
     }
 
+    // Real material per block: texture (world-anchored so blocks join up) and tint.
+    const MAT: Partial<Record<number, { kind: TextureKind; tint?: string; scale?: number; rotate?: number }>> = {
+        [Tile.DIRT]: { kind: "dirt", tint: "#e0a878", scale: 0.45 },
+        [Tile.GRASS]: { kind: "dirt", tint: "#e0a878", scale: 0.45 },
+        [Tile.STONE]: { kind: "rock", tint: "#d0d4dc", scale: 0.5 },
+        [Tile.SAND]: { kind: "sand", scale: 0.45 },
+        [Tile.LOG]: { kind: "wood", tint: "#e8b080", scale: 0.35, rotate: Math.PI / 2 },
+        [Tile.PLANKS]: { kind: "wood", tint: "#f0c080", scale: 0.35 },
+        [Tile.COAL]: { kind: "rock", tint: "#b8bcc4", scale: 0.5 },
+        [Tile.COPPER]: { kind: "rock", tint: "#d0d4dc", scale: 0.5 },
+        [Tile.IRON]: { kind: "rock", tint: "#d0d4dc", scale: 0.5 },
+        [Tile.GOLD]: { kind: "rock", tint: "#d0d4dc", scale: 0.5 },
+        [Tile.CRYSTAL]: { kind: "rock", tint: "#a090d0", scale: 0.5 },
+        [Tile.BEDROCK]: { kind: "rock", tint: "#504c5c", scale: 0.6 },
+        [Tile.BRICK]: { kind: "rock", tint: "#e0e0e8", scale: 0.35 },
+    };
+    const ORE: Partial<Record<number, string>> = { [Tile.COAL]: "#22252c", [Tile.COPPER]: "#e08a4a", [Tile.IRON]: "#e0cbb8", [Tile.GOLD]: "#facc15", [Tile.CRYSTAL]: "#c084fc" };
+    const openAt = (x: number, y: number): boolean => x >= 0 && x < WW && y >= 0 && y < WH && !TILES[world!.t[y * WW + x]].solid;
+
     function drawTile(x: number, y: number): void {
         const w = world!, v = w.t[y * WW + x], X = x * T, Y = y * T, info = TILES[v], h = (x * 73856093) ^ (y * 19349663);
-        // Back wall underground
-        if (!info.solid && y > groundAt(x)) { ctx.fillStyle = y > 95 ? "#2a2530" : "#3a2c24"; ctx.fillRect(X, Y, T, T); }
+        const S = T + 0.5; // a hair of overlap hides seams at fractional zoom
+        // Back wall underground: dim earth or stone
+        if (!info.solid && y > groundAt(x)) {
+            ctx.fillStyle = texture(ctx, y > 95 ? "rock" : "dirt", { tint: y > 95 ? "#5a5464" : "#7a5a48", scale: 0.45 });
+            ctx.fillRect(X, Y, S, S);
+            ctx.fillStyle = "rgba(10,6,16,0.45)";
+            ctx.fillRect(X, Y, S, S);
+        }
         if (v === Tile.AIR) return;
-        if (info.color) {
-            ctx.fillStyle = info.color;
-            ctx.fillRect(X, Y, T, T);
-            ctx.fillStyle = info.dots;
-            const ore = v >= Tile.COAL && v <= Tile.CRYSTAL;
-            for (let k = 0; k < (ore ? 4 : 2); k++) ctx.fillRect(X + ((h >>> (k * 4)) & 15), Y + ((h >>> (k * 4 + 2)) & 15), ore ? 5 : 3, ore ? 4 : 3);
-            if (v === Tile.GRASS) { ctx.fillStyle = "#5fbf4a"; ctx.fillRect(X, Y, T, 5); }
-            if (v === Tile.PLANKS || v === Tile.BRICK) { ctx.fillStyle = "rgba(0,0,0,0.18)"; ctx.fillRect(X, Y + 9, T, 2); ctx.fillRect(X + (v === Tile.BRICK ? 9 : 0), Y, 2, 9); }
-            if (v === Tile.GLASS) { ctx.fillStyle = "rgba(255,255,255,0.6)"; ctx.fillRect(X + 3, Y + 3, 3, 8); }
-            if (v === Tile.LAVA) { ctx.fillStyle = "#fbbf24"; ctx.fillRect(X + ((frames / 4 + x * 5) % 16), Y + 4, 4, 3); }
-            if (v === Tile.LOG) { ctx.fillStyle = "#5f3a1f"; ctx.fillRect(X + 4, Y, 3, T); }
+        const mat = MAT[v];
+        if (mat) {
+            ctx.fillStyle = texture(ctx, mat.kind, { tint: mat.tint, scale: mat.scale, rotate: mat.rotate });
+            ctx.fillRect(X, Y, S, S);
+            const ore = ORE[v];
+            if (ore) { // gem-like nuggets with a glint
+                for (let k = 0; k < 4; k++) {
+                    const ox = X + 3 + ((h >>> (k * 5)) & 13), oy = Y + 3 + ((h >>> (k * 5 + 3)) & 13), r = 1.8 + ((h >>> (k * 3)) & 1);
+                    ctx.fillStyle = "rgba(0,0,0,0.35)";
+                    ctx.beginPath(); ctx.arc(ox + 0.7, oy + 0.9, r + 0.6, 0, Math.PI * 2); ctx.fill();
+                    ctx.fillStyle = v === Tile.COAL ? ore : sphereGradient(ctx, ox, oy, r + 0.5, ore);
+                    ctx.beginPath(); ctx.moveTo(ox - r, oy); ctx.lineTo(ox - r * 0.3, oy - r); ctx.lineTo(ox + r, oy - r * 0.4); ctx.lineTo(ox + r * 0.6, oy + r); ctx.lineTo(ox - r * 0.5, oy + r * 0.8); ctx.closePath(); ctx.fill();
+                }
+                if (v === Tile.CRYSTAL) { ctx.fillStyle = `rgba(200,150,255,${0.12 + Math.sin(frames * 0.05 + x) * 0.06})`; ctx.fillRect(X, Y, S, S); }
+            }
+            if (v === Tile.PLANKS) {
+                ctx.fillStyle = "rgba(60,30,10,0.4)"; ctx.fillRect(X, Y + 9.5, T, 1); ctx.fillRect(X, Y + T - 0.5, T, 0.5);
+                ctx.fillRect(X + ((x & 1) ? 6 : 14), Y, 1, 9.5); ctx.fillRect(X + ((x & 1) ? 15 : 3), Y + 10.5, 1, 9.5);
+                ctx.fillStyle = "rgba(255,230,180,0.2)"; ctx.fillRect(X, Y + 10.5, T, 1);
+                ctx.fillStyle = "#3a2414"; ctx.fillRect(X + 2, Y + 2, 1, 1); ctx.fillRect(X + 17, Y + 12, 1, 1);
+            } else if (v === Tile.BRICK) {
+                ctx.fillStyle = "rgba(40,40,50,0.55)";
+                ctx.fillRect(X, Y + 9.5, T, 1); ctx.fillRect(X, Y + T - 0.5, T, 0.5);
+                const off = (y & 1) ? 0 : 10;
+                ctx.fillRect(X + off, Y, 1, 9.5); ctx.fillRect(X + ((off + 10) % 20), Y + 10, 1, 10);
+                ctx.fillStyle = "rgba(255,255,255,0.15)"; ctx.fillRect(X, Y, T, 1); ctx.fillRect(X, Y + 10.5, T, 1);
+            } else if (v === Tile.LOG) {
+                ctx.fillStyle = "rgba(40,20,8,0.35)"; for (const lx of [3, 9, 15]) ctx.fillRect(X + lx, Y, 1.2, S);
+                const lg = ctx.createLinearGradient(X, 0, X + T, 0);
+                lg.addColorStop(0, "rgba(255,220,180,0.15)"); lg.addColorStop(1, "rgba(0,0,0,0.35)");
+                ctx.fillStyle = lg; ctx.fillRect(X, Y, S, S);
+            }
+            if (v === Tile.GRASS) {
+                const gg = ctx.createLinearGradient(0, Y, 0, Y + 7);
+                gg.addColorStop(0, "#7ad65a"); gg.addColorStop(1, "#3f8f34");
+                ctx.fillStyle = gg;
+                ctx.beginPath(); ctx.moveTo(X, Y);
+                for (let k = 0; k <= 5; k++) ctx.lineTo(X + k * 4, Y + 5 + (((h >>> k) & 3) * 1.2));
+                ctx.lineTo(X + S, Y); ctx.closePath(); ctx.fill();
+                if (openAt(x, y - 1)) { // blades poking up
+                    ctx.strokeStyle = "#5ab842"; ctx.lineWidth = 1;
+                    ctx.beginPath();
+                    for (let k = 0; k < 4; k++) { const bx = X + 2 + ((h >>> (k * 4)) & 15); ctx.moveTo(bx, Y + 1); ctx.lineTo(bx + (k % 2 ? 1 : -1), Y - 2 - (k & 1) * 1.5); }
+                    ctx.stroke();
+                }
+            }
+            // Edges that face open air: lit from above-left, shaded below-right
+            if (info.solid) {
+                if (openAt(x, y - 1) && v !== Tile.GRASS) { ctx.fillStyle = "rgba(255,255,255,0.22)"; ctx.fillRect(X, Y, S, 1.5); }
+                if (openAt(x - 1, y)) { ctx.fillStyle = "rgba(255,255,255,0.12)"; ctx.fillRect(X, Y, 1.5, S); }
+                if (openAt(x, y + 1)) { ctx.fillStyle = "rgba(0,0,0,0.35)"; ctx.fillRect(X, Y + T - 2, S, 2); }
+                if (openAt(x + 1, y)) { ctx.fillStyle = "rgba(0,0,0,0.25)"; ctx.fillRect(X + T - 1.5, Y, 1.5, S); }
+            }
+            return;
+        }
+        if (v === Tile.GLASS) {
+            ctx.fillStyle = "rgba(190,230,245,0.35)"; ctx.fillRect(X, Y, S, S);
+            ctx.strokeStyle = "rgba(230,250,255,0.85)"; ctx.lineWidth = 1; ctx.strokeRect(X + 0.5, Y + 0.5, T - 1, T - 1);
+            ctx.fillStyle = "rgba(255,255,255,0.55)";
+            ctx.beginPath(); ctx.moveTo(X + 3, Y + 12); ctx.lineTo(X + 10, Y + 3); ctx.lineTo(X + 13, Y + 3); ctx.lineTo(X + 6, Y + 12); ctx.fill();
+            return;
+        }
+        if (v === Tile.LAVA) {
+            const lg = ctx.createLinearGradient(0, Y, 0, Y + T);
+            lg.addColorStop(0, "#ffb02e"); lg.addColorStop(1, "#c8341a");
+            ctx.fillStyle = lg; ctx.fillRect(X, Y, S, S);
+            ctx.save(); ctx.globalAlpha = 0.55; ctx.globalCompositeOperation = "lighter";
+            ctx.fillStyle = texture(ctx, "caustics", { tint: "#ff9a40", scale: 0.6, dx: frames * 0.15, dy: frames * 0.05 });
+            ctx.fillRect(X, Y, S, S);
+            ctx.restore();
+            if (y === 0 || w.t[(y - 1) * WW + x] !== Tile.LAVA) {
+                ctx.fillStyle = "#fff3b0"; ctx.fillRect(X, Y, S, 1.5);
+            }
             return;
         }
         switch (v) {
-            case Tile.TORCH:
+            case Tile.TORCH: {
                 ctx.fillStyle = "#7a4a28"; ctx.fillRect(X + 9, Y + 8, 3, 12);
-                ctx.fillStyle = frames % 20 < 10 ? "#fbbf24" : "#f97316"; ctx.beginPath(); ctx.arc(X + 10.5, Y + 7, 4, 0, Math.PI * 2); ctx.fill();
+                ctx.fillStyle = "#4a2a14"; ctx.fillRect(X + 11, Y + 8, 1, 12);
+                const fl = Math.sin(frames * 0.3 + x) * 0.8;
+                const glow = ctx.createRadialGradient(X + 10.5, Y + 7, 0, X + 10.5, Y + 7, 14);
+                glow.addColorStop(0, "rgba(255,200,80,0.45)"); glow.addColorStop(1, "rgba(255,140,40,0)");
+                ctx.fillStyle = glow; ctx.beginPath(); ctx.arc(X + 10.5, Y + 7, 14, 0, Math.PI * 2); ctx.fill();
+                const fg = ctx.createRadialGradient(X + 10.5, Y + 8, 0, X + 10.5, Y + 6, 5);
+                fg.addColorStop(0, "#fffbe0"); fg.addColorStop(0.5, "#fbbf24"); fg.addColorStop(1, "#f97316");
+                ctx.fillStyle = fg;
+                ctx.beginPath(); ctx.moveTo(X + 7.5, Y + 8); ctx.quadraticCurveTo(X + 8 + fl, Y + 2, X + 10.5 + fl, Y + 0.5); ctx.quadraticCurveTo(X + 13 + fl, Y + 3, X + 13.5, Y + 8); ctx.closePath(); ctx.fill();
                 break;
+            }
             case Tile.BENCH:
-                ctx.fillStyle = "#b9874f"; ctx.fillRect(X, Y + 6, T, 5); ctx.fillRect(X + 2, Y + 11, 3, 9); ctx.fillRect(X + 15, Y + 11, 3, 9);
-                ctx.fillStyle = "#64748b"; ctx.fillRect(X + 4, Y + 2, 6, 4);
+                ctx.fillStyle = texture(ctx, "wood", { tint: "#e0a868", scale: 0.35 });
+                ctx.fillRect(X, Y + 6, T, 5); ctx.fillRect(X + 2, Y + 11, 3, 9); ctx.fillRect(X + 15, Y + 11, 3, 9);
+                ctx.fillStyle = "rgba(0,0,0,0.3)"; ctx.fillRect(X, Y + 10, T, 1);
+                ctx.fillStyle = "#475569"; ctx.fillRect(X + 4, Y + 3, 6, 3); ctx.fillStyle = "#94a3b8"; ctx.fillRect(X + 4, Y + 2, 6, 1);
+                ctx.fillStyle = "#7a4a28"; ctx.fillRect(X + 12, Y + 4, 6, 2);
                 break;
-            case Tile.FURNACE:
-                ctx.fillStyle = "#6b7280"; ctx.fillRect(X + 1, Y + 2, 18, 18);
-                ctx.fillStyle = frames % 30 < 15 ? "#f97316" : "#fbbf24"; ctx.fillRect(X + 6, Y + 11, 8, 6);
+            case Tile.FURNACE: {
+                ctx.fillStyle = texture(ctx, "rock", { tint: "#c8c8d0", scale: 0.35 });
+                ctx.fillRect(X + 1, Y + 2, 18, 18);
+                ctx.fillStyle = "rgba(30,30,40,0.5)"; for (const by of [7, 12, 17]) ctx.fillRect(X + 1, Y + by, 18, 0.8);
+                ctx.fillStyle = "rgba(255,255,255,0.18)"; ctx.fillRect(X + 1, Y + 2, 18, 1);
+                ctx.fillStyle = "#1a1418"; ctx.beginPath(); ctx.roundRect(X + 5, Y + 10, 10, 8, [4, 4, 0, 0]); ctx.fill();
+                const fire = ctx.createRadialGradient(X + 10, Y + 18, 0, X + 10, Y + 16, 6);
+                fire.addColorStop(0, "#fff0a0"); fire.addColorStop(0.5, frames % 30 < 15 ? "#f97316" : "#fbbf24"); fire.addColorStop(1, "rgba(200,60,20,0.2)");
+                ctx.fillStyle = fire; ctx.fillRect(X + 6, Y + 12, 8, 6);
                 break;
-            case Tile.ANVIL:
-                ctx.fillStyle = "#475569"; ctx.fillRect(X + 1, Y + 8, 18, 5); ctx.fillRect(X + 6, Y + 13, 8, 4); ctx.fillRect(X + 3, Y + 17, 14, 3);
+            }
+            case Tile.ANVIL: {
+                const ag = ctx.createLinearGradient(0, Y + 8, 0, Y + 20);
+                ag.addColorStop(0, "#94a3b8"); ag.addColorStop(0.3, "#475569"); ag.addColorStop(1, "#1e293b");
+                ctx.fillStyle = ag;
+                ctx.beginPath(); ctx.moveTo(X, Y + 8); ctx.lineTo(X + 19, Y + 8); ctx.lineTo(X + 17, Y + 13); ctx.lineTo(X + 14, Y + 13); ctx.lineTo(X + 14, Y + 17); ctx.lineTo(X + 17, Y + 20); ctx.lineTo(X + 3, Y + 20); ctx.lineTo(X + 6, Y + 17); ctx.lineTo(X + 6, Y + 13); ctx.lineTo(X + 4, Y + 13); ctx.closePath(); ctx.fill();
+                ctx.fillStyle = "rgba(255,255,255,0.5)"; ctx.fillRect(X + 1, Y + 8, 17, 1);
                 break;
+            }
             case Tile.LADDER:
-                ctx.fillStyle = "#b9874f"; ctx.fillRect(X + 3, Y, 3, T); ctx.fillRect(X + 14, Y, 3, T);
-                for (let k = 0; k < 3; k++) ctx.fillRect(X + 3, Y + 3 + k * 7, 14, 2);
+                ctx.fillStyle = texture(ctx, "wood", { tint: "#e0a868", scale: 0.3, rotate: Math.PI / 2 });
+                ctx.fillRect(X + 3, Y, 3, S); ctx.fillRect(X + 14, Y, 3, S);
+                for (let k = 0; k < 3; k++) { ctx.fillStyle = texture(ctx, "wood", { tint: "#e0a868", scale: 0.3 }); ctx.fillRect(X + 3, Y + 3 + k * 7, 14, 2); ctx.fillStyle = "rgba(0,0,0,0.35)"; ctx.fillRect(X + 3, Y + 5 + k * 7, 14, 0.8); }
+                ctx.fillStyle = "rgba(0,0,0,0.25)"; ctx.fillRect(X + 5, Y, 1, S); ctx.fillRect(X + 16, Y, 1, S);
                 break;
-            case Tile.LEAVES:
-                ctx.fillStyle = "#3f9a4a"; ctx.beginPath(); ctx.arc(X + 10, Y + 10, 12, 0, Math.PI * 2); ctx.fill();
-                ctx.fillStyle = "#55b45e"; ctx.fillRect(X + 4, Y + 4, 5, 5);
+            case Tile.LEAVES: {
+                const clumps: [number, number, number][] = [[6, 7, 7], [14, 6, 7], [10, 13, 8], [4, 14, 5], [16, 14, 5]];
+                for (const [cx, cy, r] of clumps) {
+                    const g = ctx.createRadialGradient(X + cx - r * 0.4, Y + cy - r * 0.4, 0.5, X + cx, Y + cy, r);
+                    g.addColorStop(0, "#7ccf6a"); g.addColorStop(0.6, "#3f9a4a"); g.addColorStop(1, "#24662f");
+                    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(X + cx, Y + cy, r, 0, Math.PI * 2); ctx.fill();
+                }
+                ctx.fillStyle = "rgba(200,255,170,0.5)"; ctx.fillRect(X + 3 + (h & 7), Y + 2 + ((h >>> 3) & 7), 1.5, 1.5);
                 break;
-            case Tile.MUSHROOM:
-                ctx.fillStyle = "#f5f0e1"; ctx.fillRect(X + 8, Y + 12, 4, 8);
-                ctx.fillStyle = "#f87171"; ctx.beginPath(); ctx.arc(X + 10, Y + 12, 7, Math.PI, 0); ctx.fill();
+            }
+            case Tile.MUSHROOM: {
+                ctx.fillStyle = "rgba(0,0,0,0.25)"; ctx.beginPath(); ctx.ellipse(X + 10, Y + 20, 6, 1.5, 0, 0, Math.PI * 2); ctx.fill();
+                ctx.fillStyle = "#efe6d0"; ctx.fillRect(X + 8, Y + 12, 4, 8);
+                ctx.fillStyle = "rgba(0,0,0,0.15)"; ctx.fillRect(X + 11, Y + 12, 1, 8);
+                ctx.fillStyle = sphereGradient(ctx, X + 10, Y + 11, 8, "#e04848");
+                ctx.beginPath(); ctx.arc(X + 10, Y + 12, 7, Math.PI, 0); ctx.closePath(); ctx.fill();
+                ctx.fillStyle = "#fff6ea"; for (const [a, b] of [[7, 9], [12, 8], [10, 6]]) { ctx.beginPath(); ctx.arc(X + a, Y + b, 1, 0, Math.PI * 2); ctx.fill(); }
                 break;
+            }
             case Tile.HEART: {
                 const b = Math.sin(frames * 0.08) * 1.5;
-                ctx.fillStyle = "#f43f5e";
+                const glow = ctx.createRadialGradient(X + 10, Y + 11 + b, 0, X + 10, Y + 11 + b, 14);
+                glow.addColorStop(0, "rgba(255,90,120,0.35)"); glow.addColorStop(1, "rgba(255,90,120,0)");
+                ctx.fillStyle = glow; ctx.beginPath(); ctx.arc(X + 10, Y + 11 + b, 14, 0, Math.PI * 2); ctx.fill();
+                ctx.fillStyle = sphereGradient(ctx, X + 10, Y + 10 + b, 9, "#f43f5e");
                 ctx.beginPath(); ctx.arc(X + 7, Y + 8 + b, 5, 0, Math.PI * 2); ctx.arc(X + 13, Y + 8 + b, 5, 0, Math.PI * 2); ctx.fill();
                 ctx.beginPath(); ctx.moveTo(X + 2, Y + 10 + b); ctx.lineTo(X + 10, Y + 19 + b); ctx.lineTo(X + 18, Y + 10 + b); ctx.fill();
                 break;

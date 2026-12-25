@@ -1,5 +1,6 @@
 import { $ } from "../../src/dom";
 import { canvasFont, setupResponsiveCanvas } from "../../shared/canvas-theme";
+import { texture } from "../../shared/realism";
 import { playSuccess, playFail, playPop } from "../../shared/sound";
 import { createPause } from "../../shared/pause";
 import { saveGame, loadGame, clearGame } from "../../shared/saved-game";
@@ -193,71 +194,92 @@ export function mount(shadow: ShadowRoot): () => void {
 
     function paintTerrain(rnd: () => number): void {
         const b = bgCtx;
+        const BW = COLS * TILE, BH = ROWS * TILE;
+        // Regolith: rust-tinted sand with rocky grain, then broad dune light and shade.
+        b.fillStyle = texture(b, "sand", { tint: "#e88a58", scale: 0.9 });
+        b.fillRect(0, 0, BW, BH);
+        b.save();
+        b.globalAlpha = 0.35;
+        b.globalCompositeOperation = "multiply";
+        b.fillStyle = texture(b, "rock", { tint: "#e0a080", scale: 1.6 });
+        b.fillRect(0, 0, BW, BH);
+        b.restore();
+        for (let k = 0; k < 7; k++) { // dune swells lit from the upper left
+            const dx = rnd() * BW, dy = rnd() * BH, rr = 120 + rnd() * 160;
+            const dg = b.createRadialGradient(dx - rr * 0.25, dy - rr * 0.25, 0, dx, dy, rr);
+            dg.addColorStop(0, "rgba(255, 200, 150, 0.16)");
+            dg.addColorStop(0.55, "rgba(0, 0, 0, 0)");
+            dg.addColorStop(0.8, "rgba(90, 30, 10, 0.12)");
+            dg.addColorStop(1, "rgba(90, 30, 10, 0)");
+            b.fillStyle = dg;
+            b.fillRect(dx - rr, dy - rr, rr * 2, rr * 2);
+        }
+        // Pebbles with tiny shadows
+        for (let k = 0; k < COLS * ROWS * 0.9; k++) {
+            const px = rnd() * BW, py = rnd() * BH, ps = 0.8 + rnd() * 1.6;
+            b.fillStyle = "rgba(60, 20, 8, 0.35)";
+            b.beginPath(); b.ellipse(px + 0.8, py + 0.8, ps, ps * 0.7, 0, 0, Math.PI * 2); b.fill();
+            b.fillStyle = rnd() < 0.5 ? "#a2553a" : "#c9805a";
+            b.beginPath(); b.ellipse(px, py, ps, ps * 0.7, 0, 0, Math.PI * 2); b.fill();
+        }
+        // Mineral outcrops: dark shaded boulders with metallic flecks
         for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) {
-            const t = terrain[r * COLS + c];
+            if (terrain[r * COLS + c] !== 1) continue;
             const x = c * TILE, y = r * TILE;
-            const n = rnd();
-            b.fillStyle = `rgb(${190 + n * 22}, ${92 + n * 16}, ${52 + n * 10})`;
-            b.fillRect(x, y, TILE, TILE);
             for (let k = 0; k < 3; k++) {
-                b.fillStyle = rnd() < 0.5 ? "rgba(120, 45, 20, 0.35)" : "rgba(240, 160, 110, 0.3)";
-                b.fillRect(x + rnd() * TILE, y + rnd() * TILE, 2, 2);
-            }
-            if (t === 1) {
-                for (let k = 0; k < 3; k++) {
-                    const rx = x + 3 + rnd() * 14, ry = y + 3 + rnd() * 14, rs = 3 + rnd() * 3;
-                    b.fillStyle = "#4b4552";
-                    b.beginPath();
-                    b.ellipse(rx, ry, rs, rs * 0.75, rnd() * 3, 0, Math.PI * 2);
-                    b.fill();
-                    b.fillStyle = "#cbd5e1";
-                    b.fillRect(rx - 1, ry - 1, 2, 1.5);
-                }
+                const rx = x + 3 + rnd() * 14, ry = y + 3 + rnd() * 14, rs = 3 + rnd() * 3, rot = rnd() * 3;
+                b.fillStyle = "rgba(50, 15, 5, 0.45)";
+                b.beginPath(); b.ellipse(rx + 2, ry + 2, rs * 1.1, rs * 0.8, rot, 0, Math.PI * 2); b.fill();
+                const rg = b.createRadialGradient(rx - rs * 0.4, ry - rs * 0.4, 0.3, rx, ry, rs * 1.1);
+                rg.addColorStop(0, "#8a8090"); rg.addColorStop(0.6, "#4b4552"); rg.addColorStop(1, "#262230");
+                b.fillStyle = rg;
+                b.beginPath(); b.ellipse(rx, ry, rs, rs * 0.75, rot, 0, Math.PI * 2); b.fill();
+                b.fillStyle = "#e2e8f0";
+                b.fillRect(rx - 1, ry - 1, 1.6, 1.2);
+                b.fillRect(rx + rs * 0.3, ry + rs * 0.1, 1, 1);
             }
         }
-        // Ice sheets: overlapping soft patches so the edges look natural
-        const ice = (fill: string, rad: number): void => {
+        // Union of circles over every cell of one terrain code, optionally offset
+        const blob = (code: number, fill: string | CanvasPattern | CanvasGradient, rad: number, ox = 0, oy = 0): void => {
             b.fillStyle = fill;
             b.beginPath();
             for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) {
-                if (terrain[r * COLS + c] !== 2) continue;
-                const x = c * TILE + TILE / 2, y = r * TILE + TILE / 2;
+                if (terrain[r * COLS + c] !== code) continue;
+                const x = c * TILE + TILE / 2 + ox, y = r * TILE + TILE / 2 + oy;
                 b.moveTo(x + rad, y);
                 b.arc(x, y, rad, 0, Math.PI * 2);
             }
             b.fill();
         };
-        ice("#bcd4ec", TILE * 0.78);
-        ice("#dbeafe", TILE * 0.62);
+        // Ice: frost built up in feathered layers so the edge fades into the soil
+        b.save();
+        b.globalAlpha = 0.3;
+        for (const k of [1.1, 1.0, 0.92, 0.84, 0.76]) blob(2, texture(b, "snow", { tint: "#dceaf8", scale: 0.6 }), TILE * k);
+        b.globalAlpha = 0.5;
+        blob(2, texture(b, "snow", { tint: "#f4f9ff", scale: 0.45 }), TILE * 0.74);
+        b.restore();
         for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) {
             if (terrain[r * COLS + c] !== 2) continue;
             const x = c * TILE, y = r * TILE;
-            b.fillStyle = "rgba(147, 197, 253, 0.7)";
-            b.fillRect(x + 2 + rnd() * 10, y + 2 + rnd() * 12, 7, 2);
+            b.strokeStyle = "rgba(120, 170, 230, 0.4)";
+            b.lineWidth = 0.8;
+            b.beginPath(); const fx = x + 3 + rnd() * 12, fy = y + 3 + rnd() * 12; b.moveTo(fx, fy); b.lineTo(fx + 5, fy + 2); b.lineTo(fx + 8, fy + 1); b.stroke();
             b.fillStyle = "#ffffff";
-            b.fillRect(x + 3 + rnd() * 12, y + 3 + rnd() * 12, 3, 2);
+            b.fillRect(x + 3 + rnd() * 12, y + 3 + rnd() * 12, 2, 1.2);
         }
-        // Craters drawn as shaded bowls over their cells
-        for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) {
-            if (terrain[r * COLS + c] !== 3) continue;
-            const x = c * TILE + TILE / 2, y = r * TILE + TILE / 2;
-            const gr = b.createRadialGradient(x - 3, y - 3, 1, x, y, TILE * 0.75);
-            gr.addColorStop(0, "#7c2d12");
-            gr.addColorStop(0.7, "#9a3412");
-            gr.addColorStop(1, "rgba(154, 52, 18, 0)");
-            b.fillStyle = gr;
-            b.beginPath();
-            b.arc(x, y, TILE * 0.75, 0, Math.PI * 2);
-            b.fill();
-        }
-        for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) {
-            if (terrain[r * COLS + c] !== 3) continue;
-            b.strokeStyle = "rgba(253, 186, 116, 0.35)";
-            b.lineWidth = 1.5;
-            b.beginPath();
-            b.arc(c * TILE + TILE / 2 + 1, r * TILE + TILE / 2 + 1, TILE * 0.55, Math.PI * 0.1, Math.PI * 0.9);
-            b.stroke();
-        }
+        // Craters: one merged depression per cluster. Raised bright rim, the
+        // upper-left inner wall in shadow, the floor catching light lower right.
+        b.save();
+        b.globalAlpha = 0.5;
+        blob(3, "rgba(250, 190, 140, 0.5)", TILE * 1.05, 1, 1);
+        b.globalAlpha = 1;
+        blob(3, "#7a2e14", TILE * 0.88);
+        blob(3, "#94401e", TILE * 0.78, 2, 2);
+        blob(3, "#a8502a", TILE * 0.66, 4, 4);
+        b.globalAlpha = 0.35;
+        b.globalCompositeOperation = "multiply";
+        blob(3, texture(b, "rock", { tint: "#e0a080", scale: 1 }), TILE * 0.88);
+        b.restore();
     }
 
     // --- Buildings -------------------------------------------------------------------
@@ -755,20 +777,43 @@ export function mount(shadow: ShadowRoot): () => void {
         ctx.lineTo(x - r, y + 3);
         ctx.closePath();
         ctx.fill();
+        // Panel seams and a hard specular glint, like a real pressurised dome
+        ctx.save();
+        ctx.clip();
+        ctx.strokeStyle = glass ? "rgba(255,255,255,0.45)" : "rgba(51, 65, 85, 0.28)";
+        ctx.lineWidth = 0.8;
+        ctx.beginPath();
+        for (const k of [0.45, 0.78]) { ctx.moveTo(x + r * k, y); ctx.arc(x, y, r * k, 0, Math.PI, true); }
+        for (const a of [-0.5, 0.5]) { ctx.moveTo(x, y - r); ctx.quadraticCurveTo(x + a * r * 0.9, y - r * 0.5, x + a * r * 1.5, y); }
+        ctx.stroke();
+        ctx.fillStyle = "rgba(255,255,255,0.75)";
+        ctx.beginPath(); ctx.ellipse(x - r * 0.42, y - r * 0.55, r * 0.2, r * 0.09, -0.6, 0, Math.PI * 2); ctx.fill();
+        const rim = ctx.createLinearGradient(0, y - 2, 0, y + 3);
+        rim.addColorStop(0, "rgba(0,0,0,0)"); rim.addColorStop(1, "rgba(15, 23, 42, 0.45)");
+        ctx.fillStyle = rim; ctx.fillRect(x - r, y - 2, r * 2, 5);
+        ctx.restore();
     }
 
     function drawBuilding(b: Building, night: number): void {
         const x0 = b.c * TILE, y0 = b.r * TILE;
         const cx = x0 + TILE, cy = y0 + TILE;
         // Foundation pad
-        ctx.fillStyle = "rgba(0, 0, 0, 0.25)";
+        ctx.fillStyle = "rgba(60, 15, 5, 0.35)";
         ctx.beginPath();
-        ctx.ellipse(cx + 2, cy + 13, 18, 6, 0, 0, Math.PI * 2);
+        ctx.ellipse(cx + 6, cy + 12, 21, 8, 0, 0, Math.PI * 2);
         ctx.fill();
-        ctx.fillStyle = "#78716c";
+        ctx.fillStyle = texture(ctx, "concrete", { tint: "#c8bcb4", scale: 0.4 });
         ctx.beginPath();
         ctx.roundRect(x0 + 2, y0 + 22, 36, 15, 4);
         ctx.fill();
+        const pad = ctx.createLinearGradient(0, y0 + 22, 0, y0 + 37);
+        pad.addColorStop(0, "rgba(255,255,255,0.18)"); pad.addColorStop(1, "rgba(40, 20, 10, 0.4)");
+        ctx.fillStyle = pad; ctx.fill();
+        ctx.strokeStyle = "rgba(250, 204, 21, 0.55)"; ctx.lineWidth = 1; ctx.setLineDash([3, 3]);
+        ctx.strokeRect(x0 + 5, y0 + 33.5, 30, 0.1); ctx.setLineDash([]);
+        // Every structure casts a soft shadow toward the lower right
+        ctx.fillStyle = "rgba(60, 15, 5, 0.22)";
+        ctx.beginPath(); ctx.ellipse(cx + 8, cy + 6, 17, 9, 0.5, 0, Math.PI * 2); ctx.fill();
         const lit = night > 0.3;
         switch (b.kind) {
             case "hq": {
@@ -804,7 +849,10 @@ export function mount(shadow: ShadowRoot): () => void {
             case "solar": {
                 for (let i = 0; i < 2; i++) for (let j = 0; j < 2; j++) {
                     const px = x0 + 3 + i * 17, py = y0 + 5 + j * 15;
-                    ctx.fillStyle = "#1e3a8a";
+                    const sg = ctx.createLinearGradient(px, py, px + 15, py + 13);
+                    sg.addColorStop(0, "#3b5cb8"); sg.addColorStop(0.5, "#1e3a8a"); sg.addColorStop(1, "#0f1f50");
+                    ctx.fillStyle = "rgba(40, 10, 5, 0.35)"; ctx.fillRect(px + 2, py + 2, 15, 13);
+                    ctx.fillStyle = sg;
                     ctx.fillRect(px, py, 15, 13);
                     ctx.strokeStyle = "#60a5fa";
                     ctx.lineWidth = 1;

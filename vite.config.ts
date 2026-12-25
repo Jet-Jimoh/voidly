@@ -1,8 +1,12 @@
 import { defineConfig } from "vite";
 import { VitePWA } from "vite-plugin-pwa";
 
+// Where the site is served from. "/" locally; the GitHub Pages workflow sets BASE_PATH=/<repo>/.
+const base = process.env.BASE_PATH || "/";
+
 export default defineConfig({
     root: ".",
+    base,
     server: {
         port: 4173,
         strictPort: true,
@@ -40,8 +44,8 @@ export default defineConfig({
                 theme_color: "#120f24",
                 background_color: "#0a0817",
                 display: "standalone",
-                start_url: "/",
-                scope: "/",
+                start_url: base,
+                scope: base,
                 icons: [
                     { src: "icons/icon-192.png", sizes: "192x192", type: "image/png" },
                     { src: "icons/icon-512.png", sizes: "512x512", type: "image/png" },
@@ -50,9 +54,9 @@ export default defineConfig({
             },
             workbox: {
                 globPatterns: ["**/*.{js,css,html,png,svg,ico,woff2,mp3}"],
-                navigateFallback: "/index.html",
+                navigateFallback: `${base}index.html`,
                 // Never answer API calls with the cached app shell.
-                navigateFallbackDenylist: [/^\/api\//],
+                navigateFallbackDenylist: [/\/api\//],
             },
         }),
     ],

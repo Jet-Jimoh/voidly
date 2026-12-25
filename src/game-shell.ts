@@ -1,3 +1,4 @@
+import { currentPath } from "./router";
 import { fitGameArea } from "./fit-game";
 import { addProgressReset } from "./progress-reset";
 import { addCollectionBar } from "./collection-bar";
@@ -16,7 +17,7 @@ export type GameBuilder = (shadow: ShadowRoot) => GameCleanup;
  * Getting back to the hub is handled by the persistent side menu's "All
  * Games" link (it stays visible above the fullscreen game host).
  */
-export function mountGameHost(app: HTMLElement, themeCss: string, gameCss: string, build: GameBuilder, path = location.pathname): () => void {
+export function mountGameHost(app: HTMLElement, themeCss: string, gameCss: string, build: GameBuilder, path = currentPath()): () => void {
     app.innerHTML = "";
     document.body.classList.remove("hub-open");
     document.body.classList.add("game-open");

@@ -7,7 +7,8 @@ import {
     COLS, DECOS, FOOD_COST, GATE, H, LAND, PLOT_H, PLOT_W, ROWS, SPECIES, SPECIES_IDS, STALLS, W,
     laneX, laneY, plotX, plotY, type DecoId, type SpeciesId, type StallId,
 } from "./zoo-data";
-import { drawAnimal, drawDeco, drawEnclosure, drawStall, drawTree } from "./zoo-draw";
+import { drawAnimal, drawDeco, drawEnclosure, drawGrass, drawStall, drawTree } from "./zoo-draw";
+import { texture } from "../../shared/realism";
 
 // Zoo Keeper. Build enclosures on the plots of your zoo, fill them with
 // animals and keep them fed and clean: hungry or dirty animals hide away and
@@ -635,9 +636,14 @@ export function mount(shadow: ShadowRoot): () => void {
 
     function render(): void {
         // Paths everywhere, plots on top.
-        ctx.fillStyle = "#eadbb8";
+        // Paved paths: warm stone setts
+        ctx.fillStyle = texture(ctx, "concrete", { tint: "#f0dcb8", scale: 0.5 });
         ctx.fillRect(0, 0, W, H);
-        ctx.fillStyle = "#e0cea4";
+        ctx.globalAlpha = 0.4;
+        ctx.fillStyle = texture(ctx, "sand", { scale: 0.5 });
+        ctx.fillRect(0, 0, W, H);
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = "rgba(150, 120, 80, 0.35)";
         for (let c = 0; c <= COLS; c++) ctx.fillRect(laneX(c) - 1, 0, 2, H);
         for (let r = 0; r <= ROWS; r++) ctx.fillRect(0, laneY(r) - 1, W, 2);
         // Gate
@@ -647,6 +653,13 @@ export function mount(shadow: ShadowRoot): () => void {
         ctx.fillStyle = "#16a34a";
         ctx.fillRect(GATE[0] - 26, H - 22, 52, 8);
         for (let i = 0; i < zoo.plots.length; i++) drawPlot(i);
+        for (let i = 0; i < zoo.plots.length; i++) {
+            const x = plotX(i % COLS), y = plotY(Math.floor(i / COLS));
+            ctx.strokeStyle = "rgba(90, 70, 40, 0.45)"; ctx.lineWidth = 1.5;
+            ctx.strokeRect(x - 0.75, y - 0.75, PLOT_W + 1.5, PLOT_H + 1.5);
+            ctx.strokeStyle = "rgba(255, 245, 220, 0.5)"; ctx.lineWidth = 1;
+            ctx.beginPath(); ctx.moveTo(x - 2, y + PLOT_H + 2); ctx.lineTo(x + PLOT_W + 2, y + PLOT_H + 2); ctx.lineTo(x + PLOT_W + 2, y - 2); ctx.stroke();
+        }
         // Litter
         for (const [lx, ly] of zoo.litter) {
             ctx.fillStyle = "#f8fafc"; ctx.fillRect(lx - 2.5, ly - 2, 5, 4);
@@ -677,8 +690,7 @@ export function mount(shadow: ShadowRoot): () => void {
         const x = plotX(c), y = plotY(r);
         const p = zoo.plots[i];
         if (!owned(i)) {
-            ctx.fillStyle = "#6aa84f";
-            ctx.fillRect(x, y, PLOT_W, PLOT_H);
+            drawGrass(ctx, x, y, PLOT_W, PLOT_H, 0);
             for (let k = 0; k < 5; k++) drawTree(ctx, x + 14 + ((k * 41 + i * 13) % (PLOT_W - 28)), y + 18 + ((k * 29 + i * 7) % (PLOT_H - 36)), "#3f8a35");
             const sec = LAND.findIndex((l) => l.plots.some(([cc, rr]) => rr * COLS + cc === i));
             if (sec === zoo.land) {
@@ -690,8 +702,7 @@ export function mount(shadow: ShadowRoot): () => void {
             return;
         }
         if (p.kind === "empty") {
-            ctx.fillStyle = "#a3d982";
-            ctx.fillRect(x, y, PLOT_W, PLOT_H);
+            drawGrass(ctx, x, y, PLOT_W, PLOT_H);
             ctx.strokeStyle = "rgba(255,255,255,0.7)"; ctx.lineWidth = 2; ctx.setLineDash([6, 5]);
             ctx.strokeRect(x + 6, y + 6, PLOT_W - 12, PLOT_H - 12); ctx.setLineDash([]);
             ctx.fillStyle = "rgba(255,255,255,0.85)"; ctx.font = canvasFont(22, 900); ctx.textAlign = "center"; ctx.textBaseline = "middle";

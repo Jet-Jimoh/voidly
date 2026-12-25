@@ -1,6 +1,6 @@
 import themeCss from "../theme.css?inline";
 
-import { registerRoute, setFallback, startRouter, navigate, innerGame } from "./router";
+import { registerRoute, setFallback, startRouter, navigate, innerGame, toUrl } from "./router";
 import { collectionOf } from "./games-list";
 import { renderHub } from "../components/hub/hub-view";
 import { mountGameHost, type GameBuilder } from "./game-shell";
@@ -315,6 +315,7 @@ registerGameRoute("/bottle-flip", bottleFlipCss, mountBottleFlip);
 
 setFallback(() => navigate("/", true));
 
+document.getElementById("appLogoLink")?.setAttribute("href", toUrl("/"));
 document.getElementById("appLogoLink")?.addEventListener("click", (event) => {
     event.preventDefault();
     navigate("/");

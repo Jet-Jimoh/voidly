@@ -5,6 +5,7 @@ import { playSuccess, playFail, playPop } from "../../shared/sound";
 import { createUpgradeShop, loadProgress, levelOf, addCoins, showWalletIn, type UpgradeDef } from "../../shared/upgrades";
 import { createTouchPad } from "../../shared/touch-pad";
 import { createPause } from "../../shared/pause";
+import { texture } from "../../shared/realism";
 
 // Survive the night: a lantern-bearer in an endless dark field. You only
 // move; your weapons fire on their own. Monsters pour in from every side,
@@ -724,27 +725,50 @@ export function mount(shadow: ShadowRoot): () => void {
     function drawGround(): void {
         // Dawn slowly lightens the sky over the night.
         const night = Math.min(1, frame / RUN_FRAMES);
-        ctx.fillStyle = won ? "#2d4a2a" : `rgb(${18 + night * 10}, ${26 + night * 14}, ${22 + night * 10})`;
+        // Real grass and patches of bare earth, anchored to the world so they scroll with it.
+        const ox = sx(0), oy = sy(0);
+        ctx.fillStyle = texture(ctx, "grass", { tint: won ? "#a8c090" : "#7a9480", scale: 1.1, dx: ox, dy: oy });
         ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+        ctx.save();
+        ctx.globalAlpha = 0.45;
+        ctx.globalCompositeOperation = "multiply";
+        ctx.fillStyle = texture(ctx, "grass", { tint: "#b0aaa0", scale: 5, dx: ox, dy: oy, rotate: 0.7 });
+        ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+        ctx.restore();
         const T = 64;
         const x0 = Math.floor((hero.x - CANVAS_W / 2) / T) - 1, y0 = Math.floor((hero.y - CANVAS_H / 2) / T) - 1;
+        // Night tint that eases toward dawn
+        ctx.fillStyle = won ? "rgba(40,60,30,0.1)" : `rgba(${8 + night * 30}, ${12 + night * 24}, ${30 - night * 6}, ${0.32 - night * 0.12})`;
+        ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
         for (let tx = x0; tx < x0 + CANVAS_W / T + 3; tx++) {
             for (let ty = y0; ty < y0 + CANVAS_H / T + 3; ty++) {
                 const h = hash(tx, ty);
                 const px = sx(tx * T), py = sy(ty * T);
-                if (h < 0.5) {
-                    ctx.fillStyle = "rgba(60, 90, 50, 0.35)";
-                    ctx.fillRect(px + h * 40, py + hash(ty, tx) * 40, 3, 6);
-                    ctx.fillRect(px + h * 40 + 4, py + hash(ty, tx) * 40 + 1, 3, 5);
-                } else if (h < 0.56) {
-                    ctx.fillStyle = "rgba(120, 120, 110, 0.35)";
+                if (h < 0.5) { // tufts of grass
+                    const gx = px + h * 40, gy = py + hash(ty, tx) * 40;
+                    ctx.strokeStyle = "rgba(110,150,90,0.5)";
+                    ctx.lineWidth = 1.5;
                     ctx.beginPath();
-                    ctx.ellipse(px + 30, py + 30, 7, 5, 0, 0, Math.PI * 2);
-                    ctx.fill();
-                } else if (h > 0.985) {
-                    ctx.fillStyle = "rgba(200, 180, 140, 0.25)";
-                    ctx.fillRect(px + 20, py + 24, 4, 14); // a lonely grave marker
-                    ctx.fillRect(px + 15, py + 28, 14, 4);
+                    for (let k = 0; k < 4; k++) { ctx.moveTo(gx + k * 2.5, gy + 6); ctx.lineTo(gx + k * 2.5 + (k - 1.5) * 1.6, gy - 1 - (k % 2) * 2); }
+                    ctx.stroke();
+                } else if (h < 0.56) { // a stone with a shadow
+                    const r = 5 + (h - 0.5) * 80;
+                    ctx.fillStyle = "rgba(0,0,0,0.35)";
+                    ctx.beginPath(); ctx.ellipse(px + 32, py + 33, r * 1.1, r * 0.6, 0, 0, Math.PI * 2); ctx.fill();
+                    const g = ctx.createRadialGradient(px + 30 - r * 0.3, py + 28 - r * 0.3, 0.5, px + 30, py + 30, r);
+                    g.addColorStop(0, "#a8a49c"); g.addColorStop(1, "#4a4844");
+                    ctx.fillStyle = g;
+                    ctx.beginPath(); ctx.ellipse(px + 30, py + 30, r, r * 0.72, 0.3, 0, Math.PI * 2); ctx.fill();
+                } else if (h > 0.985) { // a weathered headstone
+                    const gx = px + 22, gy = py + 30;
+                    ctx.fillStyle = "rgba(0,0,0,0.4)";
+                    ctx.beginPath(); ctx.ellipse(gx + 4, gy + 1, 12, 4, 0, 0, Math.PI * 2); ctx.fill();
+                    const g = ctx.createLinearGradient(gx - 8, 0, gx + 8, 0);
+                    g.addColorStop(0, "#9a968c"); g.addColorStop(1, "#55524c");
+                    ctx.fillStyle = g;
+                    ctx.beginPath(); ctx.moveTo(gx - 8, gy); ctx.lineTo(gx - 8, gy - 14); ctx.arc(gx, gy - 14, 8, Math.PI, 0); ctx.lineTo(gx + 8, gy); ctx.closePath(); ctx.fill();
+                    ctx.fillStyle = "rgba(30,30,30,0.5)"; ctx.fillRect(gx - 4, gy - 16, 8, 1.5); ctx.fillRect(gx - 4, gy - 12, 6, 1.5);
+                    ctx.fillStyle = "rgba(90,120,70,0.6)"; ctx.fillRect(gx - 8, gy - 3, 16, 3);
                 }
             }
         }
@@ -871,6 +895,15 @@ export function mount(shadow: ShadowRoot): () => void {
             ctx.beginPath();
             ctx.ellipse(x - e.r * 0.15, y - e.r * 0.2 + wob * 0.3, e.r * 0.75, e.r * 0.68, 0, 0, Math.PI * 2);
             ctx.fill();
+            ctx.fillStyle = "rgba(255,255,255,0.22)";
+            ctx.beginPath();
+            ctx.ellipse(x - e.r * 0.35, y - e.r * 0.45 + wob * 0.3, e.r * 0.32, e.r * 0.2, -0.5, 0, Math.PI * 2);
+            ctx.fill();
+            // Lantern light catches the side facing the hero
+            ctx.strokeStyle = "rgba(255,200,120,0.28)";
+            ctx.lineWidth = Math.max(1.5, e.r * 0.14);
+            const la = Math.atan2(hero.y - e.y, hero.x - e.x);
+            ctx.beginPath(); ctx.arc(x, y + wob * 0.3, e.r * 0.88, la - 0.9, la + 0.9); ctx.stroke();
         }
         // Arms / horns
         ctx.strokeStyle = c2;
@@ -985,6 +1018,10 @@ export function mount(shadow: ShadowRoot): () => void {
                 ctx.lineTo(x - s * 0.7, y);
                 ctx.closePath();
                 ctx.fill();
+                ctx.fillStyle = "rgba(255,255,255,0.55)";
+                ctx.beginPath(); ctx.moveTo(x, y - s); ctx.lineTo(x - s * 0.7, y); ctx.lineTo(x, y); ctx.closePath(); ctx.fill();
+                ctx.fillStyle = "rgba(0,0,40,0.25)";
+                ctx.beginPath(); ctx.moveTo(x, y + s); ctx.lineTo(x + s * 0.7, y); ctx.lineTo(x, y); ctx.closePath(); ctx.fill();
             } else if (g.kind === "gold") {
                 ctx.fillStyle = "#facc15";
                 ctx.beginPath();
@@ -993,6 +1030,8 @@ export function mount(shadow: ShadowRoot): () => void {
                 ctx.strokeStyle = "#a16207";
                 ctx.lineWidth = 1;
                 ctx.stroke();
+                ctx.fillStyle = "rgba(255,255,230,0.8)";
+                ctx.beginPath(); ctx.arc(x - 1.5, y - 1.5, 1.4, 0, Math.PI * 2); ctx.fill();
             } else if (g.kind === "heal") {
                 ctx.fillStyle = "#f43f5e";
                 ctx.font = canvasFont(14, 700);
@@ -1083,6 +1122,16 @@ export function mount(shadow: ShadowRoot): () => void {
         }
         ctx.globalAlpha = 1;
         drawHero();
+        // Warm lantern light on the ground around the hero
+        if (!won) {
+            const flick = 1 + Math.sin(frame * 0.21) * 0.03 + Math.sin(frame * 0.53) * 0.02;
+            const warm = ctx.createRadialGradient(CANVAS_W / 2, CANVAS_H / 2, 0, CANVAS_W / 2, CANVAS_H / 2, 200 * flick);
+            warm.addColorStop(0, "rgba(255,190,100,0.22)");
+            warm.addColorStop(1, "rgba(255,150,60,0)");
+            ctx.save(); ctx.globalCompositeOperation = "lighter";
+            ctx.fillStyle = warm; ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+            ctx.restore();
+        }
         // The darkness: only the lantern's glow is clear.
         const light = won ? 900 : 230 + Math.min(1, frame / RUN_FRAMES) * 140;
         const dark = ctx.createRadialGradient(CANVAS_W / 2, CANVAS_H / 2, light * 0.35, CANVAS_W / 2, CANVAS_H / 2, light);

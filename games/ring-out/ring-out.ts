@@ -1,5 +1,6 @@
 import { $ } from "../../src/dom";
 import { canvasFont, setupResponsiveCanvas, CANVAS_COLORS } from "../../shared/canvas-theme";
+import { shadeColor, texture } from "../../shared/realism";
 import { playSuccess, playFail, playPop } from "../../shared/sound";
 import { createPause } from "../../shared/pause";
 import { createTouchPad } from "../../shared/touch-pad";
@@ -539,89 +540,148 @@ export function mount(shadow: ShadowRoot): () => void {
     function drawBackground(): void {
         const sky = ctx.createLinearGradient(0, 0, 0, CANVAS_H);
         sky.addColorStop(0, "#1e1b4b");
-        sky.addColorStop(0.5, "#7c3aed");
-        sky.addColorStop(0.85, "#f472b6");
-        sky.addColorStop(1, "#fb923c");
+        sky.addColorStop(0.45, "#6d3bd4");
+        sky.addColorStop(0.8, "#f07ab0");
+        sky.addColorStop(1, "#fba25c");
         ctx.fillStyle = sky;
         ctx.fillRect(-20, -20, CANVAS_W + 40, CANVAS_H + 40);
-        // Sun
+        // Sun with a wide atmospheric bloom
+        const bloom = ctx.createRadialGradient(610, 300, 0, 610, 300, 420);
+        bloom.addColorStop(0, "rgba(255, 220, 160, 0.35)");
+        bloom.addColorStop(1, "rgba(255, 200, 150, 0)");
+        ctx.fillStyle = bloom;
+        ctx.fillRect(-20, -20, CANVAS_W + 40, CANVAS_H + 40);
         const sun = ctx.createRadialGradient(610, 300, 10, 610, 300, 140);
-        sun.addColorStop(0, "rgba(254, 240, 138, 0.95)");
-        sun.addColorStop(0.25, "rgba(253, 186, 116, 0.6)");
+        sun.addColorStop(0, "rgba(255, 250, 210, 1)");
+        sun.addColorStop(0.18, "rgba(254, 230, 150, 0.85)");
+        sun.addColorStop(0.3, "rgba(253, 186, 116, 0.45)");
         sun.addColorStop(1, "rgba(253, 186, 116, 0)");
         ctx.fillStyle = sun;
         ctx.fillRect(400, 120, 420, 340);
-        // Far mountains
-        for (const [col, base, amp, f] of [["#4c1d95", 380, 70, 0.011], ["#3b0764", 420, 50, 0.017]] as [string, number, number, number][]) {
-            ctx.fillStyle = col;
+        // Mountain ranges: farther ones paler (aerial perspective), each with a sunlit rim
+        const ranges: [string, number, number, number, number][] = [["#8a5ab8", 360, 80, 0.008, 2.1], ["#5e2f96", 395, 70, 0.011, 0], ["#3b0f64", 430, 50, 0.017, 1.3]];
+        for (const [col, base, amp, f, ph] of ranges) {
+            const ridge = (x: number): number => base - Math.abs(Math.sin(x * f + ph)) * amp - Math.sin(x * f * 2.7 + ph) * amp * 0.3 - Math.sin(x * f * 7.3) * amp * 0.06;
+            const g = ctx.createLinearGradient(0, base - amp, 0, CANVAS_H);
+            g.addColorStop(0, col); g.addColorStop(1, shadeColor(col, -35));
+            ctx.fillStyle = g;
             ctx.beginPath();
             ctx.moveTo(-20, CANVAS_H + 20);
-            for (let x = -20; x <= CANVAS_W + 20; x += 20) ctx.lineTo(x, base - Math.abs(Math.sin(x * f)) * amp - Math.sin(x * f * 2.7) * amp * 0.3);
+            for (let x = -20; x <= CANVAS_W + 20; x += 10) ctx.lineTo(x, ridge(x));
             ctx.lineTo(CANVAS_W + 20, CANVAS_H + 20);
             ctx.closePath();
             ctx.fill();
+            ctx.strokeStyle = "rgba(255, 190, 150, 0.35)";
+            ctx.lineWidth = 1.5;
+            ctx.beginPath();
+            for (let x = -20; x <= CANVAS_W + 20; x += 10) x === -20 ? ctx.moveTo(x, ridge(x)) : ctx.lineTo(x, ridge(x));
+            ctx.stroke();
+            // Haze in front of each range
+            const haze = ctx.createLinearGradient(0, base - 20, 0, CANVAS_H);
+            haze.addColorStop(0, "rgba(240, 140, 170, 0)");
+            haze.addColorStop(1, "rgba(240, 140, 170, 0.28)");
+            ctx.fillStyle = haze;
+            ctx.fillRect(-20, base - 20, CANVAS_W + 40, CANVAS_H);
         }
-        // Clouds
-        ctx.fillStyle = "rgba(255, 255, 255, 0.18)";
+        // Clouds: soft puffs, sunlit on top, shaded underneath
         for (const c of clouds) {
-            for (const [dx, dy, r] of [[0, 0, 22], [22, -8, 18], [42, 2, 16], [-20, 4, 14]] as [number, number, number][]) {
-                ctx.beginPath();
-                ctx.arc(c.x + dx * c.s, c.y + dy * c.s, r * c.s, 0, Math.PI * 2);
-                ctx.fill();
-            }
+            const puffs: [number, number, number][] = [[0, 0, 22], [22, -8, 18], [42, 2, 16], [-20, 4, 14], [10, 6, 16], [30, 7, 13]];
+            const cg = ctx.createLinearGradient(0, c.y - 26 * c.s, 0, c.y + 20 * c.s);
+            cg.addColorStop(0, "rgba(255, 236, 225, 0.42)");
+            cg.addColorStop(1, "rgba(200, 120, 180, 0.18)");
+            ctx.fillStyle = cg;
+            ctx.beginPath();
+            for (const [dx, dy, r] of puffs) { ctx.moveTo(c.x + (dx + r) * c.s, c.y + dy * c.s); ctx.arc(c.x + dx * c.s, c.y + dy * c.s, r * c.s, 0, Math.PI * 2); }
+            ctx.fill();
         }
     }
 
     function drawStage(): void {
-        // Main island: grass top, layered rock tapering underneath.
+        // Main island: grassy top over a craggy, tapering rock underside.
         const x0 = STAGE.x, x1 = STAGE.x + STAGE.w, y = STAGE.y;
-        const rock = ctx.createLinearGradient(0, y, 0, y + 110);
-        rock.addColorStop(0, "#78716c");
-        rock.addColorStop(1, "#292524");
-        ctx.fillStyle = rock;
+        const pts: [number, number][] = [[x0 - 8, y + 6], [x1 + 8, y + 6], [x1 - 6, y + 30], [x1 - 20, y + 60], [x1 - 55, y + 70], [x1 - 90, y + 85], [(x0 + x1) / 2 + 60, y + 98], [(x0 + x1) / 2 + 20, y + 115], [(x0 + x1) / 2 - 10, y + 104], [(x0 + x1) / 2 - 40, y + 100], [x0 + 110, y + 92], [x0 + 70, y + 80], [x0 + 18, y + 58], [x0 - 2, y + 30]];
+        ctx.save();
+        ctx.shadowColor = "rgba(20, 0, 40, 0.45)";
+        ctx.shadowBlur = 30;
+        ctx.shadowOffsetY = 20;
+        ctx.fillStyle = "#4a4440";
         ctx.beginPath();
-        ctx.moveTo(x0 - 8, y + 6);
-        ctx.lineTo(x1 + 8, y + 6);
-        ctx.lineTo(x1 - 20, y + 60);
-        ctx.lineTo(x1 - 90, y + 85);
-        ctx.lineTo((x0 + x1) / 2 + 20, y + 115);
-        ctx.lineTo((x0 + x1) / 2 - 40, y + 100);
-        ctx.lineTo(x0 + 70, y + 80);
-        ctx.lineTo(x0 + 18, y + 58);
+        pts.forEach(([px, py], i) => (i ? ctx.lineTo(px, py) : ctx.moveTo(px, py)));
         ctx.closePath();
         ctx.fill();
-        ctx.strokeStyle = "rgba(0, 0, 0, 0.25)";
-        ctx.lineWidth = 2;
-        for (const [ax, ay, bx, by] of [[x0 + 60, y + 30, x0 + 110, y + 50], [x1 - 140, y + 28, x1 - 90, y + 44], [x0 + 200, y + 50, x0 + 260, y + 70]] as [number, number, number, number][]) {
-            ctx.beginPath();
-            ctx.moveTo(ax, ay);
-            ctx.lineTo(bx, by);
-            ctx.stroke();
-        }
-        const grass = ctx.createLinearGradient(0, y - 4, 0, y + 12);
-        grass.addColorStop(0, "#86efac");
-        grass.addColorStop(1, "#15803d");
-        ctx.fillStyle = grass;
+        ctx.restore();
+        ctx.save();
+        ctx.clip();
+        const rb = ctx.createLinearGradient(0, y, 0, y + 115);
+        rb.addColorStop(0, "#6e5e5c"); rb.addColorStop(1, "#33263a");
+        ctx.fillStyle = rb;
+        ctx.fillRect(x0 - 20, y, STAGE.w + 40, 130);
+        ctx.globalAlpha = 0.35;
+        ctx.fillStyle = texture(ctx, "rock", { scale: 0.45 });
+        ctx.fillRect(x0 - 20, y, STAGE.w + 40, 130);
+        ctx.globalAlpha = 1;
+        // Light from the sun (right) on the rock, darkening toward the base
+        const lr = ctx.createLinearGradient(x0, 0, x1, 0);
+        lr.addColorStop(0, "rgba(40, 10, 60, 0.35)"); lr.addColorStop(0.7, "rgba(0,0,0,0)"); lr.addColorStop(1, "rgba(255, 170, 110, 0.25)");
+        ctx.fillStyle = lr; ctx.fillRect(x0 - 20, y, STAGE.w + 40, 130);
+        const dn = ctx.createLinearGradient(0, y, 0, y + 115);
+        dn.addColorStop(0, "rgba(0,0,0,0)"); dn.addColorStop(1, "rgba(15, 5, 25, 0.7)");
+        ctx.fillStyle = dn; ctx.fillRect(x0 - 20, y, STAGE.w + 40, 130);
+        // Strata
+        ctx.strokeStyle = "rgba(0, 0, 0, 0.22)";
+        ctx.lineWidth = 1.5;
+        for (let k = 1; k < 5; k++) { ctx.beginPath(); for (let px = x0 - 10; px <= x1 + 10; px += 12) { const py = y + 6 + k * 20 + Math.sin(px * 0.03 + k) * 3; px === x0 - 10 ? ctx.moveTo(px, py) : ctx.lineTo(px, py); } ctx.stroke(); }
+        // Soil band under the grass
+        ctx.fillStyle = texture(ctx, "dirt", { tint: "#b08060", scale: 0.6 });
+        ctx.fillRect(x0 - 20, y, STAGE.w + 40, 14);
+        ctx.restore();
+        // Grass cap with hanging fringe
+        ctx.fillStyle = texture(ctx, "grass", { tint: "#c8f0a0", scale: 0.6 });
         ctx.beginPath();
-        ctx.roundRect(x0 - 10, y - 4, STAGE.w + 20, 14, 6);
+        ctx.moveTo(x0 - 10, y - 2);
+        ctx.lineTo(x1 + 10, y - 2);
+        for (let px = x1 + 10; px >= x0 - 10; px -= 6) ctx.lineTo(px, y + 9 + Math.abs(Math.sin(px * 0.7)) * 5 + (Math.sin(px * 0.13) > 0.6 ? 6 : 0));
+        ctx.closePath();
         ctx.fill();
-        // Floating platforms: thin stone slabs with grass
+        const gl = ctx.createLinearGradient(0, y - 4, 0, y + 16);
+        gl.addColorStop(0, "rgba(220, 255, 200, 0.35)"); gl.addColorStop(0.3, "rgba(0,0,0,0)"); gl.addColorStop(1, "rgba(0, 40, 0, 0.35)");
+        ctx.fillStyle = gl; ctx.fill();
+        ctx.strokeStyle = "rgba(200, 255, 170, 0.5)";
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        for (let px = x0 - 6; px < x1 + 6; px += 7) { const hgt = 3 + Math.abs(Math.sin(px * 1.3)) * 4; ctx.moveTo(px, y); ctx.lineTo(px + Math.sin(frameNo * 0.03 + px) * 1.2, y - hgt); }
+        ctx.stroke();
+        // Floating platforms: chunky stone slabs with a mossy top, glowing underneath
         for (const p of PLATFORMS) {
             if (!p.pass) continue;
-            ctx.fillStyle = "#57534e";
+            const g = ctx.createRadialGradient(p.x + p.w / 2, p.y + 22, 2, p.x + p.w / 2, p.y + 22, 28);
+            g.addColorStop(0, "rgba(196, 181, 253, 0.45)");
+            g.addColorStop(1, "rgba(196, 181, 253, 0)");
+            ctx.fillStyle = g;
+            ctx.beginPath(); ctx.ellipse(p.x + p.w / 2, p.y + 22, p.w / 1.6, 28, 0, 0, Math.PI * 2); ctx.fill();
+            ctx.save();
+            ctx.shadowColor = "rgba(20, 0, 40, 0.4)"; ctx.shadowBlur = 12; ctx.shadowOffsetY = 8;
             ctx.beginPath();
-            ctx.roundRect(p.x, p.y + 2, p.w, 10, 5);
+            ctx.moveTo(p.x, p.y + 2); ctx.lineTo(p.x + p.w, p.y + 2); ctx.lineTo(p.x + p.w - 6, p.y + 13); ctx.lineTo(p.x + p.w * 0.6, p.y + 18); ctx.lineTo(p.x + p.w * 0.35, p.y + 16); ctx.lineTo(p.x + 6, p.y + 12); ctx.closePath();
+            ctx.fillStyle = "#62565a";
             ctx.fill();
-            ctx.fillStyle = "#4ade80";
+            ctx.shadowColor = "transparent";
+            ctx.globalAlpha = 0.4;
+            ctx.fillStyle = texture(ctx, "rock", { scale: 0.4 });
+            ctx.fill();
+            ctx.restore();
+            const pg = ctx.createLinearGradient(0, p.y, 0, p.y + 18);
+            pg.addColorStop(0, "rgba(255,255,255,0.1)"); pg.addColorStop(1, "rgba(20, 5, 30, 0.55)");
+            ctx.fillStyle = pg;
+            ctx.beginPath();
+            ctx.moveTo(p.x, p.y + 2); ctx.lineTo(p.x + p.w, p.y + 2); ctx.lineTo(p.x + p.w - 6, p.y + 13); ctx.lineTo(p.x + p.w * 0.6, p.y + 18); ctx.lineTo(p.x + p.w * 0.35, p.y + 16); ctx.lineTo(p.x + 6, p.y + 12); ctx.closePath();
+            ctx.fill();
+            ctx.fillStyle = texture(ctx, "grass", { tint: "#c8f0a0", scale: 0.5 });
             ctx.beginPath();
             ctx.roundRect(p.x - 3, p.y - 2, p.w + 6, 6, 3);
             ctx.fill();
-            // Glow underneath (they float)
-            const g = ctx.createRadialGradient(p.x + p.w / 2, p.y + 16, 2, p.x + p.w / 2, p.y + 16, p.w / 2);
-            g.addColorStop(0, "rgba(196, 181, 253, 0.35)");
-            g.addColorStop(1, "rgba(196, 181, 253, 0)");
-            ctx.fillStyle = g;
-            ctx.fillRect(p.x - 10, p.y + 8, p.w + 20, 30);
+            ctx.fillStyle = "rgba(220, 255, 200, 0.3)";
+            ctx.fillRect(p.x - 1, p.y - 2, p.w + 2, 1.5);
         }
     }
 
@@ -671,6 +731,11 @@ export function mount(shadow: ShadowRoot): () => void {
         ctx.beginPath();
         ctx.roundRect(-10, shoulderY - 4, 20, hipY - shoulderY + 10, 7);
         ctx.fill();
+        // Shading: the sun is low on the right, so a warm rim there and shadow on the left
+        const shade = ctx.createLinearGradient(-10, 0, 10, 0);
+        shade.addColorStop(0, "rgba(20, 0, 40, 0.35)"); shade.addColorStop(0.6, "rgba(0,0,0,0)"); shade.addColorStop(1, "rgba(255, 190, 130, 0.35)");
+        ctx.fillStyle = shade; ctx.fill();
+        ctx.fillStyle = "rgba(0,0,0,0.25)"; ctx.fillRect(-10, hipY, 20, 3); // belt
         // Arms: attack poses
         ctx.strokeStyle = c.color;
         ctx.lineWidth = 6;
@@ -706,7 +771,9 @@ export function mount(shadow: ShadowRoot): () => void {
             if (tumbling) ctx.rotate(frameNo * 0.35 * Math.sign(f.vx || 1));
         }
         // Head with character detail
-        ctx.fillStyle = "#f5d0a9";
+        const skin = ctx.createRadialGradient(3, headY - 4, 1, 0, headY, 11);
+        skin.addColorStop(0, "#ffe6c8"); skin.addColorStop(0.6, "#f0c49a"); skin.addColorStop(1, "#b07a58");
+        ctx.fillStyle = skin;
         ctx.beginPath();
         ctx.arc(0, headY, 10, 0, Math.PI * 2);
         ctx.fill();

@@ -5,6 +5,7 @@ import { createPause } from "../../shared/pause";
 import { createTouchPad } from "../../shared/touch-pad";
 import { loadKeep, storeKeep } from "../../shared/keep-save";
 import { drawPerson } from "../creature-catcher/art";
+import { shadeColor, sphereGradient, texture, vignette, type TextureKind } from "../../shared/realism";
 import {
     ANIMALS, BUILD, CROP, CROPS, GOALS, GOODS, HEART, MAX_HEARTS, RECIPES, SEASONS, SEASON_DAYS, VILLAGERS, WEEKDAYS,
     type AnimalKind, type BuildId, type Villager,
@@ -898,7 +899,6 @@ export function mount(shadow: ShadowRoot): () => void {
 
     // --- Drawing -------------------------------------------------------------------------
 
-    const GRASS = [["#86cf6a", "#7cc560"], ["#6fbf4e", "#64b444"], ["#c9b25a", "#bfa752"], ["#eef4fb", "#e2ebf6"]];
     const TREE = [["#3f9a4a", "#55b45e"], ["#2f8a3e", "#3fa04e"], ["#d9822b", "#ef9b3a"], ["#7c8c96", "#a9b6be"]];
 
     function render(): void {
@@ -960,139 +960,333 @@ export function mount(shadow: ShadowRoot): () => void {
         }
         ctx.restore();
         weather(sn);
+        vignette(ctx, W, H, 0.22);
         const h = sv.time / 60;
         if (h > 18) { ctx.fillStyle = `rgba(20,16,60,${Math.min(0.5, (h - 18) / 8)})`; ctx.fillRect(0, 0, W, H); }
         hud();
     }
 
+    // Season-tinted real surfaces (spring, summer, autumn, winter).
+    const GROUND: { kind: TextureKind; tint?: string }[] = [{ kind: "grass" }, { kind: "grass", tint: "#d6f0a0" }, { kind: "grass", tint: "#f4d88a" }, { kind: "snow" }];
+    const shadowBlob = (x: number, y: number, rx: number, ry: number, a = 0.28): void => {
+        const g = ctx.createRadialGradient(x, y, 0, x, y, rx);
+        g.addColorStop(0, `rgba(0,0,0,${a})`); g.addColorStop(1, "rgba(0,0,0,0)");
+        ctx.fillStyle = g;
+        ctx.beginPath(); ctx.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2); ctx.fill();
+    };
+
+    const hlit = (x: number, w: number, c: string, n: number): CanvasGradient => { const g = ctx.createLinearGradient(x, 0, x + w, 0); g.addColorStop(0, shadeColor(c, n)); g.addColorStop(1, shadeColor(c, -n)); return g; };
+
     function floor(x: number, y: number, sn: number): void {
-        const i = idx(x, y), g = L.g[i], X = x * TS, Y = y * TS;
-        ctx.fillStyle = GRASS[sn][(x + y) & 1];
-        ctx.fillRect(X, Y, TS, TS);
-        if (g === G.PATH) { ctx.fillStyle = sn === 3 ? "#d4dbe6" : "#dcc08a"; ctx.fillRect(X, Y, TS, TS); }
-        else if (g === G.WATER) {
-            ctx.fillStyle = sn === 3 ? "#9ccbe8" : "#4aa8e0";
-            ctx.fillRect(X, Y, TS, TS);
-            ctx.fillStyle = "rgba(255,255,255,0.35)";
-            ctx.fillRect(X + ((frames * 0.3 + x * 13) % 30), Y + 12 + (y % 3) * 6, 10, 3);
+        const i = idx(x, y), g = L.g[i], X = x * TS, Y = y * TS, S = TS + 1;
+        const gr = GROUND[sn];
+        if (g === G.GRASS || g === G.TILLED) {
+            ctx.fillStyle = texture(ctx, gr.kind, { tint: gr.tint, scale: 0.8 });
+            ctx.fillRect(X, Y, S, S);
+        }
+        if (g === G.PATH) {
+            ctx.fillStyle = sn === 3 ? texture(ctx, "snow", { tint: "#c8d4e4" }) : texture(ctx, "sand", { tint: "#e0c49a", scale: 0.7 });
+            ctx.fillRect(X, Y, S, S);
+        } else if (g === G.WATER) {
+            ctx.fillStyle = texture(ctx, "water", { tint: sn === 3 ? "#d8f0ff" : undefined, scale: 2 });
+            ctx.fillRect(X, Y, S, S);
+            ctx.save();
+            ctx.globalAlpha = 0.4;
+            ctx.fillStyle = texture(ctx, "waves", { dx: frames * 0.25, dy: frames * 0.1 });
+            ctx.fillRect(X, Y, S, S);
+            ctx.restore();
+            // Soft bank shading where water meets land
+            ctx.fillStyle = "rgba(20,40,30,0.25)";
+            if (y > 0 && L.g[idx(x, y - 1)] !== G.WATER) ctx.fillRect(X, Y, S, 5);
+            if (x > 0 && L.g[idx(x - 1, y)] !== G.WATER) ctx.fillRect(X, Y, 4, S);
         } else if (g === G.TILLED) {
             const wet = L.f[i] & F.WET;
-            ctx.fillStyle = wet ? "#6b4a2e" : "#9c7148";
+            ctx.fillStyle = texture(ctx, "dirt", { tint: wet ? "#8a6a52" : "#d8b490", scale: 0.6 });
             ctx.fillRect(X + 1, Y + 1, TS - 2, TS - 2);
-            ctx.fillStyle = wet ? "#5a3d25" : "#8a6240";
-            for (let k = 0; k < 3; k++) ctx.fillRect(X + 4, Y + 8 + k * 11, TS - 8, 3);
-            if (L.f[i] & F.FERT) { ctx.fillStyle = "#3f2a18"; ctx.fillRect(X + 6, Y + 6, 4, 4); ctx.fillRect(X + 28, Y + 24, 4, 4); }
-        } else if (g === G.FLOOR) { ctx.fillStyle = "#cdb48a"; ctx.fillRect(X, Y, TS, TS); }
+            // Furrows: dark trough with a lit ridge beneath it
+            for (let k = 0; k < 3; k++) {
+                const fy = Y + 8 + k * 11;
+                ctx.fillStyle = wet ? "rgba(30,15,5,0.45)" : "rgba(60,35,15,0.35)";
+                ctx.fillRect(X + 3, fy, TS - 6, 3);
+                ctx.fillStyle = "rgba(255,230,190,0.18)";
+                ctx.fillRect(X + 3, fy + 3, TS - 6, 2);
+            }
+            if (wet) { ctx.fillStyle = "rgba(255,255,255,0.08)"; ctx.fillRect(X + 1, Y + 1, TS - 2, TS - 2); }
+            if (L.f[i] & F.FERT) { ctx.fillStyle = "#3f2a18"; for (const [a, b] of [[7, 6], [28, 24], [16, 30], [31, 9]]) { ctx.beginPath(); ctx.arc(X + a, Y + b, 2, 0, Math.PI * 2); ctx.fill(); } }
+            ctx.strokeStyle = "rgba(40,25,10,0.35)"; ctx.lineWidth = 1;
+            ctx.strokeRect(X + 1.5, Y + 1.5, TS - 3, TS - 3);
+        } else if (g === G.FLOOR) {
+            ctx.fillStyle = texture(ctx, "wood", { tint: "#e8c89a", scale: 0.7 });
+            ctx.fillRect(X, Y, S, S);
+        }
     }
 
     function prop(x: number, y: number, sn: number): void {
         const i = idx(x, y), o = L.o[i], X = x * TS, Y = y * TS;
         if (o === O.NONE || o === O.WALL || o === O.BIN && L !== farm) {
             if (L === town && x === BOARD[0] && y === BOARD[1]) {
-                ctx.fillStyle = "#7a4a2b";
+                shadowBlob(X + 22, Y + 40, 22, 5);
+                ctx.fillStyle = hlit(X + 6, 28, "#7a4a2b", 20);
                 ctx.fillRect(X + 6, Y + 18, 5, 22); ctx.fillRect(X + 29, Y + 18, 5, 22);
-                ctx.fillStyle = "#a0703c"; ctx.fillRect(X + 1, Y - 4, 38, 26);
+                ctx.fillStyle = texture(ctx, "wood", { tint: "#d09a5c", scale: 0.6 });
+                ctx.fillRect(X + 1, Y - 4, 38, 26);
+                ctx.strokeStyle = "#4a2c18"; ctx.lineWidth = 2; ctx.strokeRect(X + 1, Y - 4, 38, 26);
                 ctx.fillStyle = "#fff8e7"; ctx.fillRect(X + 6, Y, 12, 10); ctx.fillRect(X + 22, Y + 4, 12, 12);
+                ctx.fillStyle = "#c0392b"; ctx.beginPath(); ctx.arc(X + 12, Y + 1, 1.6, 0, 7); ctx.arc(X + 28, Y + 5, 1.6, 0, 7); ctx.fill();
                 if (s!.request && !s!.request.done) bubble(X + 20, Y - 10);
             }
             return;
         }
-        if (o === O.WEED) { ctx.fillStyle = sn === 2 ? "#8a7a30" : "#4c9a3a"; for (let k = 0; k < 3; k++) { ctx.beginPath(); ctx.moveTo(X + 8 + k * 9, Y + 34); ctx.lineTo(X + 12 + k * 9, Y + 12 + (k % 2) * 6); ctx.lineTo(X + 17 + k * 9, Y + 34); ctx.fill(); } }
-        else if (o === O.STONE) { ctx.fillStyle = "#8f96a3"; ctx.beginPath(); ctx.ellipse(X + 20, Y + 26, 13, 9, 0, 0, Math.PI * 2); ctx.fill(); ctx.fillStyle = "#b5bcc8"; ctx.fillRect(X + 13, Y + 20, 8, 4); }
-        else if (o === O.TWIG) { ctx.strokeStyle = "#7a4a2b"; ctx.lineWidth = 4; ctx.beginPath(); ctx.moveTo(X + 8, Y + 30); ctx.lineTo(X + 32, Y + 22); ctx.moveTo(X + 18, Y + 27); ctx.lineTo(X + 22, Y + 16); ctx.stroke(); }
-        else if (o === O.TREE) {
+        if (o === O.WEED) {
+            shadowBlob(X + 20, Y + 34, 15, 4, 0.2);
+            const base = sn === 2 ? "#b8a040" : "#78c850";
+            for (let k = 0; k < 5; k++) {
+                const bx = X + 7 + k * 6.5, tip = Y + 10 + ((k * 7) % 5) * 3;
+                const gg = ctx.createLinearGradient(0, tip, 0, Y + 34);
+                gg.addColorStop(0, shadeColor(base, 25)); gg.addColorStop(1, shadeColor(base, -35));
+                ctx.fillStyle = gg;
+                ctx.beginPath(); ctx.moveTo(bx - 3, Y + 34); ctx.quadraticCurveTo(bx + (k % 2 ? 4 : -3), Y + 22, bx + (k % 2 ? 3 : -2), tip); ctx.lineTo(bx + 3, Y + 34); ctx.fill();
+            }
+        } else if (o === O.STONE) {
+            shadowBlob(X + 22, Y + 32, 16, 5);
+            ctx.fillStyle = "#a8aeb8";
+            ctx.beginPath(); ctx.ellipse(X + 20, Y + 26, 13, 9, 0, 0, Math.PI * 2); ctx.fill();
+            ctx.globalAlpha = 0.5; ctx.fillStyle = texture(ctx, "rock", { scale: 0.6 }); ctx.fill(); ctx.globalAlpha = 1;
+            const sg = ctx.createRadialGradient(X + 15, Y + 21, 1, X + 20, Y + 26, 15);
+            sg.addColorStop(0, "rgba(255,255,255,0.6)"); sg.addColorStop(0.6, "rgba(0,0,0,0)"); sg.addColorStop(1, "rgba(0,0,0,0.4)");
+            ctx.fillStyle = sg; ctx.fill();
+        } else if (o === O.TWIG) {
+            ctx.lineCap = "round";
+            ctx.strokeStyle = "rgba(0,0,0,0.22)"; ctx.lineWidth = 5;
+            ctx.beginPath(); ctx.moveTo(X + 10, Y + 33); ctx.lineTo(X + 34, Y + 25); ctx.stroke();
+            ctx.strokeStyle = "#6b4227"; ctx.lineWidth = 4;
+            ctx.beginPath(); ctx.moveTo(X + 8, Y + 30); ctx.lineTo(X + 32, Y + 22); ctx.moveTo(X + 18, Y + 27); ctx.lineTo(X + 22, Y + 16); ctx.stroke();
+            ctx.strokeStyle = "#a0704a"; ctx.lineWidth = 1.5;
+            ctx.beginPath(); ctx.moveTo(X + 9, Y + 29); ctx.lineTo(X + 31, Y + 21); ctx.stroke();
+            ctx.lineCap = "butt";
+        } else if (o === O.TREE) {
             const shake = L.a[i] ? Math.sin(frames) * 1.5 : 0;
-            ctx.fillStyle = "#6b4227";
-            ctx.fillRect(X + 15, Y + 14, 10, 26);
-            if (sn === 3 && L === farm && x > 0 && y > 0 && x < L.w - 1 && y < L.h - 1) { ctx.strokeStyle = "#6b4227"; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(X + 20, Y + 14); ctx.lineTo(X + 8, Y - 6); ctx.moveTo(X + 20, Y + 10); ctx.lineTo(X + 32, Y - 8); ctx.stroke(); return; }
-            ctx.fillStyle = TREE[sn][0];
-            ctx.beginPath(); ctx.arc(X + 20 + shake, Y + 2, 22, 0, Math.PI * 2); ctx.fill();
-            ctx.fillStyle = TREE[sn][1];
-            ctx.beginPath(); ctx.arc(X + 14 + shake, Y - 4, 11, 0, Math.PI * 2); ctx.fill();
-            if (sn === 3) { ctx.fillStyle = "#fff"; ctx.fillRect(X + 8, Y - 18, 22, 5); }
-        } else if (o === O.BOULDER) { ctx.fillStyle = "#6f7480"; ctx.beginPath(); ctx.roundRect(X + 1, Y + 2, 38, 36, 12); ctx.fill(); ctx.fillStyle = "#9aa0ab"; ctx.fillRect(X + 8, Y + 8, 14, 6); }
-        else if (o === O.FENCE) { ctx.fillStyle = "#a0703c"; ctx.fillRect(X + 2, Y + 12, 6, 26); ctx.fillRect(X + 32, Y + 12, 6, 26); ctx.fillRect(X, Y + 18, TS, 5); ctx.fillRect(X, Y + 28, TS, 5); }
-        else if (o === O.SPRINKLER) { ctx.fillStyle = "#64748b"; ctx.fillRect(X + 14, Y + 18, 12, 18); ctx.fillStyle = "#38bdf8"; ctx.beginPath(); ctx.arc(X + 20, Y + 16, 6, 0, Math.PI * 2); ctx.fill(); }
-        else if (o === O.BIN) {
-            ctx.fillStyle = "#8b5e34"; ctx.fillRect(X + 2, Y + 8, 36, 30);
-            ctx.fillStyle = "#a0703c"; ctx.fillRect(X, Y + 4, 40, 8);
+            shadowBlob(X + 26, Y + 36, 24, 8, 0.32);
+            ctx.fillStyle = hlit(X + 15, 10, "#6b4227", 30);
+            ctx.fillRect(X + 15, Y + 12, 10, 28);
+            ctx.fillStyle = texture(ctx, "wood", { tint: "#8a5a3a", scale: 0.4, rotate: Math.PI / 2 });
+            ctx.globalAlpha = 0.45; ctx.fillRect(X + 15, Y + 12, 10, 28); ctx.globalAlpha = 1;
+            if (sn === 3 && L === farm && x > 0 && y > 0 && x < L.w - 1 && y < L.h - 1) { ctx.strokeStyle = "#6b4227"; ctx.lineWidth = 3; ctx.lineCap = "round"; ctx.beginPath(); ctx.moveTo(X + 20, Y + 14); ctx.lineTo(X + 8, Y - 6); ctx.moveTo(X + 20, Y + 10); ctx.lineTo(X + 32, Y - 8); ctx.moveTo(X + 13, Y + 2); ctx.lineTo(X + 6, Y + 4); ctx.stroke(); ctx.lineCap = "butt"; return; }
+            const [dark, light] = TREE[sn];
+            // Clumped canopy: several lit spheres, back to front
+            const clumps: [number, number, number][] = [[20, 4, 20], [9, -2, 12], [31, -1, 12], [14, -12, 12], [27, -11, 11], [20, -6, 13]];
+            for (const [cx2, cy2, r] of clumps) {
+                const gx = X + cx2 + shake, gy = Y + cy2;
+                const cg = ctx.createRadialGradient(gx - r * 0.4, gy - r * 0.45, r * 0.1, gx, gy, r * 1.05);
+                cg.addColorStop(0, shadeColor(light, 22)); cg.addColorStop(0.5, light); cg.addColorStop(1, shadeColor(dark, -30));
+                ctx.fillStyle = cg;
+                ctx.beginPath(); ctx.arc(gx, gy, r, 0, Math.PI * 2); ctx.fill();
+            }
+            ctx.globalAlpha = 0.35;
+            ctx.fillStyle = texture(ctx, "grass", { scale: 0.5 });
+            ctx.beginPath(); for (const [cx2, cy2, r] of clumps) { ctx.moveTo(X + cx2 + shake + r, Y + cy2); ctx.arc(X + cx2 + shake, Y + cy2, r, 0, Math.PI * 2); } ctx.fill();
+            ctx.globalAlpha = 1;
+            if (sn === 3) { ctx.fillStyle = "rgba(255,255,255,0.92)"; for (const [cx2, cy2, r] of clumps) { ctx.beginPath(); ctx.ellipse(X + cx2 + shake, Y + cy2 - r * 0.55, r * 0.75, r * 0.35, 0, Math.PI, 0); ctx.fill(); } }
+        } else if (o === O.BOULDER) {
+            shadowBlob(X + 24, Y + 38, 24, 7, 0.35);
+            ctx.fillStyle = texture(ctx, "rock", { tint: "#a8acb6", scale: 0.8 });
+            ctx.beginPath(); ctx.moveTo(X + 3, Y + 36); ctx.lineTo(X + 1, Y + 18); ctx.lineTo(X + 10, Y + 4); ctx.lineTo(X + 26, Y + 1); ctx.lineTo(X + 38, Y + 12); ctx.lineTo(X + 39, Y + 34); ctx.lineTo(X + 28, Y + 39); ctx.lineTo(X + 10, Y + 39); ctx.closePath(); ctx.fill();
+            const bg = ctx.createLinearGradient(X, Y, X + 40, Y + 40);
+            bg.addColorStop(0, "rgba(255,255,255,0.3)"); bg.addColorStop(0.5, "rgba(0,0,0,0)"); bg.addColorStop(1, "rgba(0,0,0,0.45)");
+            ctx.fillStyle = bg; ctx.fill();
+            ctx.strokeStyle = "rgba(30,30,40,0.35)"; ctx.lineWidth = 1.5;
+            ctx.beginPath(); ctx.moveTo(X + 12, Y + 14); ctx.lineTo(X + 20, Y + 22); ctx.lineTo(X + 18, Y + 32); ctx.stroke();
+        } else if (o === O.FENCE) {
+            ctx.fillStyle = "rgba(0,0,0,0.2)"; ctx.fillRect(X + 3, Y + 36, TS, 4);
+            ctx.fillStyle = texture(ctx, "wood", { tint: "#d8a868", scale: 0.5 });
+            ctx.fillRect(X, Y + 18, TS, 5); ctx.fillRect(X, Y + 28, TS, 5);
+            ctx.fillStyle = "rgba(0,0,0,0.25)"; ctx.fillRect(X, Y + 22, TS, 1); ctx.fillRect(X, Y + 32, TS, 1);
+            for (const fx of [2, 32]) {
+                ctx.fillStyle = hlit(X + fx, 6, "#a0703c", 25);
+                ctx.fillRect(X + fx, Y + 12, 6, 26);
+                ctx.fillStyle = "#6b4227"; ctx.beginPath(); ctx.moveTo(X + fx, Y + 12); ctx.lineTo(X + fx + 3, Y + 9); ctx.lineTo(X + fx + 6, Y + 12); ctx.fill();
+            }
+        } else if (o === O.SPRINKLER) {
+            shadowBlob(X + 21, Y + 36, 10, 3);
+            ctx.fillStyle = hlit(X + 14, 12, "#7c8aa0", 35);
+            ctx.fillRect(X + 15, Y + 20, 10, 16);
+            ctx.fillStyle = sphereGradient(ctx, X + 20, Y + 16, 6, "#94a3b8");
+            ctx.beginPath(); ctx.arc(X + 20, Y + 16, 6, 0, Math.PI * 2); ctx.fill();
+            // Spray drops
+            ctx.fillStyle = "rgba(170,220,255,0.7)";
+            for (let k = 0; k < 6; k++) { const a = frames * 0.05 + k * 1.05; ctx.beginPath(); ctx.arc(X + 20 + Math.cos(a) * 12, Y + 14 + Math.sin(a) * 5, 1.5, 0, 7); ctx.fill(); }
+        } else if (o === O.BIN) {
+            shadowBlob(X + 23, Y + 39, 24, 5, 0.35);
+            ctx.fillStyle = texture(ctx, "wood", { tint: "#c48a50", scale: 0.6 });
+            ctx.fillRect(X + 2, Y + 8, 36, 30);
+            ctx.fillStyle = "rgba(0,0,0,0.25)"; for (const by of [17, 27]) ctx.fillRect(X + 2, Y + by, 36, 1);
+            const lg = ctx.createLinearGradient(0, Y + 4, 0, Y + 12);
+            lg.addColorStop(0, "#c08a50"); lg.addColorStop(1, "#7a5030");
+            ctx.fillStyle = lg; ctx.fillRect(X, Y + 4, 40, 8);
+            ctx.strokeStyle = "#3a2414"; ctx.lineWidth = 1.5; ctx.strokeRect(X + 2, Y + 8, 36, 30);
             ctx.fillStyle = "#fde68a"; ctx.font = canvasFont(10); ctx.textAlign = "center"; ctx.fillText("SHIP", X + 20, Y + 28);
-            if (Object.keys(s!.bin).length) { ctx.fillStyle = "#facc15"; ctx.beginPath(); ctx.arc(X + 34, Y + 6, 5, 0, Math.PI * 2); ctx.fill(); }
+            if (Object.keys(s!.bin).length) { ctx.fillStyle = sphereGradient(ctx, X + 34, Y + 6, 5, "#facc15"); ctx.beginPath(); ctx.arc(X + 34, Y + 6, 5, 0, Math.PI * 2); ctx.fill(); }
         } else if (o >= O.CROP) crop(X, Y, CROPS[o - O.CROP], L.a[i], !!(L.f[i] & F.DEAD));
     }
 
     function crop(X: number, Y: number, c: (typeof CROPS)[number], age: number, dead: boolean): void {
         const k = Math.min(1, age / c.days), ripe = age >= c.days && !dead;
         const leaf = dead ? "#8a6a3a" : c.c[0];
-        ctx.fillStyle = leaf;
-        if (k < 0.25) { ctx.fillRect(X + 18, Y + 24, 4, 10); ctx.fillRect(X + 13, Y + 22, 6, 4); ctx.fillRect(X + 21, Y + 20, 6, 4); }
-        else {
+        shadowBlob(X + 22, Y + 35, 8 + k * 8, 3 + k, 0.25);
+        const leafFill = (lx: number, ly: number): CanvasGradient => {
+            const g = ctx.createLinearGradient(lx - 8, ly - 4, lx + 8, ly + 4);
+            g.addColorStop(0, shadeColor(leaf, 28)); g.addColorStop(1, shadeColor(leaf, -28));
+            return g;
+        };
+        if (k < 0.25) {
+            ctx.fillStyle = shadeColor(leaf, -15); ctx.fillRect(X + 19, Y + 24, 2.5, 10);
+            ctx.fillStyle = leafFill(X + 15, Y + 23); ctx.beginPath(); ctx.ellipse(X + 15, Y + 23, 5, 2.5, 0.4, 0, Math.PI * 2); ctx.fill();
+            ctx.fillStyle = leafFill(X + 25, Y + 21); ctx.beginPath(); ctx.ellipse(X + 25, Y + 21, 5, 2.5, -0.4, 0, Math.PI * 2); ctx.fill();
+        } else {
             const h = 10 + k * 20;
-            ctx.fillRect(X + 18, Y + 36 - h, 4, h);
-            for (let q = 0; q < 3; q++) { ctx.beginPath(); ctx.ellipse(X + 20 + (q % 2 ? 8 : -8), Y + 34 - h * (0.35 + q * 0.25), 8 * (0.6 + k * 0.4), 4, q % 2 ? -0.5 : 0.5, 0, Math.PI * 2); ctx.fill(); }
+            ctx.fillStyle = shadeColor(leaf, -20);
+            ctx.fillRect(X + 18.5, Y + 36 - h, 3, h);
+            for (let q = 0; q < 3; q++) {
+                const lx = X + 20 + (q % 2 ? 8 : -8), ly = Y + 34 - h * (0.35 + q * 0.25);
+                ctx.fillStyle = leafFill(lx, ly);
+                ctx.beginPath(); ctx.ellipse(lx, ly, 8 * (0.6 + k * 0.4), 4, q % 2 ? -0.5 : 0.5, 0, Math.PI * 2); ctx.fill();
+                ctx.strokeStyle = "rgba(0,0,0,0.18)"; ctx.lineWidth = 0.8;
+                ctx.beginPath(); ctx.moveTo(X + 20, ly); ctx.lineTo(lx + (q % 2 ? 6 : -6), ly + (q % 2 ? -3 : -3)); ctx.stroke();
+            }
         }
         if (ripe) {
             const bob = Math.sin(frames * 0.08 + X) * 1.5;
-            ctx.fillStyle = c.c[1];
-            ctx.strokeStyle = "#1b1530";
-            ctx.lineWidth = 2;
             const big = c.sell > 150;
-            for (const [dx, dy] of big ? [[0, 0]] : [[-7, 0], [7, 4], [0, -8]]) { ctx.beginPath(); ctx.arc(X + 20 + dx, Y + 18 + dy + bob, big ? 11 : 5.5, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); }
+            for (const [dx, dy] of big ? [[0, 0]] : [[-7, 0], [7, 4], [0, -8]]) {
+                const r = big ? 11 : 5.5, fx = X + 20 + dx, fy = Y + 18 + dy + bob;
+                ctx.fillStyle = sphereGradient(ctx, fx, fy, r, c.c[1]);
+                ctx.beginPath(); ctx.arc(fx, fy, r, 0, Math.PI * 2); ctx.fill();
+                ctx.strokeStyle = "rgba(27,21,48,0.55)"; ctx.lineWidth = 1; ctx.stroke();
+            }
         }
     }
 
     function building(b: Bld): void {
         const x = b.x * TS, y = b.y * TS, w = b.w * TS, h = b.h * TS;
-        ctx.fillStyle = b.id === "barn" ? "#b84a3a" : b.id === "coop" ? "#f4e3c1" : "#f4ead8";
-        ctx.fillRect(x + 4, y + h * 0.4, w - 8, h * 0.6);
-        ctx.strokeStyle = "#1b1530";
-        ctx.lineWidth = 3;
-        ctx.strokeRect(x + 4, y + h * 0.4, w - 8, h * 0.6);
-        ctx.fillStyle = b.roof;
+        const wallY = y + h * 0.4, wallH = h * 0.6;
+        // Cast shadow to the lower right
+        ctx.fillStyle = "rgba(0,0,0,0.25)";
+        ctx.beginPath(); ctx.moveTo(x + w - 4, wallY); ctx.lineTo(x + w + 16, wallY + 16); ctx.lineTo(x + w + 16, y + h + 12); ctx.lineTo(x + 20, y + h + 12); ctx.lineTo(x + 4, y + h); ctx.closePath(); ctx.fill();
+        const barn = b.id === "barn";
+        if (barn) ctx.fillStyle = texture(ctx, "wood", { tint: "#d05a46", scale: 0.8, rotate: Math.PI / 2 });
+        else ctx.fillStyle = b.id === "coop" ? "#f2dcb0" : "#f4e6cc";
+        ctx.fillRect(x + 4, wallY, w - 8, wallH);
+        if (!barn) { ctx.globalAlpha = 0.35; ctx.fillStyle = texture(ctx, "sand", { scale: 0.5 }); ctx.fillRect(x + 4, wallY, w - 8, wallH); ctx.globalAlpha = 1; }
+        if (barn) { // white X-braces on the barn wall
+            ctx.strokeStyle = "rgba(255,250,240,0.85)"; ctx.lineWidth = 3;
+            const bx0 = x + 10, bx1 = x + w * 0.4, by0 = wallY + 8, by1 = y + h - 4;
+            ctx.strokeRect(bx0, by0, bx1 - bx0, by1 - by0);
+            ctx.beginPath(); ctx.moveTo(bx0, by0); ctx.lineTo(bx1, by1); ctx.moveTo(bx1, by0); ctx.lineTo(bx0, by1); ctx.stroke();
+        }
+        // Wall shading: lit from the left, darker under the eaves
+        const wl = ctx.createLinearGradient(x, 0, x + w, 0);
+        wl.addColorStop(0, "rgba(255,255,255,0.12)"); wl.addColorStop(1, "rgba(0,0,0,0.2)");
+        ctx.fillStyle = wl; ctx.fillRect(x + 4, wallY, w - 8, wallH);
+        const eave = ctx.createLinearGradient(0, wallY, 0, wallY + 18);
+        eave.addColorStop(0, "rgba(0,0,0,0.4)"); eave.addColorStop(1, "rgba(0,0,0,0)");
+        ctx.fillStyle = eave; ctx.fillRect(x + 4, wallY, w - 8, 18);
+        ctx.strokeStyle = "rgba(27,21,48,0.7)";
+        ctx.lineWidth = 2;
+        ctx.strokeRect(x + 4, wallY, w - 8, wallH);
+        // Roof: shingles over the base colour, ridge highlight, eave shadow
         ctx.beginPath();
         ctx.moveTo(x - 6, y + h * 0.46);
         ctx.lineTo(x + 14, y - 10);
         ctx.lineTo(x + w - 14, y - 10);
         ctx.lineTo(x + w + 6, y + h * 0.46);
         ctx.closePath();
-        ctx.fill();
+        ctx.save();
+        ctx.clip();
+        const rg = ctx.createLinearGradient(0, y - 10, 0, y + h * 0.46);
+        rg.addColorStop(0, shadeColor(b.roof, 18)); rg.addColorStop(1, shadeColor(b.roof, -22));
+        ctx.fillStyle = rg;
+        ctx.fillRect(x - 8, y - 12, w + 16, h * 0.46 + 14);
+        const rowH = 7;
+        for (let r = 0, ry = y - 10; ry < y + h * 0.46; r++, ry += rowH) {
+            ctx.fillStyle = "rgba(0,0,0,0.22)"; ctx.fillRect(x - 8, ry + rowH - 1.5, w + 16, 1.5);
+            ctx.fillStyle = "rgba(255,255,255,0.08)"; ctx.fillRect(x - 8, ry, w + 16, 1);
+            for (let sx = x - 8 + (r % 2 ? 5 : 0); sx < x + w + 8; sx += 10) { ctx.fillStyle = "rgba(0,0,0,0.15)"; ctx.fillRect(sx, ry, 1, rowH - 1); }
+        }
+        ctx.globalAlpha = 0.25; ctx.fillStyle = texture(ctx, "concrete", { scale: 0.6 }); ctx.fillRect(x - 8, y - 12, w + 16, h * 0.46 + 14); ctx.globalAlpha = 1;
+        ctx.restore();
+        ctx.strokeStyle = "rgba(27,21,48,0.75)";
         ctx.stroke();
+        ctx.fillStyle = shadeColor(b.roof, -35);
+        ctx.fillRect(x + 14, y - 12, w - 28, 3);
+        // Door
         const [dx, dy] = b.door;
-        ctx.fillStyle = "#7a4a2b";
+        ctx.fillStyle = texture(ctx, "wood", { tint: "#9a6038", scale: 0.5, rotate: Math.PI / 2 });
         ctx.fillRect(dx * TS + 7, dy * TS + 2, 26, 38);
+        ctx.fillStyle = "rgba(0,0,0,0.3)"; ctx.fillRect(dx * TS + 7, dy * TS + 2, 26, 4);
+        ctx.strokeStyle = "#3a2414"; ctx.lineWidth = 2;
         ctx.strokeRect(dx * TS + 7, dy * TS + 2, 26, 38);
-        if (b.w >= 5) for (const wx of [x + 14, x + w - 38]) { ctx.fillStyle = s!.time > 18 * 60 ? "#fde68a" : "#9ad7ff"; ctx.fillRect(wx, y + h * 0.55, 24, 18); ctx.strokeRect(wx, y + h * 0.55, 24, 18); }
+        ctx.fillStyle = "#e8c050"; ctx.beginPath(); ctx.arc(dx * TS + 28, dy * TS + 22, 2, 0, 7); ctx.fill();
+        if (b.w >= 5) for (const wx of [x + 14, x + w - 38]) {
+            const wy = y + h * 0.55, night = s!.time > 18 * 60;
+            const gg = ctx.createLinearGradient(wx, wy, wx + 24, wy + 18);
+            if (night) { gg.addColorStop(0, "#fff2b0"); gg.addColorStop(1, "#f0b040"); }
+            else { gg.addColorStop(0, "#d8f0ff"); gg.addColorStop(0.5, "#7ab8e0"); gg.addColorStop(1, "#3a6a9a"); }
+            ctx.fillStyle = gg; ctx.fillRect(wx, wy, 24, 18);
+            if (!night) { ctx.fillStyle = "rgba(255,255,255,0.45)"; ctx.beginPath(); ctx.moveTo(wx + 3, wy + 15); ctx.lineTo(wx + 12, wy + 3); ctx.lineTo(wx + 16, wy + 3); ctx.lineTo(wx + 7, wy + 15); ctx.fill(); }
+            ctx.strokeStyle = "#f8f4ec"; ctx.lineWidth = 2.5;
+            ctx.strokeRect(wx, wy, 24, 18);
+            ctx.beginPath(); ctx.moveTo(wx + 12, wy); ctx.lineTo(wx + 12, wy + 18); ctx.moveTo(wx, wy + 9); ctx.lineTo(wx + 24, wy + 9); ctx.stroke();
+            ctx.fillStyle = "rgba(0,0,0,0.25)"; ctx.fillRect(wx - 2, wy + 18, 28, 3);
+        }
         if (b.label) {
             ctx.font = canvasFont(14);
             const tw = ctx.measureText(b.label).width + 16;
-            ctx.fillStyle = "#fff";
+            ctx.fillStyle = texture(ctx, "wood", { tint: "#f0d8b0", scale: 0.5 });
             ctx.beginPath();
-            ctx.roundRect(x + w / 2 - tw / 2, y + h * 0.14, tw, 22, 6);
+            ctx.roundRect(x + w / 2 - tw / 2, y + h * 0.14, tw, 22, 4);
             ctx.fill();
+            ctx.strokeStyle = "#4a2c18"; ctx.lineWidth = 2;
             ctx.stroke();
-            ctx.fillStyle = "#1b1530";
+            ctx.fillStyle = "#2a1a10";
             ctx.textAlign = "center";
             ctx.fillText(b.label, x + w / 2, y + h * 0.14 + 16);
         }
     }
 
     function animal(k: AnimalKind, x: number, y: number, right: boolean): void {
+        shadowBlob(x + (right ? 2 : -2), y + 34, k === "chicken" ? 12 : 22, 4, 0.3);
         ctx.save();
         ctx.translate(x, y);
         if (!right) ctx.scale(-1, 1);
+        const body = (cx: number, cy: number, r: number, color: string): CanvasGradient => sphereGradient(ctx, cx, cy, r, color);
         if (k === "chicken") {
-            ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.ellipse(0, 20, 11, 9, 0, 0, Math.PI * 2); ctx.fill();
-            ctx.beginPath(); ctx.arc(8, 10, 6, 0, Math.PI * 2); ctx.fill();
-            ctx.fillStyle = "#ef4444"; ctx.fillRect(6, 2, 5, 4);
-            ctx.fillStyle = "#f59e0b"; ctx.fillRect(13, 10, 5, 3); ctx.fillRect(-3, 28, 2, 6); ctx.fillRect(3, 28, 2, 6);
-            ctx.fillStyle = "#1b1530"; ctx.fillRect(9, 8, 2, 2);
+            ctx.fillStyle = "#e0a030"; ctx.fillRect(-3, 27, 2, 7); ctx.fillRect(3, 27, 2, 7);
+            ctx.fillStyle = body(0, 20, 11, "#fbfaf4"); ctx.beginPath(); ctx.ellipse(0, 20, 11, 9, 0, 0, Math.PI * 2); ctx.fill();
+            ctx.fillStyle = "rgba(0,0,0,0.12)"; ctx.beginPath(); ctx.ellipse(-3, 21, 6, 4, 0.3, 0, Math.PI * 2); ctx.fill(); // wing
+            ctx.fillStyle = "#f4f2ea"; ctx.beginPath(); ctx.moveTo(-10, 18); ctx.lineTo(-16, 10); ctx.lineTo(-8, 14); ctx.fill(); // tail
+            ctx.fillStyle = body(8, 10, 6, "#fbfaf4"); ctx.beginPath(); ctx.arc(8, 10, 6, 0, Math.PI * 2); ctx.fill();
+            ctx.fillStyle = "#e23a3a"; ctx.beginPath(); ctx.arc(6, 4, 2.2, 0, 7); ctx.arc(9, 3.5, 2.2, 0, 7); ctx.fill();
+            ctx.beginPath(); ctx.ellipse(12, 15, 1.6, 2.4, 0, 0, 7); ctx.fill();
+            ctx.fillStyle = "#f59e0b"; ctx.beginPath(); ctx.moveTo(13, 9); ctx.lineTo(18, 11); ctx.lineTo(13, 13); ctx.fill();
+            ctx.fillStyle = "#1b1530"; ctx.beginPath(); ctx.arc(10, 8.5, 1.2, 0, 7); ctx.fill();
         } else {
-            ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.roundRect(-20, 6, 36, 22, 8); ctx.fill();
-            ctx.fillStyle = "#1b1530"; ctx.beginPath(); ctx.ellipse(-8, 14, 6, 5, 0, 0, Math.PI * 2); ctx.fill(); ctx.beginPath(); ctx.ellipse(6, 20, 4, 4, 0, 0, Math.PI * 2); ctx.fill();
-            for (const lx of [-16, -8, 6, 12]) ctx.fillRect(lx, 26, 4, 10);
-            ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.roundRect(12, 0, 14, 16, 5); ctx.fill();
-            ctx.fillStyle = "#f9a8d4"; ctx.fillRect(18, 10, 9, 6);
-            ctx.fillStyle = "#1b1530"; ctx.fillRect(19, 4, 2, 2);
+            ctx.fillStyle = "#3a3030"; for (const lx of [-16, -8, 6, 12]) ctx.fillRect(lx, 26, 4, 10);
+            ctx.fillStyle = "#222"; for (const lx of [-16, -8, 6, 12]) ctx.fillRect(lx, 34, 4, 2);
+            ctx.fillStyle = "#f6f4ee"; ctx.beginPath(); ctx.roundRect(-20, 6, 36, 22, 9); ctx.fill();
+            ctx.save(); ctx.clip();
+            ctx.fillStyle = "#2a2226"; ctx.beginPath(); ctx.ellipse(-8, 13, 7, 6, 0.3, 0, Math.PI * 2); ctx.fill(); ctx.beginPath(); ctx.ellipse(7, 21, 5, 5, 0, 0, Math.PI * 2); ctx.fill(); ctx.beginPath(); ctx.ellipse(-18, 22, 4, 6, 0, 0, Math.PI * 2); ctx.fill();
+            const cg = ctx.createLinearGradient(0, 6, 0, 28);
+            cg.addColorStop(0, "rgba(255,255,255,0.25)"); cg.addColorStop(1, "rgba(0,0,0,0.3)");
+            ctx.fillStyle = cg; ctx.fillRect(-20, 6, 36, 22);
+            ctx.restore();
+            ctx.fillStyle = "#f9b8d8"; ctx.beginPath(); ctx.ellipse(-4, 28, 4, 2.5, 0, 0, 7); ctx.fill(); // udder
+            ctx.strokeStyle = "#3a3030"; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(-20, 10); ctx.quadraticCurveTo(-25, 16, -23, 22); ctx.stroke(); // tail
+            ctx.fillStyle = body(19, 8, 8, "#f6f4ee"); ctx.beginPath(); ctx.roundRect(12, 0, 14, 16, 5); ctx.fill();
+            ctx.fillStyle = "#2a2226"; ctx.beginPath(); ctx.ellipse(14, 2, 4, 3, -0.5, 0, 7); ctx.fill(); // ear
+            ctx.fillStyle = "#e8d8b0"; ctx.beginPath(); ctx.moveTo(16, 0); ctx.lineTo(15, -4); ctx.lineTo(18, 0); ctx.fill(); // horn
+            ctx.fillStyle = "#f2a8c8"; ctx.beginPath(); ctx.roundRect(17, 9, 10, 7, 3); ctx.fill();
+            ctx.fillStyle = "#7a4060"; ctx.beginPath(); ctx.arc(21, 12.5, 0.9, 0, 7); ctx.arc(24, 12.5, 0.9, 0, 7); ctx.fill();
+            ctx.fillStyle = "#1b1530"; ctx.beginPath(); ctx.arc(20, 5, 1.3, 0, 7); ctx.fill();
         }
         ctx.restore();
     }

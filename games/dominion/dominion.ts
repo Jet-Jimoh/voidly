@@ -1,5 +1,6 @@
 import { $ } from "../../src/dom";
 import { canvasFont, setupResponsiveCanvas, CANVAS_COLORS } from "../../shared/canvas-theme";
+import { texture, type TextureKind } from "../../shared/realism";
 import { getHighScore, updateHighScore } from "../../shared/highscore";
 import { playSuccess, playFail, playPop } from "../../shared/sound";
 import { createPause } from "../../shared/pause";
@@ -41,7 +42,6 @@ const BEST_KEY = "dominion:wins";
 // Terrain: 0 sea, 1 plains, 2 forest, 3 mountain, 4 river
 const RIVER = 4;
 const TERRAIN_COST = [Infinity, 1.4, 2.4, 3.8, Infinity];
-const TERRAIN_RGB: [number, number, number][] = [[29, 78, 216], [134, 190, 101], [56, 128, 72], [148, 142, 128], [72, 140, 235]];
 const isLand = (t: number): boolean => t >= 1 && t <= 3;
 const isWater = (t: number): boolean => t === 0 || t === RIVER;
 const NEUTRAL = -1;
@@ -799,28 +799,152 @@ export function mount(shadow: ShadowRoot): () => void {
 
     // --- Rendering --------------------------------------------------------------------
 
+    // --- Satellite-style relief, built once per world -------------------------------
+    // Terrain is painted at RS× the canvas size with real textures, ocean depth,
+    // hill shading and forest canopy; nations are a translucent layer on top.
+    const RS = 2;
+    const relief = document.createElement("canvas");
+    let reliefFor: Uint8Array | null = null;
+
+    function cellImage(fn: (k: number, x: number, y: number) => [number, number, number, number]): HTMLCanvasElement {
+        const c = document.createElement("canvas");
+        c.width = GW; c.height = GH;
+        const cx = c.getContext("2d")!;
+        const im = cx.createImageData(GW, GH);
+        for (let y = 0; y < GH; y++) for (let x = 0; x < GW; x++) {
+            const k = y * GW + x, v = fn(k, x, y);
+            im.data[k * 4] = v[0]; im.data[k * 4 + 1] = v[1]; im.data[k * 4 + 2] = v[2]; im.data[k * 4 + 3] = v[3];
+        }
+        cx.putImageData(im, 0, 0);
+        return c;
+    }
+
+    function buildRelief(): void {
+        reliefFor = terrain;
+        const RW = W * RS, RH = H * RS;
+        relief.width = RW; relief.height = RH;
+        const r = relief.getContext("2d")!;
+        r.imageSmoothingEnabled = true;
+        r.imageSmoothingQuality = "high";
+        const N = GW * GH;
+        // Distance to the coast (both ways) by BFS, for ocean depth and elevation
+        const dist = new Int16Array(N).fill(-1);
+        const q: number[] = [];
+        for (let k = 0; k < N; k++) {
+            const x = k % GW, land = isLand(terrain[k]);
+            const nb = [x > 0 ? k - 1 : -1, x < GW - 1 ? k + 1 : -1, k - GW, k + GW];
+            if (nb.some((n) => n >= 0 && n < N && isLand(terrain[n]) !== land)) { dist[k] = 0; q.push(k); }
+        }
+        for (let h = 0; h < q.length; h++) {
+            const k = q[h], x = k % GW;
+            for (const n of [x > 0 ? k - 1 : -1, x < GW - 1 ? k + 1 : -1, k - GW, k + GW]) {
+                if (n < 0 || n >= N || dist[n] >= 0) continue;
+                dist[n] = dist[k] + 1;
+                q.push(n);
+            }
+        }
+        // Elevation: rises inland; mountains get ridged value noise so peaks and
+        // valleys alternate. Blurred a little so the shading is smooth.
+        const hv = (x: number, y: number): number => (((Math.imul(x, 374761393) + Math.imul(y, 668265263)) ^ 0x5bd1e995) >>> 0) % 1000 / 1000;
+        const vnoise = (x: number, y: number, f: number): number => {
+            const fx = x / f, fy = y / f, x0 = Math.floor(fx), y0 = Math.floor(fy), tx = fx - x0, ty = fy - y0;
+            const sx = tx * tx * (3 - 2 * tx), sy = ty * ty * (3 - 2 * ty);
+            const a = hv(x0, y0) + (hv(x0 + 1, y0) - hv(x0, y0)) * sx, b = hv(x0, y0 + 1) + (hv(x0 + 1, y0 + 1) - hv(x0, y0 + 1)) * sx;
+            return a + (b - a) * sy;
+        };
+        const ridge = (x: number, y: number): number => { const n = 1 - Math.abs(vnoise(x, y, 7) * 2 - 1); return n * n * 0.7 + vnoise(x + 99, y, 3) * 0.3; };
+        let hgt = new Float32Array(N);
+        for (let k = 0; k < N; k++) {
+            const t = terrain[k];
+            hgt[k] = t === 0 ? -Math.min(12, dist[k]) * 0.08 : t === RIVER ? -0.05 : Math.min(8, dist[k]) * 0.03 + (t === 3 ? 0.3 + Math.min(1, dist[k] / 6) * ridge(k % GW, Math.floor(k / GW)) * 1.2 : t === 2 ? 0.12 : 0);
+        }
+        for (let pass = 0; pass < 2; pass++) {
+            const nh = new Float32Array(N);
+            for (let y = 0; y < GH; y++) for (let x = 0; x < GW; x++) {
+                let s = 0, c = 0;
+                for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+                    const xx = x + dx, yy = y + dy;
+                    if (xx < 0 || yy < 0 || xx >= GW || yy >= GH) continue;
+                    s += hgt[yy * GW + xx]; c++;
+                }
+                nh[y * GW + x] = s / c;
+            }
+            hgt = nh;
+        }
+        const H0 = (x: number, y: number): number => hgt[Math.max(0, Math.min(GH - 1, y)) * GW + Math.max(0, Math.min(GW - 1, x))];
+        // 1. Base colours, smoothly interpolated between cells
+        const base = cellImage((k) => {
+            const t = terrain[k];
+            if (t === 0) { const d = Math.min(1, dist[k] / 10); return [Math.round(70 - d * 50), Math.round(170 - d * 110), Math.round(200 - d * 60), 255]; }
+            if (t === RIVER) return [70, 150, 190, 255];
+            if (t === 2) return [70, 120, 62, 255];
+            if (t === 3) { const s = Math.min(1, Math.max(0, (hgt[k] - 0.4) * 1.2)); return [Math.round(128 - s * 20), Math.round(118 - s * 18), Math.round(100 - s * 10), 255]; }
+            const c = Math.min(1, dist[k] / 3); // sandy near the shore, greener inland
+            return [Math.round(196 - c * 70), Math.round(186 - c * 20), Math.round(132 - c * 40), 255];
+        });
+        r.drawImage(base, 0, 0, RW, RH);
+        // 2. Real material textures, each masked to its terrain
+        const layer = (kind: TextureKind, mask: HTMLCanvasElement, alpha: number, mode: GlobalCompositeOperation, opts: { tint?: string; scale?: number } = {}): void => {
+            const t = document.createElement("canvas");
+            t.width = RW; t.height = RH;
+            const tc = t.getContext("2d")!;
+            tc.fillStyle = texture(tc, kind, { tint: opts.tint, scale: opts.scale ?? 1 });
+            tc.fillRect(0, 0, RW, RH);
+            tc.globalCompositeOperation = "destination-in";
+            tc.imageSmoothingEnabled = true;
+            tc.drawImage(mask, 0, 0, RW, RH);
+            r.save();
+            r.globalAlpha = alpha;
+            r.globalCompositeOperation = mode;
+            r.drawImage(t, 0, 0);
+            r.restore();
+        };
+        const maskOf = (test: (t: number) => boolean): HTMLCanvasElement => cellImage((k) => [0, 0, 0, test(terrain[k]) ? 255 : 0]);
+        layer("grass", maskOf((t) => t === 1 || t === 2), 0.55, "multiply", { tint: "#f0ffe0", scale: 0.8 });
+        layer("rock", maskOf((t) => t === 3), 0.6, "multiply", { scale: 0.7 });
+        layer("water", maskOf(isWater), 0.5, "multiply", { tint: "#d8f4ff", scale: 1.4 });
+        layer("waves", maskOf((t) => t === 0), 0.35, "source-over", { scale: 1.2 });
+        // 3. Forest canopy: clumps of lit tree crowns
+        const cw = (W / GW) * RS;
+        for (let k = 0; k < N; k++) {
+            if (terrain[k] !== 2) continue;
+            const x = (k % GW + 0.5) * cw, y = (Math.floor(k / GW) + 0.5) * cw, hsh = (k * 2654435761) >>> 0;
+            for (let j = 0; j < 2; j++) {
+                const tx = x + (((hsh >>> (j * 8)) & 255) / 255 - 0.5) * cw, ty = y + (((hsh >>> (j * 8 + 4)) & 255) / 255 - 0.5) * cw, tr = cw * (0.35 + ((hsh >>> (j * 3)) & 3) * 0.08);
+                r.fillStyle = "rgba(10, 30, 10, 0.35)";
+                r.beginPath(); r.arc(tx + tr * 0.4, ty + tr * 0.4, tr, 0, Math.PI * 2); r.fill();
+                r.fillStyle = j ? "#3f7a3a" : "#4a8a44";
+                r.beginPath(); r.arc(tx, ty, tr, 0, Math.PI * 2); r.fill();
+                r.fillStyle = "rgba(180, 230, 140, 0.35)";
+                r.beginPath(); r.arc(tx - tr * 0.3, ty - tr * 0.3, tr * 0.45, 0, Math.PI * 2); r.fill();
+            }
+        }
+        // 4. Hill shading from the blurred elevation (light from the north-west)
+        const shade = cellImage((k, x, y) => {
+            if (!isLand(terrain[k])) return [0, 0, 0, 0];
+            const s = (H0(x - 1, y - 1) - H0(x + 1, y + 1)) * 2.6;
+            return s > 0 ? [255, 250, 230, Math.min(150, s * 255)] : [20, 15, 30, Math.min(170, -s * 255)];
+        });
+        r.drawImage(shade, 0, 0, RW, RH);
+        // 5. Snow on the highest peaks
+        r.drawImage(cellImage((k) => (terrain[k] === 3 && hgt[k] > 1.05 ? [250, 252, 255, Math.min(220, (hgt[k] - 1.05) * 700)] : [0, 0, 0, 0])), 0, 0, RW, RH);
+        // 6. Surf: a soft bright line where the sea meets the land
+        r.drawImage(cellImage((k) => (terrain[k] === 0 && dist[k] === 0 ? [235, 250, 255, 150] : [0, 0, 0, 0])), 0, 0, RW, RH);
+    }
+
     function paintMap(): void {
+        // Only the nations: a see-through wash with a solid border, over the relief.
         const d = img.data;
         for (let y = 0; y < GH; y++) for (let x = 0; x < GW; x++) {
             const k = idx(x, y), p = k * 4;
-            const t = terrain[k];
-            let [r, g, b] = TERRAIN_RGB[t];
-            if (t === 0) {
-                // Shallow water near coasts
-                const coast = (x > 0 && isLand(terrain[k - 1])) || (x < GW - 1 && isLand(terrain[k + 1])) || (y > 0 && isLand(terrain[k - GW])) || (y < GH - 1 && isLand(terrain[k + GW]));
-                if (coast) { r = 59; g = 130; b = 246; }
-            }
             const o = owner[k];
-            if (o >= 0) {
-                const c = nations[o].rgb;
-                const edge = (x > 0 && owner[k - 1] !== o) || (x < GW - 1 && owner[k + 1] !== o) || (y > 0 && owner[k - GW] !== o) || (y < GH - 1 && owner[k + GW] !== o);
-                const mix = edge ? 0.95 : 0.55;
-                r = r * (1 - mix) + c[0] * mix * (edge ? 0.75 : 1);
-                g = g * (1 - mix) + c[1] * mix * (edge ? 0.75 : 1);
-                b = b * (1 - mix) + c[2] * mix * (edge ? 0.75 : 1);
-                if (fortMap[k] && fortMap[k] - 1 === o && (x + y) % 3 === 0) { r *= 0.85; g *= 0.85; b *= 0.85; }
-            }
-            d[p] = r; d[p + 1] = g; d[p + 2] = b; d[p + 3] = 255;
+            if (o < 0) { d[p + 3] = 0; continue; }
+            const c = nations[o].rgb;
+            const edge = (x > 0 && owner[k - 1] !== o) || (x < GW - 1 && owner[k + 1] !== o) || (y > 0 && owner[k - GW] !== o) || (y < GH - 1 && owner[k + GW] !== o);
+            const fort = fortMap[k] && fortMap[k] - 1 === o && (x + y) % 3 === 0;
+            const m = edge ? 0.72 : fort ? 0.85 : 1;
+            d[p] = c[0] * m; d[p + 1] = c[1] * m; d[p + 2] = c[2] * m;
+            d[p + 3] = edge ? 240 : fort ? 150 : 110;
         }
         offCtx.putImageData(img, 0, 0);
         dirty = false;
@@ -851,6 +975,9 @@ export function mount(shadow: ShadowRoot): () => void {
         // Beyond the map edge: dark backdrop
         ctx.fillStyle = "#111827";
         ctx.fillRect(0, 0, W, H);
+        if (reliefFor !== terrain || relief.width !== W * RS) buildRelief();
+        ctx.imageSmoothingEnabled = true;
+        ctx.drawImage(relief, -cam.x * cam.z, -cam.y * cam.z, W * cam.z, H * cam.z);
         ctx.imageSmoothingEnabled = false;
         ctx.drawImage(off, -cam.x * cam.z, -cam.y * cam.z, W * cam.z, H * cam.z);
         ctx.imageSmoothingEnabled = true;

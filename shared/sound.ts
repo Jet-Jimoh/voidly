@@ -9,7 +9,7 @@
 // (via composedPath).
 
 const MUTE_KEY = "ai-games:muted";
-const CLICK_SOUND_URL = "/sounds/button-pop.mp3";
+const CLICK_SOUND_URL = `${import.meta.env.BASE_URL}sounds/button-pop.mp3`;
 const CLICK_SOUND_GAIN = 0.7;
 
 let audioCtx: AudioContext | null = null;

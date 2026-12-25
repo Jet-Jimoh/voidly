@@ -7,7 +7,8 @@ import { loadKeep, storeKeep } from "../../shared/keep-save";
 import { ELEM_COLOR, ITEMS, effect, MOVES, SPECIES, STARTERS, grown, known, makeMon, stats, xpNeed, type Mon } from "./data";
 import { Battle, MAX_ENERGY, evolve, itemHelps, useItem, type Ev } from "./battle";
 import { ALL_AREAS, COUNCIL, DX, DY, T, TOWN_NAMES, area, champTeam, rivalTeam, solid, townAt, type Area, type Champion, type Dir, type Keeper } from "./world";
-import { PAL, TS, drawBuilding, drawCreature, drawFloor, drawPerson, drawProp } from "./art";
+import { PAL, TS, battleGround, drawBuilding, drawCreature, drawFloor, drawPerson, drawProp } from "./art";
+import { shadeColor, softShadow, texture } from "../../shared/realism";
 
 // Creature Catcher: explore nine towns and the wild routes between them,
 // catch and raise creatures, beat the eight champions and the Summit Council.
@@ -882,8 +883,31 @@ export function mount(shadow: ShadowRoot): () => void {
         sky.addColorStop(1, p.ground2);
         ctx.fillStyle = sky;
         ctx.fillRect(0, 0, W, H);
+        // Ground from the horizon down, in the area's real surface, fading
+        // into haze toward the horizon.
+        const horizon = H * 0.36;
+        ctx.save();
+        ctx.beginPath(); ctx.rect(0, horizon, W, H - horizon); ctx.clip();
+        ctx.fillStyle = battleGround(ctx, here.biome);
+        ctx.fillRect(0, horizon, W, H - horizon);
+        const haze = ctx.createLinearGradient(0, horizon, 0, horizon + H * 0.3);
+        haze.addColorStop(0, "rgba(220,235,255,0.55)");
+        haze.addColorStop(1, "rgba(220,235,255,0)");
+        ctx.fillStyle = haze;
+        ctx.fillRect(0, horizon, W, H * 0.3);
+        ctx.restore();
         const baseMe = wide ? 300 : 400, baseFoe = wide ? 180 : 196;
-        const plate = (x: number, y: number, rx: number): void => { ctx.fillStyle = p.tall2; ctx.beginPath(); ctx.ellipse(x, y, rx, rx * 0.22, 0, 0, Math.PI * 2); ctx.fill(); ctx.fillStyle = p.tall; ctx.beginPath(); ctx.ellipse(x, y - 4, rx * 0.92, rx * 0.18, 0, 0, Math.PI * 2); ctx.fill(); };
+        const plate = (x: number, y: number, rx: number): void => {
+            // A raised patch of turf: shadow, earthy side, then the grassy top.
+            softShadow(ctx, () => { ctx.fillStyle = shadeColor(p.tall2, -40); ctx.beginPath(); ctx.ellipse(x, y, rx, rx * 0.22, 0, 0, Math.PI * 2); ctx.fill(); }, { blur: 16, dx: 10, dy: 10, color: "rgba(0,0,0,0.35)" });
+            ctx.fillStyle = texture(ctx, "dirt", { scale: 0.6 });
+            ctx.beginPath(); ctx.ellipse(x, y, rx, rx * 0.22, 0, 0, Math.PI * 2); ctx.fill();
+            ctx.fillStyle = battleGround(ctx, here.biome, true);
+            ctx.beginPath(); ctx.ellipse(x, y - 4, rx * 0.95, rx * 0.18, 0, 0, Math.PI * 2); ctx.fill();
+            const lit = ctx.createLinearGradient(x - rx, 0, x + rx, 0);
+            lit.addColorStop(0, "rgba(255,255,230,0.18)"); lit.addColorStop(1, "rgba(0,0,0,0.25)");
+            ctx.fillStyle = lit; ctx.fill();
+        };
         plate(580, baseFoe, 120);
         plate(210, baseMe, 140);
         for (const side of [1, 0] as const) {
