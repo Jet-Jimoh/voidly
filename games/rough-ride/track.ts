@@ -22,7 +22,11 @@ export type Prop =
     /** Hinged at the far side, up in the air until you come near, then it swings down across the hole. */
     | { t: "drawbridge"; x0: number; y0: number; x1: number; y1: number; trigger: number }
     /** Fires the car off at (vx, vy) m/s when it rolls on. */
-    | { t: "cannon"; x: number; y: number; w: number; vx: number; vy: number };
+    | { t: "cannon"; x: number; y: number; w: number; vx: number; vy: number }
+    /** Magnet crane: stop at x0 and it lifts you, carries you to x1 and puts you down. */
+    | { t: "crane"; x0: number; y0: number; x1: number; y1: number; h: number }
+    /** Big fan at the bottom of a pit, blowing straight up (h metres of wind). */
+    | { t: "fan"; x: number; y: number; w: number; h: number; power: number };
 
 /** How far behind the start line the road begins. */
 export const TRACK_START = -14;
@@ -129,6 +133,16 @@ export class Track {
         this.add({ t: "cannon", x: this.x + w / 2, y: this.y, w, vx, vy });
         return this.flat(w);
     }
+    /** A hole the magnet crane carries you over. Stop on the X before it. */
+    crane(dx: number, dy = 0, h = 6.5): this {
+        return this.over(dx, dy, (x, y) => this.add({ t: "crane", x0: x - 4.4, y0: y, x1: x + dx + 2.8, y1: y + dy, h: h + Math.max(0, dy) }));
+    }
+    /** A pit full of fans: drive off the edge and float across on the wind. */
+    fans(dx: number, dy = 0, n = 2): this {
+        return this.over(dx, dy, (x, y) => {
+            for (let i = 0; i < n; i++) this.add({ t: "fan", x: x + ((i + 0.5) * dx) / n, y: y - 4.5 + dy * ((i + 0.5) / n), w: dx / n, h: 11, power: 3 });
+        });
+    }
     loop(r: number): this {
         this.flat(r * 0.6);
         this.add({ t: "loop", x: this.x, y: this.y, r });
@@ -162,7 +176,7 @@ export class Track {
 
     /** Everyday coins along the road, wherever there is open ground. */
     sprinkle(every = 6): this {
-        const busy = (x: number): boolean => this.props.some((p) => p.t !== "bridge" && p.t !== "pendulum" && p.t !== "spinner" && p.t !== "drawbridge" && Math.abs(p.x - x) < 2.2);
+        const busy = (x: number): boolean => this.props.some((p) => p.t !== "bridge" && p.t !== "pendulum" && p.t !== "spinner" && p.t !== "drawbridge" && (p.t === "crane" ? Math.abs(p.x0 - x) < 2.2 || Math.abs(p.x1 - x) < 2.2 : Math.abs(p.x - x) < 2.2));
         for (let x = 12; x < this.finishX - 3; x += every) {
             const g = this.groundAt(x);
             // Not just past a gap either: you'd always fly over it.

@@ -11,7 +11,7 @@ import { createTouchPad } from "../../shared/touch-pad";
 // jump over moon rocks and low UFOs, duck under the middle ones. Grab star
 // bits for bonus points. It keeps getting faster; one hit ends the run.
 
-const W = 800;
+let W = 800; // flexible: a closer view on phones, a longer one on wide screens
 const H = 300;
 const GROUND = 246;
 const STEP_MS = 1000 / 60;
@@ -53,7 +53,7 @@ export function mount(shadow: ShadowRoot): () => void {
     shadow.innerHTML += TEMPLATE;
 
     const canvas = $<HTMLCanvasElement>(shadow, "#gameCanvas");
-    const { ctx, destroy: destroyCanvas } = setupResponsiveCanvas(canvas, W, H, () => render());
+    const { ctx, destroy: destroyCanvas } = setupResponsiveCanvas(canvas, W, H, () => render(), { min: 2.3, max: 3.4, keep: "h", onShape: (w) => { W = w; } });
     const wrap = $<HTMLDivElement>(shadow, ".canvas-wrap");
     const pause = createPause(shadow, wrap, { isActive: () => running });
     const scoreLineEl = $<HTMLParagraphElement>(shadow, "#scoreLine");

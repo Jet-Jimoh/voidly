@@ -196,6 +196,7 @@ export function mount(shadow: ShadowRoot): () => void {
             current: () => levelIndex,
             open: () => true,
             mark: (i) => "★".repeat(progress.stars[i] ?? 0),
+            grid: () => levelsEl,
             pick: (i) => { stop(); levelIndex = i; levelLineEl.textContent = `Level ${i + 1}`; start(); },
         },
     });

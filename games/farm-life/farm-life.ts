@@ -14,8 +14,9 @@ import {
 // Farm Life: grow crops through the seasons, raise chickens and cows, make
 // friends in town and grow the farm. The farm is kept when you leave.
 
-const W = 800;
-const H = 450;
+// Flexible view: reshaped to fit the screen (see FlexShape).
+let W = 800;
+let H = 450;
 const TS = 40;
 const STEP_MS = 1000 / 60;
 const SAVE_ID = "farm-life";
@@ -196,7 +197,7 @@ export function mount(shadow: ShadowRoot): () => void {
     shadow.innerHTML += TEMPLATE;
     const wrap = $<HTMLDivElement>(shadow, ".canvas-wrap");
     const canvas = $<HTMLCanvasElement>(shadow, "#gameCanvas");
-    const { ctx, destroy: destroyCanvas } = setupResponsiveCanvas(canvas, W, H, () => render());
+    const { ctx, destroy: destroyCanvas } = setupResponsiveCanvas(canvas, W, H, () => render(), { min: 0.6, max: 2.1, keep: "area", onShape: (w, h) => { W = w; H = h; } });
     const popup = $<HTMLDivElement>(shadow, "#popup");
     const card = $<HTMLDivElement>(shadow, "#card");
     const bar = $<HTMLDivElement>(shadow, "#bar");

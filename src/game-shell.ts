@@ -3,7 +3,8 @@ import { fitGameArea } from "./fit-game";
 import { addProgressReset } from "./progress-reset";
 import { addCollectionBar } from "./collection-bar";
 import { lookCss } from "./looks";
-import { collectionOf } from "./games-list";
+import { collectionOf, GAMES } from "./games-list";
+import { showHowTo } from "./how-to";
 import { showRelated } from "../components/related/related";
 import { resetTouchedSaves, discardTouchedSaves } from "../shared/saved-game";
 
@@ -39,12 +40,15 @@ export function mountGameHost(app: HTMLElement, themeCss: string, gameCss: strin
         cleanupGame = undefined;
     };
     addProgressReset(shadow, path, stopGame);
+    // The "how to play" card, once the game has drawn itself (it reads the game's own instructions).
+    const cleanupHowTo = showHowTo(shadow, path, GAMES.find((g) => g.path === path)?.label ?? "");
     const cleanupRelated = showRelated(collectionOf(path) ?? path);
     const cleanupBar = addCollectionBar(shadow, path);
     // Size the play area to the screen (height-fit on wide screens, width-fit on tall ones).
     const cleanupFit = fitGameArea(shadow);
 
     return () => {
+        cleanupHowTo();
         cleanupFit();
         cleanupBar();
         cleanupRelated();

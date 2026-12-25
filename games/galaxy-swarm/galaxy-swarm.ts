@@ -9,11 +9,11 @@ import { createPause } from "../../shared/pause";
 const HIGH_SCORE_KEY = "galaxy-swarm:best-score";
 
 const CANVAS_W = 480;
-const CANVAS_H = 520;
+let CANVAS_H = 520; // flexible: taller on phones, shorter on wide screens
 
 const PLAYER_W = 36;
 const PLAYER_H = 16;
-const PLAYER_Y = CANVAS_H - 40;
+let PLAYER_Y = CANVAS_H - 40;
 const PLAYER_SPEED = 6;
 const START_LIVES = 3;
 const RESPAWN_INVULN_MS = 1500;
@@ -80,7 +80,14 @@ export function mount(shadow: ShadowRoot): () => void {
     shadow.innerHTML += TEMPLATE;
 
     const canvas = $<HTMLCanvasElement>(shadow, "#gameCanvas");
-    const { ctx, destroy: destroyCanvas } = setupResponsiveCanvas(canvas, CANVAS_W, CANVAS_H, () => render());
+    const { ctx, destroy: destroyCanvas } = setupResponsiveCanvas(canvas, CANVAS_W, CANVAS_H, () => render(), {
+        min: 0.55, max: 1.0, keep: "w",
+        onShape: (_w, h) => {
+            CANVAS_H = h;
+            PLAYER_Y = CANVAS_H - 40;
+            for (const st of stars) st.y = Math.random() * CANVAS_H;
+        },
+    });
     let pausedAt = 0;
     const pause = createPause(shadow, $<HTMLDivElement>(shadow, ".canvas-wrap"), { isActive: () => running, onPause: () => { pausedAt = Date.now(); stopFiring(); }, onResume: () => { invulnerableUntil += Date.now() - pausedAt; } });
     const popupEl = $<HTMLDivElement>(shadow, "#popup");

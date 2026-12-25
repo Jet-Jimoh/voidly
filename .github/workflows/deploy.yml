@@ -27,6 +27,10 @@ jobs:
           cache: npm
       - run: npm ci
       - name: Build
+        env:
+          # The hosted backend's address: repo Settings → Secrets and variables → Actions →
+          # Variables → API_URL (e.g. https://voidly-api.onrender.com). Unset = no backend.
+          VITE_API_URL: ${{ vars.API_URL }}
         run: |
           # A repo named <user>.github.io is served from the domain root; any other repo from /<repo>/.
           REPO="${{ github.event.repository.name }}"

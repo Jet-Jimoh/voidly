@@ -32,6 +32,11 @@ export function showRelated(path: string): () => void {
         const size = Math.floor(Math.min(BIGGEST, (room - GAP * (cols - 1)) / cols));
         const rows = (top: number): number => (size < SMALLEST ? 0 : Math.floor((window.innerHeight - top - GAP) / (size + GAP)));
         const counts = [rows(GAP) * cols, rows(MENU_HEIGHT) * cols];
+        // How far in from each window edge the tiles reach (plus a little air), so a
+        // game that wants to can spread out right up to them. Without tiles, the
+        // usual page margin.
+        const reach = size < SMALLEST ? margin() : Math.min(margin(), GAP * 2 + cols * size + (cols - 1) * GAP + 12);
+        document.documentElement.style.setProperty("--related-edge", `${Math.max(0, Math.floor(reach))}px`);
         const key = `${cols} ${size} ${counts}`;
         if (key === shown) return;
         shown = key;
@@ -48,5 +53,6 @@ export function showRelated(path: string): () => void {
     return () => {
         window.removeEventListener("resize", layout);
         sides.forEach((el) => el.remove());
+        document.documentElement.style.removeProperty("--related-edge");
     };
 }

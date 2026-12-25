@@ -1,7 +1,7 @@
 // The physics world: one car, one track and everything lying around on it.
 // No drawing and no DOM in here, so levels can be test-driven by a script.
 
-import { Box, Chain, Circle, Edge, Polygon, RevoluteJoint, Vec2, WheelJoint, World, type Body, type Contact, type Fixture } from "planck";
+import { Box, Chain, Circle, DistanceJoint, Edge, Polygon, RevoluteJoint, Vec2, WheelJoint, World, type Body, type Contact, type Fixture, type Joint } from "planck";
 import { carById, type CarDef } from "./cars";
 import { buildTrack, type Level } from "./levels";
 import { TRACK_START, type Prop, type Track } from "./track";
@@ -29,6 +29,9 @@ export interface Item {
     off?: number;
     /** How far along a lift is, 0–1. */
     travel?: number;
+    /** Magnet crane: what it's doing, and the cable while it holds the car. */
+    phase?: "wait" | "down" | "lift" | "carry" | "lower" | "done";
+    cable?: Joint | null;
 }
 
 interface Loop { x: number; y: number; r: number; right: Fixture; left: Fixture; passed: boolean }
@@ -73,10 +76,15 @@ export class Sim {
     private fatal = false;
     private bestX = 0;
     private still = 0;
+    /** Top of the bodywork, where the crane's magnet grabs (car coordinates). */
+    readonly roofY: number;
+    /** The car is riding the wind over a fan. */
+    inFan = false;
 
     constructor(readonly level: Level) {
         this.world = new World({ gravity: new Vec2(0, -(level.gravity ?? GRAVITY)), allowSleep: true });
         this.car = carById(level.car ?? "pickup");
+        this.roofY = Math.max(...this.car.hull.flatMap((h) => h.pts.map(([, y]) => y)));
         this.track = buildTrack(level);
         this.coins = this.track.coins.map((c) => ({ ...c, taken: false }));
         this.ground = this.world.createBody();
@@ -212,6 +220,14 @@ export class Sim {
                 add(b);
                 break;
             }
+            case "crane": {
+                // Just the magnet; the gantry is scenery. It never collides, it only holds.
+                const b = w.createBody({ type: "kinematic", position: new Vec2(p.x0, p.y0 + p.h) });
+                b.createFixture({ shape: new Circle(0.3), isSensor: true, filterCategoryBits: CAT.prop, filterMaskBits: 0 });
+                add(b).phase = "wait";
+                break;
+            }
+            case "fan": break; // no body, see drive()
             case "pad": break; // no body, see drive()
         }
     }
@@ -355,6 +371,30 @@ export class Sim {
                 j.setMaxMotorTorque(full * 0.06);
             }
         });
+        if (c.balance && this.grounded) {
+            // One wheel: the rider leans (gas forward, brake back) and fights to
+            // stay upright, but can only push so hard. Tip too far and over you go.
+            const a = ch.getAngle(), spin = ch.getAngularVelocity();
+            const lean = input.gas ? -0.22 : input.reverse ? 0.2 : 0;
+            const push = Math.max(-1, Math.min(1, (lean - a) * 2.2 - spin * 0.45));
+            // Scaled for tipping about the tyre's contact patch, not the body's middle.
+            const reach = this.wheels[0] ? Vec2.distance(ch.getPosition(), this.wheels[0].getPosition()) + c.wheels[0].r : 1.5;
+            ch.applyTorque(push * c.balance * (ch.getInertia() + ch.getMass() * reach * reach));
+        }
+        // Fans: wind pushes up, strongest near the fan, and steadies the bobbing.
+        this.inFan = false;
+        const g = this.level.gravity ?? GRAVITY;
+        // The whole car is lifted by the same amount (no lopsided push that would flip it).
+        const q = ch.getPosition();
+        for (const p of this.track.props) {
+            if (p.t !== "fan") continue;
+            const d = q.y - p.y;
+            if (Math.abs(q.x - p.x) > p.w / 2 || d < 0 || d > p.h) continue;
+            const lift = g * p.power * (1 - d / p.h) - ch.getLinearVelocity().y * 1.0;
+            for (const b of this.carBodies()) b.applyForceToCenter(new Vec2(0, b.getMass() * lift));
+            if (!input.gas && !input.reverse) ch.applyTorque(-ch.getAngularVelocity() * 2 * ch.getInertia());
+            this.inFan = true;
+        }
         if (!this.grounded) {
             // Airborne: gas lifts the nose, reverse drops it.
             const spin = ch.getAngularVelocity(), dir = input.gas ? 1 : input.reverse ? -1 : 0;
@@ -395,12 +435,61 @@ export class Sim {
                 else item.body.setAngularVelocity(0);
                 continue;
             }
+            if (p.t === "crane") { this.runCrane(item, p); continue; }
             if (p.t !== "platform") continue;
             const aboard = Math.abs(car.x - at.x) < p.w / 2 - 0.9 && car.y > at.y && car.y < at.y + 3;
             item.travel = Math.max(0, Math.min(1, (item.travel ?? 0) + (aboard ? 1 : Math.abs(car.x - at.x) < p.w ? 0 : -1) / (p.time * 60)));
             const s = (1 - Math.cos(item.travel * Math.PI)) / 2, body = item.body;
             body.setLinearVelocity(new Vec2((p.x + p.dx * s - at.x) * 12, (p.y + p.dy * s - at.y) * 12));
         }
+    }
+
+    /** Magnet crane: wait for the car to stop on the X, grab, lift, carry, lower, let go. */
+    private runCrane(item: Item, p: Extract<Prop, { t: "crane" }>): void {
+        const hook = item.body, at = hook.getPosition(), car = this.pos, top = p.y0 + p.h;
+        const roof = this.chassis.getWorldPoint(new Vec2(0, this.roofY));
+        let tx = p.x0, ty = top, speed = 3;
+        const letGo = (): void => {
+            if (item.cable) this.world.destroyJoint(item.cable);
+            item.cable = null;
+            item.phase = "done";
+        };
+        if (item.cable && this.status !== "driving") letGo();
+        switch (item.phase) {
+            case "wait":
+                if (this.status === "driving" && Math.abs(car.x - p.x0) < 1.8 && this.speed < 4 && this.grounded) item.phase = "down";
+                break;
+            case "down": {
+                tx = roof.x; ty = roof.y + 0.7; speed = 11;
+                // The magnet's pull holds the car still while it comes down.
+                for (const b of this.carBodies()) { const v = b.getLinearVelocity(); b.setLinearVelocity(new Vec2(v.x * 0.9, v.y)); }
+                if (Math.abs(car.x - p.x0) > 3.4) item.phase = "wait";
+                else if (Math.hypot(at.x - tx, at.y - ty) < 0.15) {
+                    item.cable = this.world.createJoint(new DistanceJoint({ frequencyHz: 3, dampingRatio: 0.7 }, hook, this.chassis, Vec2.clone(at), roof));
+                    item.phase = "lift";
+                    this.fx.push({ kind: "thud", x: at.x, y: at.y, power: 0.4 });
+                }
+                break;
+            }
+            case "lift":
+                speed = 3.5;
+                if (at.y > top - 0.05) item.phase = "carry";
+                break;
+            case "carry":
+                tx = p.x1; speed = 6;
+                if (Math.abs(at.x - p.x1) < 0.05) item.phase = "lower";
+                break;
+            case "lower":
+                tx = p.x1; ty = p.y1 - 10; speed = 2.5;
+                if (this.grounded && car.y < at.y) letGo();
+                break;
+            case "done":
+                tx = p.x1;
+                break;
+        }
+        const dx = tx - at.x, dy = ty - at.y, len = Math.hypot(dx, dy);
+        const v = len > 1e-4 ? Math.min(speed, len * 10) / len : 0;
+        hook.setLinearVelocity(new Vec2(dx * v, dy * v));
     }
 
     private updateItems(): void {

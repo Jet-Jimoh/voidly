@@ -8,8 +8,9 @@ import { createPause } from "../../shared/pause";
 
 const HIGH_SCORE_KEY = "rock-blaster:best-score";
 
-const CANVAS_W = 500;
-const CANVAS_H = 500;
+// Flexible: the wrap-around field reshapes to fit the screen (same area).
+let CANVAS_W = 500;
+let CANVAS_H = 500;
 
 const SHIP_ROTATE_SPEED = 0.06;
 const SHIP_THRUST = 0.15;
@@ -77,7 +78,16 @@ export function mount(shadow: ShadowRoot): () => void {
     shadow.innerHTML += TEMPLATE;
 
     const canvas = $<HTMLCanvasElement>(shadow, "#gameCanvas");
-    const { ctx, destroy: destroyCanvas } = setupResponsiveCanvas(canvas, CANVAS_W, CANVAS_H, () => render());
+    const { ctx, destroy: destroyCanvas } = setupResponsiveCanvas(canvas, CANVAS_W, CANVAS_H, () => render(), {
+        min: 0.6, max: 1.8, keep: "area",
+        onShape: (w, h) => {
+            const kx = w / CANVAS_W, ky = h / CANVAS_H;
+            CANVAS_W = w;
+            CANVAS_H = h;
+            // Keep everything where it was, relative to the field.
+            for (const o of [ship, ...asteroids, ...bullets]) { o.x *= kx; o.y *= ky; }
+        },
+    });
     let pausedAt = 0;
     const pause = createPause(shadow, $<HTMLDivElement>(shadow, ".canvas-wrap"), { isActive: () => running, onPause: () => { pausedAt = Date.now(); stopFiring(); }, onResume: () => { invulnerableUntil += Date.now() - pausedAt; } });
     const popupEl = $<HTMLDivElement>(shadow, "#popup");

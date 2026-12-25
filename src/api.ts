@@ -6,6 +6,13 @@ import { ApiResponse } from "../model/shared.model";
 
 const TOKEN_KEY = "ai-games:auth-token";
 
+/**
+ * Where the API lives. Locally it's "/api" on the same site (Vite proxies it
+ * to the server on :8080). The GitHub Pages build sets VITE_API_URL to the
+ * hosted server (e.g. https://voidly-api.onrender.com), since Pages can't run one.
+ */
+const API_BASE = `${(import.meta.env.VITE_API_URL ?? "").trim().replace(/\/+$/, "")}/api`;
+
 export function getToken(): string | null {
     try {
         return localStorage.getItem(TOKEN_KEY);
@@ -52,7 +59,7 @@ export async function apiFetch<T>(path: string, options: ApiFetchOptions = {}): 
     const body = options.body !== undefined ? JSON.stringify(options.body) : undefined;
     let res: Response;
     try {
-        res = await fetch(`/api${path}`, {
+        res = await fetch(`${API_BASE}${path}`, {
             method: options.method ?? "GET",
             headers,
             body,

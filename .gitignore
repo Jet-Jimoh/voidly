@@ -5,3 +5,5 @@ node_modules/
 deploy/build-versions/
 build/
 dist/
+server/dist/
+server/config/hosting-secrets.txt

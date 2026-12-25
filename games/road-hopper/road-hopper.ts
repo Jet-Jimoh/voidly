@@ -8,12 +8,12 @@ import { createPause } from "../../shared/pause";
 const HIGH_SCORE_KEY = "road-hopper:best-distance";
 
 const COLS = 9;
-const ROWS_AHEAD = 7;
+let ROWS_AHEAD = 7; // flexible: more rows ahead on tall screens
 const ROWS_BEHIND = 3;
 const VISIBLE_ROWS = ROWS_AHEAD + ROWS_BEHIND + 1;
 const CELL = 40;
 const CANVAS_W = COLS * CELL;
-const CANVAS_H = VISIBLE_ROWS * CELL;
+let CANVAS_H = VISIBLE_ROWS * CELL;
 const SWIPE_THRESHOLD = 20;
 
 // Lanes: grass (safe), roads (cars), rivers (ride the logs or stand on lily
@@ -62,7 +62,13 @@ export function mount(shadow: ShadowRoot): () => void {
     shadow.innerHTML += TEMPLATE;
 
     const canvas = $<HTMLCanvasElement>(shadow, "#gameCanvas");
-    const { ctx, destroy: destroyCanvas } = setupResponsiveCanvas(canvas, CANVAS_W, CANVAS_H, () => render());
+    const { ctx, destroy: destroyCanvas } = setupResponsiveCanvas(canvas, CANVAS_W, CANVAS_H, () => render(), {
+        min: 0.42, max: 1.0, keep: "w", step: CELL,
+        onShape: (_w, h) => {
+            CANVAS_H = h;
+            ROWS_AHEAD = Math.max(3, Math.round(h / CELL) - ROWS_BEHIND - 1);
+        },
+    });
     const pause = createPause(shadow, $<HTMLDivElement>(shadow, ".canvas-wrap"), { isActive: () => running });
     const popupEl = $<HTMLDivElement>(shadow, "#popup");
     const popupMessageEl = $<HTMLParagraphElement>(shadow, "#popupMessage");

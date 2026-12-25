@@ -137,6 +137,7 @@ export function mount(shadow: ShadowRoot): () => void {
             open: (i) => i <= progress.unlocked,
             mark: (i) => "★".repeat(progress.stars[i]),
             pick: (i) => { level = i; loadLevel(); start(); },
+            grid: () => { drawLevels(); return levelGrid; },
         },
     });
 

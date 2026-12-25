@@ -13,7 +13,7 @@ import { playSuccess, playFail, playPop } from "../../shared/sound";
 // vents to stay up. Don't touch the ground, a building, a balloon or a
 // bird. Grab stars on the way for a bonus.
 
-const W = 800;
+let W = 800; // flexible: a closer view on phones, a longer one on wide screens
 const H = 450;
 const GROUND = H - 28;
 const PLANE_X = 220;
@@ -42,7 +42,7 @@ const TEMPLATE = `
 export function mount(shadow: ShadowRoot): () => void {
     shadow.innerHTML += TEMPLATE;
     const canvas = $<HTMLCanvasElement>(shadow, "#gameCanvas");
-    const { ctx, destroy: destroyCanvas } = setupResponsiveCanvas(canvas, W, H, () => render());
+    const { ctx, destroy: destroyCanvas } = setupResponsiveCanvas(canvas, W, H, () => render(), { min: 1.55, max: 2.6, keep: "h", onShape: (w) => { W = w; } });
     const pause = createPause(shadow, $<HTMLDivElement>(shadow, ".canvas-wrap"), { isActive: () => running });
     const popup = $<HTMLDivElement>(shadow, "#popup");
     const popupMessage = $<HTMLParagraphElement>(shadow, "#popupMessage");

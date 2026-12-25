@@ -23,6 +23,10 @@ export class SecretManager {
 
     private static loadSecureConfig() {
         const secureFilePath = __dirname + '/secure.config.json';
+        // Hosted servers get their secrets from environment variables instead (see config.ts).
+        if(!fs.existsSync(secureFilePath)) {
+            return {};
+        }
         return JSON.parse(fs.readFileSync(secureFilePath, 'utf8'));
     }
 }

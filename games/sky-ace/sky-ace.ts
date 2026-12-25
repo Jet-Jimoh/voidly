@@ -17,8 +17,9 @@ import { shadeColor, texture } from "../../shared/realism";
 // the ground. Downed planes drop coins that fly to you on their own; spend
 // them in the hangar on upgrades that carry over between flights.
 
-const W = 800;
-const H = 450;
+// Flexible view: reshaped to fit the screen (see FlexShape).
+let W = 800;
+let H = 450;
 export const WORLD_W = 2400;
 export const GROUND_Y = 415;
 export const CEILING = 28;
@@ -628,7 +629,7 @@ export function mount(shadow: ShadowRoot): () => void {
     shadow.innerHTML += TEMPLATE;
 
     const canvas = $<HTMLCanvasElement>(shadow, "#gameCanvas");
-    const { ctx, destroy: destroyCanvas } = setupResponsiveCanvas(canvas, W, H, () => render());
+    const { ctx, destroy: destroyCanvas } = setupResponsiveCanvas(canvas, W, H, () => render(), { min: 1.55, max: 2.4, keep: "h", onShape: (w, h) => { W = w; H = h; } });
     const pause = createPause(shadow, $<HTMLDivElement>(shadow, ".canvas-wrap"), { isActive: () => playing });
     const scoreLineEl = $<HTMLParagraphElement>(shadow, "#scoreLine");
     const popupEl = $<HTMLDivElement>(shadow, "#popup");

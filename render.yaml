@@ -1,0 +1,36 @@
+# Render Blueprint for the Voidly API server (server/).
+# In Render: New → Blueprint → pick this repo. It asks for the values marked
+# "sync: false" (never put real secrets in this file: it's public).
+services:
+  - type: web
+    name: voidly-api
+    runtime: node
+    plan: free
+    rootDir: server
+    buildCommand: npm install && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: ENVIRONMENT
+        value: release
+      - key: LOG
+        value: "1"
+      # The site allowed to call the API (no path, no trailing slash).
+      - key: ALLOWED_ORIGINS
+        value: https://jet-jimoh.github.io
+      - key: MONGO_DB
+        value: voidly
+      # MongoDB Atlas: the cluster host, e.g. cluster0.abcde.mongodb.net
+      - key: MONGO_HOST
+        sync: false
+      - key: MONGO_USER
+        sync: false
+      - key: MONGO_PASSWORD
+        sync: false
+      # From server/config/hosting-secrets.txt (run: node server/scripts/make-secrets.cjs)
+      - key: APP_API_SECRET
+        sync: false
+      - key: JWT_PRIVATE_KEY
+        sync: false
+      - key: JWT_PUBLIC_KEY
+        sync: false

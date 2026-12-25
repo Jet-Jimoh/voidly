@@ -34,6 +34,8 @@ const GAMES_WITH_PROGRESS: Record<string, string[]> = {
     "/retro-football": ["retro-football", "gridiron-drive"],
     "/mini-golf": ["mini-golf"],
     "/pong": ["pong"],
+    "/world-guesser": ["world-guesser"],
+    "/globe-glow": ["globe-glow"],
     "/pool": ["pool"],
     "/reversi": ["reversi"],
     "/shuffle-soccer": ["shuffle-soccer"],

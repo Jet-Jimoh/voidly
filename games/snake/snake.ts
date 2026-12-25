@@ -12,8 +12,8 @@ interface Point {
 }
 
 const HIGH_SCORE_KEY = "snake:best-score";
-const CANVAS_W = 700;
-const CANVAS_H = 500;
+let CANVAS_W = 700;
+let CANVAS_H = 500; // flexible: the board gains or loses rows to fit the screen
 
 const TEMPLATE = `
 <div class="page-shell">
@@ -34,7 +34,14 @@ export function mount(shadow: ShadowRoot): () => void {
     shadow.innerHTML += TEMPLATE;
 
     const canvas = $<HTMLCanvasElement>(shadow, "#gameCanvas");
-    const { ctx, destroy: destroyCanvas } = setupResponsiveCanvas(canvas, CANVAS_W, CANVAS_H, () => redraw());
+    const { ctx, destroy: destroyCanvas } = setupResponsiveCanvas(canvas, CANVAS_W, CANVAS_H, () => redraw(), {
+        min: 0.62, max: 1.9, keep: "w", step: 20,
+        onShape: (_w, h) => {
+            CANVAS_H = h;
+            if (!gameRunning) snake = createStartSnake();
+            if (apple.y >= CANVAS_H) apple = getRandomApple();
+        },
+    });
     const pause = createPause(shadow, $<HTMLDivElement>(shadow, ".canvas-wrap"), { isActive: () => gameRunning });
     const scoreEl = $<HTMLParagraphElement>(shadow, "#score");
     const highScoreEl = $<HTMLParagraphElement>(shadow, "#highScore");
@@ -53,7 +60,7 @@ export function mount(shadow: ShadowRoot): () => void {
     let gameInterval: ReturnType<typeof setInterval> | null = null;
 
     function createStartSnake(): Point[] {
-        const head: Point = { x: 340, y: 240 };
+        const head: Point = { x: 340, y: Math.floor(CANVAS_H / 2 / gridSize) * gridSize };
         return Array.from({ length: START_TAIL_LENGTH + 1 }, (_, i) => ({ x: head.x - i * gridSize, y: head.y }));
     }
 

@@ -2,6 +2,13 @@
   "name": "api-server",
   "version": "1.0.0",
   "private": true,
+  "scripts": {
+    "build": "tsc -p . --outDir dist",
+    "start": "node dist/server/app.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
   "dependencies": {
     "bcrypt": "^6.0.0",
     "core-js": "^2.5.4",

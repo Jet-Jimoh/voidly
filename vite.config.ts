@@ -57,6 +57,9 @@ export default defineConfig({
                 navigateFallback: `${base}index.html`,
                 // Never answer API calls with the cached app shell.
                 navigateFallbackDenylist: [/\/api\//],
+                // The whole arcade is one script (over 2 MiB, the default limit, since
+                // the world map arrived); it must still be cached to play offline.
+                maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
             },
         }),
     ],

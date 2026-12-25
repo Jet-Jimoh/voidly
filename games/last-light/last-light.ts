@@ -16,8 +16,9 @@ import { texture } from "../../shared/realism";
 // arrives at 3:20, and the Hollow King at 6:40; beat it to see the dawn.
 // Gold you pick up buys permanent upgrades between runs.
 
-const CANVAS_W = 800;
-const CANVAS_H = 500;
+// Flexible view: reshaped to fit the screen (see FlexShape).
+let CANVAS_W = 800;
+let CANVAS_H = 500;
 // The whole night runs at 1.5x: 90 simulation steps per second. Spawn and
 // difficulty pacing count in "game" units of 60 steps; the on-screen clock
 // shows real time (90 steps a second), so the night ends at 6:40.
@@ -119,7 +120,7 @@ export function mount(shadow: ShadowRoot): () => void {
     shadow.innerHTML += TEMPLATE;
 
     const canvas = $<HTMLCanvasElement>(shadow, "#gameCanvas");
-    const { ctx, destroy: destroyCanvas } = setupResponsiveCanvas(canvas, CANVAS_W, CANVAS_H, () => render());
+    const { ctx, destroy: destroyCanvas } = setupResponsiveCanvas(canvas, CANVAS_W, CANVAS_H, () => render(), { min: 0.55, max: 2.1, keep: "area", onShape: (w, h) => { CANVAS_W = w; CANVAS_H = h; } });
     const wrap = $<HTMLDivElement>(shadow, ".canvas-wrap");
     const statusEl = $<HTMLParagraphElement>(shadow, "#statusLine");
     const popupEl = $<HTMLDivElement>(shadow, "#popup");

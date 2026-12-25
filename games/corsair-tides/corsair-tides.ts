@@ -12,8 +12,9 @@ import { createUpgradeShop, showWalletIn, loadProgress, saveProgress, levelOf, a
 // fight rival pirates and the navy, buy bigger ships. Every ship sunk raises
 // your infamy; at 12 the Dread Galleon comes hunting — sink it to win.
 
-const W = 800;
-const H = 480;
+// Flexible view: reshaped to fit the screen (see FlexShape).
+let W = 800;
+let H = 480;
 const WW = 2400;
 const WH = 1600;
 const LC = 16; // land-mask cell
@@ -101,7 +102,7 @@ const angDiff = (a: number, b: number): number => Math.atan2(Math.sin(b - a), Ma
 export function mount(shadow: ShadowRoot): () => void {
     shadow.innerHTML += TEMPLATE;
     const canvas = $<HTMLCanvasElement>(shadow, "#gameCanvas");
-    const { ctx, destroy: destroyCanvas } = setupResponsiveCanvas(canvas, W, H, () => render());
+    const { ctx, destroy: destroyCanvas } = setupResponsiveCanvas(canvas, W, H, () => render(), { min: 0.6, max: 2.1, keep: "area", onShape: (w, h) => { W = w; H = h; } });
     const wrap = $<HTMLDivElement>(shadow, ".canvas-wrap");
     const pause = createPause(shadow, wrap, { isActive: () => running && !docked });
     const popupEl = $<HTMLDivElement>(shadow, "#popup");

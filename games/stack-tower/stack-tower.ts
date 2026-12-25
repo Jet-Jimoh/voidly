@@ -12,7 +12,7 @@ import { playSuccess, playFail, playPop } from "../../shared/sound";
 // and a run of them grows it back. Miss completely and it's over.
 
 const W = 480;
-const H = 720;
+let H = 720; // flexible: taller or shorter view of the tower
 const LAYER = 22;
 const START = 150;
 const ISO_X = 0.866;
@@ -42,7 +42,7 @@ const TEMPLATE = `
 export function mount(shadow: ShadowRoot): () => void {
     shadow.innerHTML += TEMPLATE;
     const canvas = $<HTMLCanvasElement>(shadow, "#gameCanvas");
-    const { ctx, destroy: destroyCanvas } = setupResponsiveCanvas(canvas, W, H, () => render());
+    const { ctx, destroy: destroyCanvas } = setupResponsiveCanvas(canvas, W, H, () => render(), { min: 0.45, max: 1.5, keep: "w", onShape: (_w, h) => { H = h; } });
     const pause = createPause(shadow, $<HTMLDivElement>(shadow, ".canvas-wrap"), { isActive: () => running });
     const popup = $<HTMLDivElement>(shadow, "#popup");
     const popupMessage = $<HTMLParagraphElement>(shadow, "#popupMessage");

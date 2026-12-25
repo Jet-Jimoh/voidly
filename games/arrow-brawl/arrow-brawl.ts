@@ -6,7 +6,7 @@ import { playSuccess, playFail, playPop, playThud, playBoom } from "../../shared
 import { createPause } from "../../shared/pause";
 import {
     W, H, GRAV, HEAD, CHEST, PELVIS, BOW, STRING, STICKS, HEAD_R,
-    type Fighter, type Platform, makeFighter, stepFighter, knockDown, kill, getUp, shove, arrowHit, isRagdoll, fellOff,
+    type Fighter, type Platform, makeFighter, stepFighter, knockDown, kill, getUp, shove, arrowHit, isRagdoll, fellOff, bounceOff, bounceOffFighter, separateFighters,
 } from "./fighter";
 
 // Arrow Brawl. You're a floppy stick archer holding the left of the field
@@ -751,6 +751,8 @@ export function mount(shadow: ShadowRoot): () => void {
             }
         }
         foes.forEach(stepFoe);
+        // Nobody walks or falls through anybody else.
+        separateFighters([player, ...foes]);
         for (const a of arrows) stepArrow(a);
         arrows = arrows.filter((a) => !a.dead);
         if (arrows.length > 220) arrows.splice(0, arrows.length - 220);
@@ -760,13 +762,18 @@ export function mount(shadow: ShadowRoot): () => void {
             const r = Math.random();
             apples.push({ x: 300 + Math.random() * 300, y: H + 20, vx: (Math.random() - 0.5) * 3 * APPLE_PACE, vy: (-12.5 - Math.random() * 2.5) * APPLE_PACE, kind: r < 0.12 ? "gold" : r < 0.5 ? "green" : "red" });
         }
-        for (const a of apples) { a.vy += 0.16 * APPLE_PACE * APPLE_PACE; a.x += a.vx; a.y += a.vy; }
+        for (const a of apples) {
+            a.vy += 0.16 * APPLE_PACE * APPLE_PACE; a.x += a.vx; a.y += a.vy;
+            // Apples knock against islands and archers like everything else.
+            bounceOff(a, 11, plats, 0.5);
+            for (const f of [player, ...foes]) bounceOffFighter(a, 11, f);
+        }
         apples = apples.filter((a) => a.y < H + 40);
         for (const p of particles) { p.vy += p.grav; p.x += p.vx; p.y += p.vy; p.life--; }
         particles = particles.filter((p) => p.life > 0);
         for (const p of props) {
             p.vy += GRAV * 1.2; p.x += p.vx; p.y += p.vy; p.a += p.va; p.life--;
-            for (const c of plats) if (p.vy > 0 && p.x > c.x && p.x < c.x + c.w && p.y > c.top - 4 && p.y < c.top + 10) { p.y = c.top - 4; p.vy = -p.vy * 0.3; p.vx *= 0.6; p.va *= 0.5; }
+            if (bounceOff(p, 4, plats, 0.3)) { p.vx *= 0.8; p.va *= 0.6; }
         }
         props = props.filter((p) => p.life > 0 && p.y < H + 40);
         floaters = floaters.filter((f) => ++f.t < 70);

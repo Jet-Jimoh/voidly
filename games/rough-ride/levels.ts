@@ -83,6 +83,10 @@ export const LEVELS: Level[] = [
         },
     },
     {
+        name: "One Wheel", world: "meadow", par: 16, car: "unicycle", tip: "Special car: a unicycle. → leans forward, ← leans back. Don't tip over!",
+        build: (t) => t.flat(3).bumps(2, 3, 0.35).curve(5, 1).curve(5, -1).bumps(2, 2.5, 0.4).flat(2).bridge(6).flat(1).bumps(1, 2.4, 0.45).flat(2),
+    },
+    {
         name: "Loop the Loop", world: "canyon", par: 19, tip: "Hit the arrows flat out and don't let go!",
         build: (t) => t.hills(2, 10, 1.6).flat(8).boost(4).loop(3.6).flat(6).kick(6, 1.6).arc(8, 1.3).gap(8, 0).land(9, -1.6).flat(7).boost(5).loop(4.6).flat(5).hills(2, 9, 1.6),
     },
@@ -128,6 +132,10 @@ export const LEVELS: Level[] = [
     {
         name: "Tower Topple", world: "canyon", par: 17, tip: "Knock the towers down. Watch out for the red ones.",
         build: (t) => t.flat(4).boxes(1, 6).flat(11).curve(8, 2).boxes(2, 5).flat(10).seesaw(9).flat(4).boxes(1, 4).boxes(1, 1, "tnt", 0.8, 0.8, 4).flat(14).kick(6, 1.5).arc(7, 1.2).gap(7, -0.8).land(8, -2).boxes(3, 5).flat(13).bumps(3, 4, 0.5),
+    },
+    {
+        name: "Wobble Walk", world: "canyon", par: 17, car: "unicycle", tip: "Special car: the unicycle again. Slow and steady over the wobbly bits.",
+        build: (t) => t.flat(3).bridge(8).bumps(2, 2.5, 0.4).curve(5, 1.2).flat(1).curve(5, -1.2).bumps(2, 2.4, 0.5).flat(1).bumps(2, 2.5, 0.45).curve(4, -0.8).flat(3),
     },
     {
         name: "Black Ice", world: "frost", par: 19, tip: "No grip on blue ice. Carry your speed.",
@@ -200,6 +208,14 @@ export const LEVELS: Level[] = [
     {
         name: "Wheelie Works", world: "works", par: 25, car: "bike", tip: "Special car: the dirt bike. Go easy on the gas.",
         build: (t) => t.bumps(4, 3.5, 0.55).steps(5, 3, 0.45).flat(4).kick(6, 2).arc(9, 1.8).gap(9, -0.5).land(9, -2.6).flat(5).seesaw(7).flat(5).kick(6, 2.4).arc(11, 2).gap(11, -0.5).land(10, -2.8).bumps(3, 4, 0.6).curve(8, 3).flat(2).kick(5, 1.5).arc(9, 2).gap(9, -2).land(9, -3),
+    },
+    {
+        name: "Contraption Alley", world: "works", par: 27, tip: "Stop on the X and the crane lifts you. Fans float you across. Hold on!",
+        build: (t) => t.flat(5).crane(9).flat(9).fans(13, 0.5, 3).flat(8).cannon(15, 10).gap(19, 0).land(6, -1).flat(14).lift(10, 3, 7).flat(5).drawbridge(9).flat(6),
+    },
+    {
+        name: "Fan Club", world: "works", par: 32, tip: "Hit the fan pits with some speed and glide. Wait on the X for the crane.",
+        build: (t) => t.flat(8).fans(11, 0, 2).flat(6).fans(17, 1, 3).flat(28).crane(10, 1.5).flat(7).fans(21, -1, 4).flat(20).crane(12).flat(6),
     },
     {
         name: "Rocket Canyon", world: "void", par: 16, car: "rocket", tip: "Special car: the rocket car. Hold SPACE to fly the big gaps.",

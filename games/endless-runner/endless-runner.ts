@@ -20,7 +20,7 @@ import { createPause } from "../../shared/pause";
 // across floating sky bridges, slide under laser gates and hover drones,
 // grab coins. One hit or one fall ends the run.
 
-const CANVAS_W = 800;
+let CANVAS_W = 800; // flexible: a closer view on phones, a longer one on wide screens
 const CANVAS_H = 400;
 const GROUND_Y = 330;
 
@@ -112,7 +112,7 @@ export function mount(shadow: ShadowRoot): () => void {
     shadow.innerHTML += TEMPLATE;
 
     const canvas = $<HTMLCanvasElement>(shadow, "#gameCanvas");
-    const { ctx, destroy: destroyCanvas } = setupResponsiveCanvas(canvas, CANVAS_W, CANVAS_H, () => render());
+    const { ctx, destroy: destroyCanvas } = setupResponsiveCanvas(canvas, CANVAS_W, CANVAS_H, () => render(), { min: 1.75, max: 2.8, keep: "h", onShape: (w) => { CANVAS_W = w; } });
     const pause = createPause(shadow, $<HTMLDivElement>(shadow, ".canvas-wrap"), { isActive: () => running });
     const scoreLineEl = $<HTMLParagraphElement>(shadow, "#scoreLine");
     const popupEl = $<HTMLDivElement>(shadow, "#popup");

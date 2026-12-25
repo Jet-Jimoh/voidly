@@ -13,8 +13,14 @@ import { Injector } from '../config/bootstrap';
 
 import * as fs from 'fs';
 import { Common } from '../../utility/common';
-const API_SECRET_PRIVATE  = fs.readFileSync(__dirname + '/../config/app_secret_private.pem', 'utf8');
-const API_SECRET_PUBLIC  = fs.readFileSync(__dirname + '/../config/app_secret_public.pem', 'utf8');
+// Token signing keys: from the host's environment variables when hosted (one-line
+// values with "\n" for line breaks), otherwise from the local .pem files.
+const loadKey = (envName: string, file: string): string => {
+    const value = process.env[envName];
+    return value ? value.replace(/\\n/g, '\n') : fs.readFileSync(__dirname + '/../config/' + file, 'utf8');
+};
+const API_SECRET_PRIVATE = loadKey('JWT_PRIVATE_KEY', 'app_secret_private.pem');
+const API_SECRET_PUBLIC = loadKey('JWT_PUBLIC_KEY', 'app_secret_public.pem');
 
 import { UAParser } from 'ua-parser-js';
 

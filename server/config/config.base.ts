@@ -57,4 +57,7 @@ export class BaseConfig {
     }
 
     static SERVERLESS = false;
+
+    /** Websites allowed to call the API from a browser (CORS). Empty = any. */
+    static ALLOWED_ORIGINS: string[] = [];
 }

@@ -48,6 +48,31 @@ export function setConfig(_argv: string[]) {
         }
     }
 
+    // Plain environment variables, for hosts like Render where secrets are set in
+    // the dashboard instead of uploading secure.config.json and .pem files.
+    const env = process.env;
+    if(env.PORT) {
+        Config.SERVER_PORT = Number(env.PORT);
+    }
+    if(env.APP_API_SECRET) {
+        Config.APP_API_SECRET = env.APP_API_SECRET;
+    }
+    if(env.MONGO_HOST) {
+        // e.g. cluster0.abcde.mongodb.net (Atlas) or 127.0.0.1:27017
+        const mongo = { ip: env.MONGO_HOST, db: env.MONGO_DB || 'voidly', user: env.MONGO_USER || '', password: env.MONGO_PASSWORD || '' };
+        const connections: any = {};
+        for(const key in Config.MONGO_CONNECTIONS) {
+            connections[key] = { ...mongo };
+        }
+        Config.MONGO_CONNECTIONS = <any>connections;
+    }
+    if(env.ALLOWED_ORIGINS) {
+        Config.ALLOWED_ORIGINS = env.ALLOWED_ORIGINS.split(',').map((o: string) => o.trim().replace(/\/$/, '')).filter(Boolean);
+    }
+    if(env.LOG === '1') {
+        Config.FORCE_ENABLE_CONSOLE_LOG = true;
+    }
+
     if((Config.ENVIRONMENT === 'release' || Config.ENVIRONMENT === 'demo') && !Config.FORCE_ENABLE_CONSOLE_LOG) {
         // eslint-disable-next-line @typescript-eslint/no-empty-function
         console.log = () => {};

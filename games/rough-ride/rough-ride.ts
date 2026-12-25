@@ -85,6 +85,7 @@ export function mount(shadow: ShadowRoot): () => void {
             open: (i) => i <= unlocked(),
             mark: (i) => { const st = results[LEVELS[i].name]?.stars ?? 0; return "★".repeat([STAR.finish, STAR.coins, STAR.time].filter((f) => st & f).length); },
             pick: (i) => { stop(); index = i; nextLevel = false; start(); },
+            grid: () => { drawGrid(); return gridEl; },
         },
     });
     const popupEl = $<HTMLDivElement>(shadow, "#popup");

@@ -16,7 +16,7 @@ import { texture } from "../../shared/realism";
 // you, the run is over.
 
 const W = 420;
-const H = 680;
+let H = 680; // flexible: see more or less of the slope ahead
 const RIDER_Y = 250; // where the rider sits on screen
 const HIGH_SCORE_KEY = "snowboard-down:best-score";
 const MAX_HEADING = 1.25;
@@ -46,7 +46,7 @@ const TEMPLATE = `
 export function mount(shadow: ShadowRoot): () => void {
     shadow.innerHTML += TEMPLATE;
     const canvas = $<HTMLCanvasElement>(shadow, "#gameCanvas");
-    const { ctx, destroy: destroyCanvas } = setupResponsiveCanvas(canvas, W, H, () => render());
+    const { ctx, destroy: destroyCanvas } = setupResponsiveCanvas(canvas, W, H, () => render(), { min: 0.45, max: 0.9, keep: "w", onShape: (_w, h) => { H = h; } });
     const pause = createPause(shadow, $<HTMLDivElement>(shadow, ".canvas-wrap"), { isActive: () => running });
     const popup = $<HTMLDivElement>(shadow, "#popup");
     const popupMessage = $<HTMLParagraphElement>(shadow, "#popupMessage");

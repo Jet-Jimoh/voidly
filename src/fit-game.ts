@@ -15,6 +15,36 @@ const BOTTOM_GAP = 16;
 // toward the fit, so the whole page fits the window without scrolling —
 // but the board never gets squeezed below this share of the window height.
 const MIN_BOARD_SHARE = 0.45;
+// Short landscape screens (phones on their side): the board takes the full
+// height on the left and everything else moves into a column beside it.
+const SIDE_MAX_HEIGHT = 640;
+const SIDE_COL = 230;
+const SIDE_GAP = 14;
+const SIDE_CSS = `
+.page-shell.fit-side {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) ${SIDE_COL}px;
+    grid-auto-flow: row dense;
+    column-gap: ${SIDE_GAP}px;
+    align-items: start;
+    align-content: start;
+    width: 100%;
+}
+.page-shell.fit-side > * { grid-column: 2; margin-top: 0; margin-bottom: 6px; max-width: 100%; min-width: 0; overflow-wrap: anywhere; }
+.page-shell.fit-side > :not([data-fit-main]) { flex-wrap: wrap; }
+.page-shell.fit-side > [data-fit-main] { grid-column: 1; grid-row: 1 / span 40; margin: 0; justify-self: end; align-self: start; }
+.page-shell.fit-side > h1 { font-size: 1.25rem; margin: 2px 0 4px; text-align: center; }
+.page-shell.fit-side > p { font-size: 0.78rem; text-align: center; }
+.page-shell.fit-side > .controls-row, .page-shell.fit-side > div { justify-content: center; }
+`;
+
+/** Shape-changing canvas inside the play area (see FlexShape in shared/canvas-theme.ts). */
+function flexCanvas(target: HTMLElement): { el: HTMLCanvasElement; min: number; max: number } | null {
+    const el = target.matches("canvas[data-flex]") ? (target as HTMLCanvasElement) : target.querySelector<HTMLCanvasElement>("canvas[data-flex]");
+    if (!el) return null;
+    const [min, max] = (el.dataset.flex ?? "").split(" ").map(Number);
+    return min > 0 && max > 0 ? { el, min, max } : null;
+}
 
 function hasAspect(el: Element): boolean {
     const ar = getComputedStyle(el).aspectRatio;
@@ -28,7 +58,7 @@ function findPlayArea(shadow: ShadowRoot): HTMLElement | null {
     const candidates = [...shell.querySelectorAll<HTMLElement>("*")].filter((el) => {
         if (!hasAspect(el)) return false;
         const r = el.getBoundingClientRect();
-        return r.width > 120 && r.height > 80;
+        return r.width > 60 && r.height > 60;
     });
     if (!candidates.length) return null;
     const area = (el: HTMLElement): number => el.offsetWidth * el.offsetHeight;
@@ -51,10 +81,24 @@ export function fitGameArea(shadow: ShadowRoot): () => void {
     let ratio = 1;
     let lastWidth = -1;
     let frame = 0;
+    let mainChild: HTMLElement | null = null;
+    let shapeSent = 0;
+    let sideFailed = false;
+    if (!shadow.querySelector("style[data-fit-side]")) {
+        const st = document.createElement("style");
+        st.dataset.fitSide = "";
+        st.textContent = SIDE_CSS;
+        shadow.appendChild(st);
+    }
 
     function locate(): void {
         target = findPlayArea(shadow);
         if (!target) return;
+        const shell = shadow.querySelector<HTMLElement>(".page-shell");
+        mainChild?.removeAttribute("data-fit-main");
+        mainChild = target;
+        while (mainChild.parentElement && mainChild.parentElement !== shell) mainChild = mainChild.parentElement;
+        if (mainChild.parentElement !== shell) mainChild = null;
         // Measure the natural shape before we touch it.
         target.style.removeProperty("width");
         target.style.removeProperty("max-width");
@@ -69,8 +113,28 @@ export function fitGameArea(shadow: ShadowRoot): () => void {
         // Measure at full size, then (re)apply the whole-page fallback at the end.
         shell.style.removeProperty("zoom");
         if (!target || !target.isConnected) locate();
-        if (target) fitBoard(shell, target);
+        const side = !sideFailed && !!target && !!mainChild && window.innerWidth > window.innerHeight && window.innerHeight < SIDE_MAX_HEIGHT && window.innerWidth >= 520;
+        layout(shell, side);
+        // The side column didn't fit (too many controls, or too wide): go back
+        // to the stacked layout for this game until the window changes.
+        if (side && overflowing(shell)) {
+            sideFailed = true;
+            shell.style.removeProperty("zoom");
+            lastWidth = -1;
+            layout(shell, false);
+        }
+    }
+
+    function layout(shell: HTMLElement, side: boolean): void {
+        shell.classList.toggle("fit-side", side);
+        if (mainChild) mainChild.toggleAttribute("data-fit-main", side);
+        if (target) fitBoard(shell, target, side);
         fitPage(shell);
+    }
+
+    function overflowing(shell: HTMLElement): boolean {
+        const host = (shell.getRootNode() as ShadowRoot).host as HTMLElement | undefined;
+        return !!host && (host.scrollHeight > host.clientHeight + 2 || host.scrollWidth > host.clientWidth + 2);
     }
 
     /**
@@ -93,17 +157,31 @@ export function fitGameArea(shadow: ShadowRoot): () => void {
         }
     }
 
-    function fitBoard(shell: HTMLElement, target: HTMLElement): void {
+    function fitBoard(shell: HTMLElement, target: HTMLElement, side: boolean): void {
         const container = target.parentElement;
         if (!container) return;
         const cs = getComputedStyle(container);
-        const containerWidth = container.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+        let containerWidth = container.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+        if (side && container === shell) containerWidth -= SIDE_COL + SIDE_GAP;
         const landscape = window.innerWidth > window.innerHeight;
-        // Room left for the play area: the window minus everything above and below it.
+        // Room left for the play area: the window minus everything above and below it
+        // (beside it, in the side layout, nothing is above or below).
         const tr = target.getBoundingClientRect(), sr = shell.getBoundingClientRect();
-        const above = tr.top + window.scrollY;
-        const below = Math.max(0, sr.bottom - tr.bottom);
+        const above = side ? sr.top + window.scrollY : tr.top + window.scrollY;
+        const below = side ? 0 : Math.max(0, sr.bottom - tr.bottom);
         const availHeight = Math.max(window.innerHeight * MIN_BOARD_SHARE, window.innerHeight - above - below - BOTTOM_GAP);
+        // A shape-changing canvas takes whatever shape fills the space best.
+        const fc = flexCanvas(target);
+        if (fc) {
+            const extra = Math.max(0, tr.height - fc.el.getBoundingClientRect().height); // anything else in the wrapper
+            const want = Math.min(fc.max, Math.max(fc.min, containerWidth / Math.max(100, availHeight - extra)));
+            if (Math.abs(want - shapeSent) > 0.01) {
+                shapeSent = want;
+                fc.el.style.aspectRatio = String(want);
+                fc.el.dispatchEvent(new CustomEvent("voidly-shape", { detail: want }));
+            }
+            ratio = containerWidth / Math.max(1, containerWidth / want + extra);
+        }
         let width: number;
         if (landscape) {
             // Fit to the height; width follows the game's shape.
@@ -124,6 +202,7 @@ export function fitGameArea(shadow: ShadowRoot): () => void {
     };
     const onResize = (): void => {
         lastWidth = -1;
+        sideFailed = false;
         schedule();
     };
 

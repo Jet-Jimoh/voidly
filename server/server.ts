@@ -18,6 +18,11 @@ export class Server {
     constructor(private router: BaseRouter, hasStaticContent: boolean = true) {
         this.app = express();
 
+        // Lets the host (and you) check the server is up, and whether the database is connected yet.
+        this.app.get('/api/health', (_req, res) => {
+            res.json({ ok: true, ready: !!this.routesInitialized });
+        });
+
         if(hasStaticContent) {
             this.initStatic();
         }
@@ -29,6 +34,10 @@ export class Server {
             SecretManager.init().then(()=> {
                 this.initDB().then(() => {
                     this.initRoutes();
+                    console.log('database connected, routes ready');
+                }).catch((err) => {
+                    // Without this the server sits there answering nothing; say why.
+                    console.error('could not connect to the database:', err && err.message);
                 });
             });
 
@@ -49,7 +58,8 @@ export class Server {
 
     private initRoutes() {
         if(!this.routesInitialized) {
-            this.app.use(cors({ exposedHeaders: [UserHeaderKey.Authorization, UserHeaderKey.AppAuthorization, UserHeaderKey.CacheVersionId, UserHeaderKey.RateLimiter] }));
+            const origins = Config.ALLOWED_ORIGINS;
+            this.app.use(cors({ origin: origins.length ? origins : true, exposedHeaders: [UserHeaderKey.Authorization, UserHeaderKey.AppAuthorization, UserHeaderKey.CacheVersionId, UserHeaderKey.RateLimiter] }));
 
             this.router.init().forEach((route) => {
                 this.app.use(route.path, (<BaseController>Injector.get(route.controller)).getRouter(route.path));

@@ -7,7 +7,7 @@ import { createPause } from "../../shared/pause";
 
 const HIGH_SCORE_KEY = "sky-dodger:best-score";
 
-const CANVAS_W = 400;
+let CANVAS_W = 400; // flexible: you see further ahead on wide screens
 const CANVAS_H = 600;
 const GRAVITY = 0.35;
 const FLAP_VELOCITY = -6.5;
@@ -46,7 +46,7 @@ export function mount(shadow: ShadowRoot): () => void {
     shadow.innerHTML += TEMPLATE;
 
     const canvas = $<HTMLCanvasElement>(shadow, "#gameCanvas");
-    const { ctx, destroy: destroyCanvas } = setupResponsiveCanvas(canvas, CANVAS_W, CANVAS_H, () => render());
+    const { ctx, destroy: destroyCanvas } = setupResponsiveCanvas(canvas, CANVAS_W, CANVAS_H, () => render(), { min: 0.58, max: 1.8, keep: "h", onShape: (w) => { CANVAS_W = w; } });
     const pause = createPause(shadow, $<HTMLDivElement>(shadow, ".canvas-wrap"), { isActive: () => running });
     const popupEl = $<HTMLDivElement>(shadow, "#popup");
     const popupMessageEl = $<HTMLParagraphElement>(shadow, "#popupMessage");

@@ -52,7 +52,7 @@ function block(ctx: Ctx, x0: number, y0: number, x1: number, y1: number, r: numb
 
 // --- Cars --------------------------------------------------------------------
 
-const PAINT: Record<CarId, string> = { pickup: "#ef4444", bike: "#22c55e", hauler: "#3b82f6", monster: "#a855f7", rocket: "#f59e0b", hotrod: "#0ea5e9", bus: "#facc15", tank: "#65a30d", limo: "#111827", house: "#fde68a", cart: "#cbd5e1", trike: "#e11d48", couch: "#7c3aed", moon: "#e5e7eb" };
+const PAINT: Record<CarId, string> = { pickup: "#ef4444", bike: "#22c55e", hauler: "#3b82f6", monster: "#a855f7", rocket: "#f59e0b", hotrod: "#0ea5e9", bus: "#facc15", tank: "#65a30d", limo: "#111827", house: "#fde68a", cart: "#cbd5e1", trike: "#e11d48", couch: "#7c3aed", moon: "#e5e7eb", unicycle: "#f43f5e" };
 
 function drawWheel(ctx: Ctx, r: number, chunky: boolean): void {
     if (chunky) {
@@ -260,6 +260,33 @@ function drawHull(ctx: Ctx, id: CarId): void {
             ctx.fillStyle = "#5b21b6";
             for (const x of [-0.4, 0.4]) ctx.fillRect(x, 0.24, 0.04, 0.18);
             break;
+        case "unicycle":
+            // Seat post and the rider, arms out for balance.
+            ctx.strokeStyle = INK;
+            ctx.lineCap = "round";
+            ctx.lineWidth = 0.09;
+            ctx.beginPath();
+            ctx.moveTo(0, -1.0); ctx.lineTo(0, -0.42);
+            ctx.stroke();
+            ctx.strokeStyle = "#1e3a8a";
+            ctx.lineWidth = 0.13;
+            ctx.beginPath();
+            ctx.moveTo(0.04, -0.4); ctx.lineTo(0.22, -0.72); ctx.lineTo(0.12, -1.02);
+            ctx.moveTo(-0.04, -0.4); ctx.lineTo(-0.2, -0.78); ctx.lineTo(-0.1, -1.0);
+            ctx.stroke();
+            block(ctx, -0.24, -0.5, 0.24, -0.36, 0.06, "#1f2937", 0.04);
+            block(ctx, -0.2, -0.38, 0.2, 0.74, 0.14, paint);
+            ctx.fillStyle = "#fff7ed";
+            ctx.fillRect(-0.2, 0.1, 0.4, 0.1);
+            ctx.strokeStyle = paint;
+            ctx.lineWidth = 0.12;
+            ctx.beginPath();
+            ctx.moveTo(0.1, 0.58); ctx.lineTo(0.42, 0.62); ctx.lineTo(0.72, 0.78);
+            ctx.moveTo(-0.1, 0.58); ctx.lineTo(-0.42, 0.5); ctx.lineTo(-0.7, 0.36);
+            ctx.stroke();
+            disc(ctx, 0.74, 0.8, 0.07, "#fcd9b6", 0.03);
+            disc(ctx, -0.72, 0.34, 0.07, "#fcd9b6", 0.03);
+            break;
         case "moon":
             ctx.strokeStyle = "#94a3b8";
             ctx.lineWidth = 0.09;
@@ -283,9 +310,10 @@ export function drawCarIcon(ctx: Ctx, car: CarDef, w: number, h: number): void {
     ctx.clearRect(0, 0, w, h);
     ctx.translate(w / 2, h * 0.5);
     ctx.scale(k, -k);
-    if (car.id !== "bike") { ctx.save(); ctx.translate(car.head.x, car.head.y); drawHead(ctx, car.head.r); ctx.restore(); }
+    const riderOnTop = car.id === "bike" || car.id === "unicycle";
+    if (!riderOnTop) { ctx.save(); ctx.translate(car.head.x, car.head.y); drawHead(ctx, car.head.r); ctx.restore(); }
     drawHull(ctx, car.id);
-    if (car.id === "bike") { ctx.save(); ctx.translate(car.head.x, car.head.y); drawHead(ctx, car.head.r); ctx.restore(); }
+    if (riderOnTop) { ctx.save(); ctx.translate(car.head.x, car.head.y); drawHead(ctx, car.head.r); ctx.restore(); }
     for (const wh of car.wheels) { ctx.save(); ctx.translate(wh.x, wh.y); drawWheel(ctx, wh.r, car.id === "monster"); ctx.restore(); }
     ctx.restore();
 }
@@ -312,9 +340,10 @@ function drawCar(ctx: Ctx, sim: Sim): void {
         drawHead(ctx, sim.car.head.r);
         ctx.restore();
     };
-    if (id !== "bike") head();
+    const riderOnTop = id === "bike" || id === "unicycle";
+    if (!riderOnTop) head();
     drawHull(ctx, id);
-    if (id === "bike") head();
+    if (riderOnTop) head();
     ctx.restore();
     sim.wheels.forEach((w, i) => {
         const p = w.getPosition();
@@ -501,6 +530,48 @@ function drawProps(ctx: Ctx, sim: Sim, t: number, left: number, right: number): 
             block(ctx, p.x - p.w / 2, p.y - 0.04, p.x + p.w / 2, p.y + 0.16, 0.06, "#ef4444", 0.05);
             ctx.fillStyle = "#fff7ed";
             for (let x = p.x - p.w / 2 + 0.3; x < p.x + p.w / 2 - 0.2; x += 0.6) { poly(ctx, [[x, p.y + 0.02], [x + 0.3, p.y + 0.06], [x, p.y + 0.12]]); ctx.fill(); }
+        } else if (p.t === "crane") {
+            // Gantry: a tower each side of the hole and a beam across the top.
+            const top = p.y0 + p.h + 1.2;
+            for (const [x, y] of [[p.x0 - 1.8, p.y0], [p.x1 + 1.8, p.y1]]) {
+                block(ctx, x - 0.3, y - 0.1, x + 0.3, top, 0.06, "#facc15", 0.07);
+                ctx.strokeStyle = INK;
+                ctx.lineWidth = 0.05;
+                ctx.beginPath();
+                for (let yy = y + 0.6; yy < top - 0.4; yy += 0.9) { ctx.moveTo(x - 0.3, yy); ctx.lineTo(x + 0.3, yy + 0.45); ctx.lineTo(x - 0.3, yy + 0.9); }
+                ctx.stroke();
+            }
+            block(ctx, p.x0 - 2.2, top - 0.1, p.x1 + 2.2, top + 0.45, 0.08, "#facc15", 0.08);
+            ctx.fillStyle = INK;
+            for (let x = p.x0 - 2; x < p.x1 + 2; x += 0.8) { poly(ctx, [[x, top - 0.08], [x + 0.3, top - 0.08], [x + 0.6, top + 0.43], [x + 0.3, top + 0.43]]); ctx.fill(); }
+            // The X to stop on
+            ctx.strokeStyle = "#fde047";
+            ctx.lineWidth = 0.16;
+            ctx.beginPath();
+            ctx.moveTo(p.x0 - 0.6, p.y0 + 0.08); ctx.lineTo(p.x0 + 0.6, p.y0 + 0.08);
+            ctx.stroke();
+            ctx.lineWidth = 0.1;
+            ctx.beginPath();
+            ctx.moveTo(p.x0 - 0.35, p.y0 + 0.5); ctx.lineTo(p.x0 + 0.35, p.y0 + 1.2); ctx.moveTo(p.x0 + 0.35, p.y0 + 0.5); ctx.lineTo(p.x0 - 0.35, p.y0 + 1.2);
+            ctx.stroke();
+        } else if (p.t === "fan") {
+            // Wind streaks rising, then the fan itself at the bottom of the pit.
+            ctx.strokeStyle = "rgba(255, 255, 255, 0.35)";
+            ctx.lineWidth = 0.07;
+            ctx.setLineDash([0.6, 1.1]);
+            ctx.lineDashOffset = -t * 9;
+            ctx.beginPath();
+            for (let x = p.x - p.w / 2 + 0.5; x < p.x + p.w / 2 - 0.3; x += 1.1) { ctx.moveTo(x, p.y + 0.6); ctx.lineTo(x + Math.sin(x + t * 2) * 0.2, p.y + p.h * 0.8); }
+            ctx.stroke();
+            ctx.setLineDash([]);
+            block(ctx, p.x - p.w / 2 + 0.2, p.y - 0.6, p.x + p.w / 2 - 0.2, p.y + 0.15, 0.1, "#64748b", 0.07);
+            const spin = Math.cos(t * 25);
+            for (const s of [spin, -spin]) {
+                ctx.beginPath();
+                ctx.ellipse(p.x + s * p.w * 0.18, p.y + 0.35, Math.max(0.05, Math.abs(s) * p.w * 0.2), 0.16, 0, 0, Math.PI * 2);
+                ink(ctx, "#cbd5e1", 0.05);
+            }
+            disc(ctx, p.x, p.y + 0.35, 0.22, "#fbbf24", 0.05);
         } else if (p.t === "drawbridge") {
             // Stone gate post at the hinge (in the background), with the chain to the bridge end.
             ctx.save();
@@ -516,6 +587,28 @@ function drawProps(ctx: Ctx, sim: Sim, t: number, left: number, right: number): 
         const at = item.body.getPosition(), p = item.prop;
         if (at.x < left - 8 || at.x > right + 8) continue;
         ctx.save();
+        if (p.t === "crane") {
+            // Cable down from the beam, then the magnet.
+            ctx.strokeStyle = "#374151";
+            ctx.lineWidth = 0.07;
+            ctx.beginPath();
+            ctx.moveTo(at.x, p.y0 + p.h + 1.1);
+            ctx.lineTo(at.x, at.y + 0.2);
+            ctx.stroke();
+            block(ctx, at.x - 0.5, at.y - 0.25, at.x + 0.5, at.y + 0.25, 0.1, "#dc2626", 0.07);
+            ctx.fillStyle = "#e2e8f0";
+            ctx.fillRect(at.x - 0.5, at.y - 0.25, 0.22, 0.2);
+            ctx.fillRect(at.x + 0.28, at.y - 0.25, 0.22, 0.2);
+            if (item.cable) {
+                const roof = sim.chassis.getWorldPoint({ x: 0, y: sim.roofY } as never);
+                ctx.beginPath();
+                ctx.moveTo(at.x, at.y - 0.25);
+                ctx.lineTo(roof.x, roof.y);
+                ctx.stroke();
+            }
+            ctx.restore();
+            continue;
+        }
         if (p.t === "pendulum") {
             ctx.strokeStyle = "#8b91a8";
             ctx.lineWidth = 0.12;

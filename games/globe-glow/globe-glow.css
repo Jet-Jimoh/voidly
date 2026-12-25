@@ -1,0 +1,408 @@
+#hint {
+    margin-bottom: 0.4em;
+}
+
+.gg-board {
+    position: relative;
+    width: min(100%, 640px);
+    margin: var(--space-sm) auto 0;
+    padding: var(--space-sm) var(--space-md) var(--space-md);
+    background:
+        radial-gradient(circle at 50% 30%, rgba(59, 130, 246, 0.18), transparent 60%),
+        var(--bg-panel);
+    border: var(--border-width) solid var(--accent-purple);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow-glow);
+}
+
+.gg-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: var(--space-sm);
+    font-weight: bold;
+    margin-bottom: var(--space-xs);
+}
+
+.gg-top .high-score {
+    margin: 0;
+}
+
+.gg-globe-wrap {
+    position: relative;
+}
+
+#globe {
+    display: block;
+    width: 100%;
+    aspect-ratio: 1;
+    margin: 0 auto;
+    touch-action: none;
+    cursor: grab;
+    background: transparent;
+    border: 0;
+    box-shadow: none;
+}
+
+#globe:active {
+    cursor: grabbing;
+}
+
+.gg-tip {
+    position: absolute;
+    left: 50%;
+    top: 8px;
+    transform: translateX(-50%);
+    padding: 6px 12px;
+    border-radius: 10px;
+    background: rgba(15, 23, 42, 0.9);
+    border: 2px solid var(--accent-purple);
+    font-size: 0.9rem;
+    font-weight: bold;
+    white-space: nowrap;
+    max-width: 92%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.2s;
+}
+
+.gg-tip.show {
+    opacity: 1;
+}
+
+.gg-legend {
+    position: absolute;
+    right: 6px;
+    bottom: 4px;
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 0.7rem;
+    font-weight: bold;
+    opacity: 0.85;
+    pointer-events: none;
+}
+
+.gg-legend i {
+    display: block;
+    width: 64px;
+    height: 8px;
+    border-radius: 4px;
+    background: linear-gradient(90deg, #2563eb, #bae6fd, #facc15, #f97316, #ef2323);
+}
+
+.gg-guess-row {
+    display: flex;
+    gap: var(--space-xs);
+    align-items: stretch;
+    margin-top: var(--space-xs);
+}
+
+.gg-guess-row button {
+    margin: 0;
+}
+
+.gg-input-wrap {
+    position: relative;
+    flex: 1;
+}
+
+.gg-input-wrap input {
+    width: 100%;
+    box-sizing: border-box;
+    height: 100%;
+    min-height: 40px;
+    padding: 0 12px;
+    font: inherit;
+    font-size: 1rem;
+    color: var(--text-primary);
+    background: rgba(0, 0, 0, 0.28);
+    border: 2px solid var(--accent-purple);
+    border-radius: 10px;
+    outline: none;
+}
+
+.gg-input-wrap input:focus {
+    border-color: var(--accent-purple-light);
+}
+
+.gg-input-wrap input:disabled {
+    opacity: 0.5;
+}
+
+.gg-input-wrap input.gg-shake {
+    animation: gg-shake 0.35s;
+    border-color: #ef4444;
+}
+
+.gg-suggest {
+    display: none;
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: calc(100% + 4px);
+    z-index: 3;
+    flex-direction: column;
+    background: var(--bg-panel);
+    border: 2px solid var(--accent-purple);
+    border-radius: 10px;
+    overflow: hidden;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+}
+
+.gg-suggest.show {
+    display: flex;
+}
+
+.gg-suggest button {
+    margin: 0;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    text-align: left;
+    padding: 8px 12px;
+    background: transparent;
+    color: var(--text-primary);
+    font-size: 0.95rem;
+    transform: none;
+}
+
+.gg-suggest button:hover,
+.gg-suggest button.on {
+    background: rgba(139, 92, 246, 0.35);
+}
+
+.gg-actions {
+    display: flex;
+    justify-content: center;
+    gap: var(--space-xs);
+    margin: var(--space-xs) 0;
+}
+
+.gg-actions .gg-small {
+    margin: 0;
+    font-size: 0.8rem;
+    padding: 0.35em 0.8em;
+}
+
+.gg-actions .gg-small:disabled {
+    opacity: 0.6;
+}
+
+/* The list scrolls inside itself so the page never has to. */
+.gg-guesses {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    gap: 4px;
+    max-height: 8.6em;
+    overflow-y: auto;
+}
+
+.gg-guesses li {
+    display: grid;
+    grid-template-columns: 14px 1fr 6.5em 5em;
+    align-items: center;
+    gap: var(--space-xs);
+    padding: 4px 10px;
+    border-radius: 10px;
+    background: rgba(0, 0, 0, 0.22);
+    text-align: left;
+    cursor: pointer;
+    font-size: 0.95rem;
+}
+
+.gg-guesses li.gg-new {
+    animation: gg-in 0.25s ease-out;
+}
+
+.gg-guesses li.gg-hit {
+    grid-template-columns: 1fr auto;
+    background: rgba(34, 197, 94, 0.3);
+}
+
+.gg-guesses li.gg-result {
+    grid-template-columns: 1fr auto;
+    background: rgba(139, 92, 246, 0.25);
+    cursor: default;
+}
+
+.gg-guesses li.gg-result button {
+    margin: 0;
+    font-size: 0.85rem;
+    padding: 0.3em 0.9em;
+}
+
+.gg-chip {
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    border: 2px solid rgba(255, 255, 255, 0.7);
+    box-sizing: border-box;
+}
+
+.gg-name {
+    font-weight: bold;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.gg-km {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+    font-size: 0.88rem;
+}
+
+.gg-bar {
+    height: 8px;
+    border-radius: 4px;
+    background: rgba(255, 255, 255, 0.1);
+    overflow: hidden;
+}
+
+.gg-bar i {
+    display: block;
+    height: 100%;
+    border-radius: 4px;
+}
+
+.gg-popup-title {
+    font-size: 1.4rem;
+    font-weight: bold;
+    margin: 0 0 0.3em;
+}
+
+@keyframes gg-in {
+    from { opacity: 0; transform: translateY(-6px); }
+    to { opacity: 1; transform: none; }
+}
+
+@keyframes gg-shake {
+    0%, 100% { transform: translateX(0); }
+    25% { transform: translateX(-6px); }
+    75% { transform: translateX(6px); }
+}
+
+@media (max-width: 420px) {
+    .gg-guesses li {
+        grid-template-columns: 12px 1fr 5.8em 3.2em;
+        font-size: 0.88rem;
+    }
+}
+
+@media (orientation: landscape) and (max-height: 560px) {
+    #hint {
+        display: none;
+    }
+}
+
+/* Landscape screens (phones turned sideways and desktops): globe on the left,
+   guessing on the right. */
+@media (orientation: landscape) and (min-width: 700px) {
+    .gg-board {
+        display: grid;
+        grid-template-columns: auto minmax(210px, 1fr);
+        grid-template-rows: auto auto auto 1fr;
+        column-gap: var(--space-sm);
+        align-content: start;
+        width: min(100%, 980px);
+    }
+
+    .gg-top {
+        grid-column: 1 / -1;
+    }
+
+    .gg-globe-wrap {
+        grid-column: 1;
+        grid-row: 2 / span 3;
+    }
+
+    .gg-guess-row,
+    .gg-actions,
+    .gg-guesses {
+        grid-column: 2;
+    }
+
+    .gg-guess-row {
+        margin-top: 0;
+    }
+
+    .gg-suggest {
+        bottom: auto;
+        top: calc(100% + 4px);
+    }
+
+    .gg-guesses {
+        max-height: 12em;
+        align-self: start;
+    }
+
+    .gg-guesses li {
+        grid-template-columns: 12px 1fr auto;
+        font-size: 0.86rem;
+    }
+
+    .gg-bar {
+        display: none;
+    }
+
+    .gg-guess-row button {
+        padding-left: 0.8em;
+        padding-right: 0.8em;
+    }
+
+    .gg-input-wrap input {
+        padding: 0 8px;
+    }
+}
+
+/* Big landscape screens: spread out right up to the similar-games tiles at
+   the sides, with room for the warmth bars and a longer list. */
+@media (orientation: landscape) and (min-width: 1000px) and (min-height: 600px) {
+    .page-shell {
+        width: min(100%, max(900px, 100% - 2 * var(--related-edge, 120px)));
+    }
+
+    .gg-board {
+        width: 100%;
+        box-sizing: border-box;
+        /* The globe takes what the height allows; the guessing column gets the rest
+           (never less than 300px). */
+        grid-template-columns: minmax(0, auto) minmax(300px, 1fr);
+        column-gap: var(--space-md);
+    }
+
+    .gg-globe-wrap {
+        /* The page fitter sizes this from the board's height alone. */
+        max-width: 100% !important;
+    }
+
+    /* The list fills the height beside the globe and scrolls inside it
+       (contain: size stops a long list from stretching the board). */
+    .gg-guesses {
+        max-height: none;
+        align-self: stretch;
+        align-content: start;
+        contain: size;
+        min-height: 6em;
+    }
+
+    .gg-guesses li {
+        grid-template-columns: 14px 1fr 6.5em 5em;
+        font-size: 0.95rem;
+    }
+
+    .gg-bar {
+        display: block;
+    }
+}
+
+/* Keep clear of the floating Voidly button on landscape phones when there's room. */
+@media (orientation: landscape) and (max-height: 560px) and (min-width: 760px) {
+    .page-shell { padding-left: 112px; box-sizing: border-box; }
+}

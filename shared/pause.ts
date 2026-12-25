@@ -66,6 +66,10 @@ const PAUSE_CSS = `
 .pause-levels button.now { outline: 2px solid #fff; outline-offset: 1px; }
 .pause-levels button:disabled { opacity: 0.35; }
 .pause-screen .pause-levels-label { font-weight: 700; color: inherit; }
+/* A copy of the game's own home-screen level list, so it looks the same here. */
+.pause-screen .pause-home-levels { display: block; width: min(92%, 820px); max-width: none; max-height: 50%; overflow-y: auto; margin: 0; padding: 4px; }
+.pause-screen .pause-home-levels > * { max-height: none; margin: 0 auto; width: 100%; }
+.pause-screen .pause-home-levels button { margin: 0; }
 `;
 
 /** A level picker shown on the pause screen, for games with levels. */
@@ -77,6 +81,11 @@ export interface PauseLevels {
     mark?: (i: number) => string;
     /** Start level i (the pause screen is already closed). */
     pick: (i: number) => void;
+    /**
+     * The game's own level list from its home screen. When given, the pause
+     * screen shows a copy of it (same look), whose n-th button picks level n.
+     */
+    grid?: () => HTMLElement | null;
 }
 
 export function createPause(
@@ -123,6 +132,23 @@ export function createPause(
         if (!L) return;
         levelGrid.innerHTML = "";
         const now = L.current();
+        const home = L.grid?.();
+        levelGrid.className = home ? "pause-home-levels game-popup-card" : "pause-levels";
+        if (home) {
+            const copy = home.cloneNode(true) as HTMLElement;
+            copy.removeAttribute("id");
+            copy.querySelectorAll("[id]").forEach((el) => el.removeAttribute("id"));
+            copy.querySelectorAll<HTMLButtonElement>("button").forEach((b, i) => {
+                b.classList.toggle("active", i === now);
+                b.addEventListener("click", () => {
+                    resume();
+                    L.pick(i);
+                });
+            });
+            levelGrid.appendChild(copy);
+            requestAnimationFrame(() => copy.querySelector<HTMLElement>(".active")?.scrollIntoView({ block: "nearest" }));
+            return;
+        }
         for (let i = 0; i < L.count(); i++) {
             const b = document.createElement("button");
             b.type = "button";

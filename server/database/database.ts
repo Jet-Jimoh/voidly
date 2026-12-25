@@ -57,7 +57,7 @@ export class Database {
         if(!Database.openPromises[connectionKey] || forced) {
             Database.openPromises[connectionKey] = new Promise(async resolve => {
                 try {
-                    const auth = connection.password ? `${connection.user}:${connection.password}@` : '';
+                    const auth = connection.password ? `${encodeURIComponent(connection.user)}:${encodeURIComponent(connection.password)}@` : '';
                     const client = new MongoClient(`${connection.ip.includes(':') ? 'mongodb' : 'mongodb+srv'}://${auth}${connection.ip}/${connection.db}`, { w: 1, ignoreUndefined: true });
 
                     await client.connect();

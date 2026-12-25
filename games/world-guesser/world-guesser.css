@@ -1,0 +1,321 @@
+#hint {
+    margin-bottom: 0.4em;
+}
+
+.wg-board {
+    position: relative;
+    width: min(100%, 620px);
+    margin: var(--space-sm) auto 0;
+    padding: var(--space-sm) var(--space-md) var(--space-md);
+    background:
+        radial-gradient(circle at 20% 0%, rgba(56, 189, 248, 0.16), transparent 55%),
+        radial-gradient(circle at 90% 100%, rgba(34, 197, 94, 0.14), transparent 50%),
+        var(--bg-panel);
+    border: var(--border-width) solid var(--accent-purple);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow-glow);
+    min-height: 420px;
+    container-type: inline-size;
+}
+
+.wg-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: var(--space-sm);
+    font-weight: bold;
+    margin-bottom: var(--space-xs);
+}
+
+.wg-top .high-score {
+    margin: 0;
+}
+
+.wg-clues {
+    list-style: none;
+    margin: 0 0 var(--space-sm);
+    padding: 0;
+    display: grid;
+    gap: 5px;
+}
+
+.wg-clues li {
+    display: grid;
+    grid-template-columns: 7.5em 1fr;
+    align-items: center;
+    gap: var(--space-xs);
+    padding: 6px 10px;
+    border-radius: 10px;
+    background: rgba(255, 255, 255, 0.07);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    text-align: left;
+    font-size: 0.95rem;
+}
+
+.wg-clues li.wg-new,
+.wg-guesses li.wg-new {
+    animation: wg-in 0.25s ease-out;
+}
+
+.wg-clues li.wg-locked {
+    opacity: 0.45;
+    animation: none;
+}
+
+.wg-clues li.wg-late {
+    opacity: 0.7;
+    border-style: dashed;
+}
+
+.wg-clue-label {
+    font-size: 0.72rem;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--accent-purple-light);
+    font-weight: bold;
+}
+
+.wg-swatch {
+    display: inline-block;
+    width: 22px;
+    height: 16px;
+    margin-right: 5px;
+    border-radius: 3px;
+    border: 2px solid rgba(0, 0, 0, 0.55);
+    vertical-align: middle;
+}
+
+.wg-guess-row {
+    display: flex;
+    gap: var(--space-xs);
+    align-items: stretch;
+}
+
+.wg-guess-row button {
+    margin: 0;
+}
+
+.wg-input-wrap {
+    position: relative;
+    flex: 1;
+}
+
+.wg-input-wrap input {
+    width: 100%;
+    box-sizing: border-box;
+    height: 100%;
+    min-height: 40px;
+    padding: 0 12px;
+    font: inherit;
+    font-size: 1rem;
+    color: var(--text-primary);
+    background: rgba(0, 0, 0, 0.28);
+    border: 2px solid var(--accent-purple);
+    border-radius: 10px;
+    outline: none;
+}
+
+.wg-input-wrap input:focus {
+    border-color: var(--accent-purple-light);
+}
+
+.wg-input-wrap input.wg-shake {
+    animation: wg-shake 0.35s;
+    border-color: #ef4444;
+}
+
+.wg-suggest {
+    display: none;
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: calc(100% + 4px);
+    z-index: 3;
+    flex-direction: column;
+    background: var(--bg-panel);
+    border: 2px solid var(--accent-purple);
+    border-radius: 10px;
+    overflow: hidden;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+}
+
+.wg-suggest.show {
+    display: flex;
+}
+
+.wg-suggest button {
+    margin: 0;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    text-align: left;
+    padding: 8px 12px;
+    background: transparent;
+    color: var(--text-primary);
+    font-size: 0.95rem;
+    transform: none;
+}
+
+.wg-suggest button:hover,
+.wg-suggest button.on {
+    background: rgba(139, 92, 246, 0.35);
+}
+
+.wg-actions {
+    display: flex;
+    justify-content: center;
+    gap: var(--space-xs);
+    margin: var(--space-xs) 0;
+}
+
+.wg-actions .wg-small {
+    margin: 0;
+    font-size: 0.8rem;
+    padding: 0.35em 0.8em;
+}
+
+.wg-guesses {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    gap: 4px;
+}
+
+.wg-guesses li {
+    display: grid;
+    grid-template-columns: 1fr 5em 2em 7em;
+    align-items: center;
+    gap: var(--space-xs);
+    padding: 5px 10px;
+    border-radius: 10px;
+    background: rgba(0, 0, 0, 0.22);
+    text-align: left;
+}
+
+.wg-guesses li.wg-hit {
+    grid-template-columns: 1fr auto;
+    background: rgba(34, 197, 94, 0.3);
+}
+
+.wg-guesses li.wg-result {
+    display: flex;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: var(--space-xs);
+    padding: 8px 10px;
+}
+
+.wg-guesses li.wg-result.good { background: rgba(34, 197, 94, 0.28); }
+.wg-guesses li.wg-result.bad { background: rgba(239, 68, 68, 0.25); }
+
+.wg-result button {
+    margin: 0;
+    font-size: 0.85rem;
+    padding: 0.35em 0.9em;
+}
+
+.wg-g-name {
+    font-weight: bold;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.wg-g-dist {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+}
+
+.wg-g-dir {
+    display: inline-block;
+    text-align: center;
+    font-size: 1.25rem;
+    font-weight: bold;
+    line-height: 1;
+    color: var(--accent-purple-light);
+}
+
+.wg-g-warm {
+    position: relative;
+    height: 18px;
+    border-radius: 9px;
+    background: rgba(255, 255, 255, 0.1);
+    overflow: hidden;
+}
+
+.wg-g-warm i {
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: var(--w);
+    background: hsl(var(--h), 85%, 55%);
+}
+
+.wg-g-warm b {
+    position: relative;
+    display: block;
+    text-align: center;
+    font-size: 0.72rem;
+    line-height: 18px;
+    color: #fff;
+    text-shadow: 0 1px 2px #000;
+}
+
+.wg-popup-title {
+    font-size: 1.4rem;
+    font-weight: bold;
+    margin: 0 0 var(--space-xs);
+}
+
+.mode-btn.active {
+    outline: var(--border-width) solid var(--accent-purple-light);
+    outline-offset: 2px;
+}
+
+#startBtn {
+    margin-top: var(--space-sm);
+}
+
+@keyframes wg-in {
+    from { opacity: 0; transform: translateY(-4px); }
+}
+
+@keyframes wg-shake {
+    20%, 60% { transform: translateX(-5px); }
+    40%, 80% { transform: translateX(5px); }
+}
+
+@container (max-width: 460px) {
+    .wg-clues li { grid-template-columns: 5.8em 1fr; font-size: 0.85rem; padding: 5px 8px; }
+    .wg-guesses li { grid-template-columns: 1fr 4.3em 1.6em 4.6em; font-size: 0.85rem; padding: 4px 8px; }
+    .wg-top { font-size: 0.85rem; }
+}
+
+/* Short landscape screens (phones on their side): clues on the left,
+   guessing on the right, so nothing has to shrink. */
+@media (orientation: landscape) and (max-height: 560px) {
+    #hint { display: none; }
+    h1 { font-size: 1.3rem; margin: 2px 0; }
+    .wg-board {
+        width: min(100%, 860px);
+        min-height: 0;
+        display: grid;
+        grid-template-columns: 1.1fr 1fr;
+        grid-template-rows: auto auto auto 1fr;
+        column-gap: var(--space-sm);
+        padding: 6px var(--space-sm) var(--space-sm);
+    }
+    .wg-top { grid-column: 1 / -1; }
+    .wg-clues { grid-column: 1; grid-row: 2 / span 3; margin: 0; gap: 3px; }
+    .wg-clues li { padding: 3px 8px; font-size: 0.8rem; }
+    .wg-guess-row { grid-column: 2; grid-row: 2; }
+    .wg-actions { grid-column: 2; grid-row: 3; margin: 4px 0; }
+    .wg-guesses { grid-column: 2; grid-row: 4; align-content: start; }
+    .wg-guesses li { font-size: 0.8rem; padding: 3px 8px; }
+    .wg-suggest { bottom: auto; top: calc(100% + 4px); }
+}
+
+/* Keep clear of the floating Voidly button on landscape phones when there's room. */
+@media (orientation: landscape) and (max-height: 560px) and (min-width: 760px) {
+    .page-shell { padding-left: 112px; box-sizing: border-box; }
+}

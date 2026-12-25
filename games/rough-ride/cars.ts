@@ -1,6 +1,6 @@
 // The cars. Each level decides which one you drive. Units are metres, y up, relative to the middle of the car.
 
-export type CarId = "pickup" | "bike" | "monster" | "hauler" | "rocket" | "hotrod" | "bus" | "tank" | "limo" | "house" | "cart" | "trike" | "couch" | "moon";
+export type CarId = "pickup" | "bike" | "monster" | "hauler" | "rocket" | "hotrod" | "bus" | "tank" | "limo" | "house" | "cart" | "trike" | "couch" | "moon" | "unicycle";
 
 export interface CarDef {
     id: CarId;
@@ -19,6 +19,11 @@ export interface CarDef {
     springDamp: number;
     air: number; // mid-air rotation, rad/s²
     boost?: number; // rocket thrust, m/s²
+    /**
+     * One-wheelers: how hard (rad/s²) the rider can lean to stay upright. Gas
+     * leans forward, brake leans back; push too far and gravity wins.
+     */
+    balance?: number;
 }
 
 const box = (x0: number, y0: number, x1: number, y1: number): [number, number][] => [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
@@ -126,6 +131,13 @@ export const CARS: CarDef[] = [
         hull: [{ pts: box(-1.6, -0.2, 1.6, 0.15), density: 1 }],
         head: { x: -0.2, y: 0.62, r: 0.32 },
         wheelDensity: 0.5, accel: 9, top: 13, grip: 1.6, springHz: 1.8, springDamp: 0.3, air: 4,
+    },
+    {
+        id: "unicycle", name: "Unicycle",
+        wheels: [{ x: 0, y: -1.0, r: 0.5 }],
+        hull: [{ pts: box(-0.22, -0.5, 0.22, 0.75), density: 1 }],
+        head: { x: 0.02, y: 1.02, r: 0.26 },
+        wheelDensity: 0.6, accel: 4, top: 8, grip: 2, springHz: 6, springDamp: 0.8, air: 5, balance: 8,
     },
 ];
 

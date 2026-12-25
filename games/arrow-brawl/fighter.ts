@@ -98,6 +98,87 @@ function collide(p: Pt, r: number, plats: Platform[]): void {
     }
 }
 
+/** Bounces a small round thing (apple, dropped bow or helmet) off every side of the islands. */
+export function bounceOff(o: { x: number; y: number; vx: number; vy: number }, r: number, plats: Platform[], keep = 0.45): boolean {
+    let hit = false;
+    for (const c of plats) {
+        if (o.x < c.x - r || o.x > c.x + c.w + r || o.y < c.top - r || o.y > c.top + c.h + r) continue;
+        const up = o.y + r - c.top, down = c.top + c.h + r - o.y, left = o.x + r - c.x, right = c.x + c.w + r - o.x;
+        const m = Math.min(up, down, left, right);
+        if (m === up) { o.y = c.top - r; if (o.vy > 0) o.vy = -o.vy * keep; o.vx *= 0.85; }
+        else if (m === down) { o.y = c.top + c.h + r; if (o.vy < 0) o.vy = -o.vy * keep; }
+        else if (m === left) { o.x = c.x - r; if (o.vx > 0) o.vx = -o.vx * keep; }
+        else { o.x = c.x + c.w + r; if (o.vx < 0) o.vx = -o.vx * keep; }
+        hit = true;
+    }
+    return hit;
+}
+
+/** Bounces a small round thing off a fighter's head and body. */
+export function bounceOffFighter(o: { x: number; y: number; vx: number; vy: number }, r: number, f: Fighter, keep = 0.5): boolean {
+    const s = f.scale, h = f.pts[HEAD], a = f.pts[CHEST], b = f.pts[PELVIS];
+    const qx = b.x - a.x, qy = b.y - a.y, l2 = qx * qx + qy * qy || 1;
+    const t = Math.max(0, Math.min(1, ((o.x - a.x) * qx + (o.y - a.y) * qy) / l2));
+    for (const [cx, cy, rr] of [[h.x, h.y, HEAD_R * s], [a.x + qx * t, a.y + qy * t, BONE_R * s]]) {
+        const dx = o.x - cx, dy = o.y - cy, d = Math.hypot(dx, dy), min = rr + r;
+        if (d >= min || d === 0) continue;
+        const nx = dx / d, ny = dy / d, along = o.vx * nx + o.vy * ny;
+        o.x = cx + nx * min;
+        o.y = cy + ny * min;
+        if (along < 0) { o.vx -= (1 + keep) * along * nx; o.vy -= (1 + keep) * along * ny; }
+        return true;
+    }
+    return false;
+}
+
+/** A standing fighter's body is solid too: islands stop it from the side and from below. */
+function bodyVsIslands(f: Fighter, plats: Platform[]): void {
+    const s = f.scale, half = 8 * s, tall = 62 * s;
+    for (const c of plats) {
+        const top = f.footY - tall, bottom = f.footY - 1;
+        if (bottom <= c.top || top >= c.top + c.h || f.footX + half <= c.x || f.footX - half >= c.x + c.w) continue;
+        const pushDown = c.top + c.h - top, pushLeft = f.footX + half - c.x, pushRight = c.x + c.w - (f.footX - half);
+        if (pushDown < Math.min(pushLeft, pushRight) && f.vy <= 0) {
+            // Bonk: head into the underside.
+            f.footY = c.top + c.h + tall;
+            f.vy = Math.max(0, f.vy);
+        } else if (pushLeft < pushRight) { f.footX = c.x - half; f.kvx = Math.min(0, f.kvx); }
+        else { f.footX = c.x + c.w + half; f.kvx = Math.max(0, f.kvx); }
+    }
+}
+
+/** Keeps fighters out of each other: standing ones shuffle apart, fallen ones pile up. */
+export function separateFighters(list: Fighter[]): void {
+    for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++) {
+        const a = list[i], b = list[j], ra = isRagdoll(a), rb = isRagdoll(b);
+        if (!ra && !rb) {
+            const dx = b.footX - a.footX, min = 8 * a.scale + 8 * b.scale;
+            const overlapY = Math.min(a.footY, b.footY) - Math.max(a.footY - 62 * a.scale, b.footY - 62 * b.scale);
+            if (overlapY <= 0 || Math.abs(dx) >= min) continue;
+            const push = ((min - Math.abs(dx)) / 2) * (dx >= 0 ? 1 : -1);
+            a.footX -= push;
+            b.footX += push;
+            continue;
+        }
+        if (ra) pushOut(a, b);
+        if (rb) pushOut(b, a);
+    }
+}
+
+/** Moves a ragdoll's joints out of another fighter's head and body. */
+function pushOut(rag: Fighter, other: Fighter): void {
+    if (Math.abs(rag.pts[PELVIS].x - other.pts[CHEST].x) > 120) return;
+    rag.pts.forEach((p, i) => {
+        const o = { x: p.x, y: p.y, vx: 0, vy: 0 };
+        if (bounceOffFighter(o, (i === HEAD ? HEAD_R : 3) * rag.scale, other)) {
+            p.px += o.x - p.x;
+            p.py += o.y - p.y;
+            p.x = o.x;
+            p.y = o.y;
+        }
+    });
+}
+
 /** The island a standing fighter's feet land on this frame, if any. */
 export function landing(x: number, fromY: number, toY: number, plats: Platform[]): Platform | null {
     for (const c of plats) if (x >= c.x - 3 && x <= c.x + c.w + 3 && fromY <= c.top + 1 && toY >= c.top) return c;
@@ -127,6 +208,7 @@ export function stepFighter(f: Fighter, plats: Platform[]): void {
             f.grounded = !!on;
             if (on) { f.footY = on.top; f.vy = 0; f.kvx *= 0.8; if (Math.abs(f.kvx) < 0.05) f.kvx = 0; }
         }
+        bodyVsIslands(f, plats);
         if (f.walking) f.walk += 0.18;
         const t = poseTargets(f);
         f.pts.forEach((p, i) => {

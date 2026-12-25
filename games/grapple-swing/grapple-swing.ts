@@ -291,6 +291,7 @@ export function mount(shadow: ShadowRoot): () => void {
             open: (i) => i <= progress.unlocked,
             mark: (i) => (progress.best[i] !== null && progress.best[i] !== undefined ? "✓" : ""),
             pick: (i) => { stop(); levelIndex = i; level = buildLevel(i); nextAction = "start"; buildLevelGrid(); start(); },
+            grid: () => { buildLevelGrid(); return levelGridEl; },
         },
     });
     const levelLineEl = $<HTMLParagraphElement>(shadow, "#levelLine");

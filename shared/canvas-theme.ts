@@ -33,7 +33,31 @@ export function canvasFont(size: number, weight: number = 700): string {
 export interface ResponsiveCanvas {
     ctx: CanvasRenderingContext2D;
     destroy: () => void;
+    /** Current logical size (changes only for flexible-shape canvases). */
+    size: { w: number; h: number };
 }
+
+/**
+ * A canvas whose shape can change to suit the screen: the page fitter
+ * (src/fit-game.ts) picks a width/height ratio between `min` and `max`
+ * that best fills the space, and the logical size follows. `keep` is the
+ * side that stays fixed in logical units ("h": a taller-or-wider view of
+ * the same height, typical for side-on games; "w": same width, more or
+ * less height, typical for top-down/vertical games). `onShape` runs with
+ * the new logical size before the next render.
+ */
+export interface FlexShape {
+    min: number;
+    max: number;
+    keep: "w" | "h" | "area";
+    /** Round the changing side to a multiple of this (e.g. a grid cell). "area" keeps the
+     *  original amount of space and reshapes it (arenas, wrap-around fields). */
+    step?: number;
+    onShape?: (w: number, h: number) => void;
+}
+
+/** Event the page fitter sends a flexible canvas with the chosen ratio. */
+export const SHAPE_EVENT = "voidly-shape";
 
 /**
  * These canvases are sized responsively by CSS (width: 100%, aspect-ratio,
@@ -49,9 +73,12 @@ export function setupResponsiveCanvas(
     canvas: HTMLCanvasElement,
     logicalWidth: number,
     logicalHeight: number,
-    onResize?: () => void
+    onResize?: () => void,
+    flex?: FlexShape
 ): ResponsiveCanvas {
     const ctx = canvas.getContext("2d")!;
+    const size = { w: logicalWidth, h: logicalHeight };
+    const baseW = logicalWidth, baseH = logicalHeight;
 
     function resize(): void {
         const rect = canvas.getBoundingClientRect();
@@ -61,6 +88,32 @@ export function setupResponsiveCanvas(
         canvas.width = Math.max(1, Math.round(displayWidth * dpr));
         canvas.height = Math.max(1, Math.round(displayHeight * dpr));
         ctx.setTransform(canvas.width / logicalWidth, 0, 0, canvas.height / logicalHeight, 0, 0);
+    }
+
+    function onShapeEvent(e: Event): void {
+        if (!flex) return;
+        const ratio = Math.min(flex.max, Math.max(flex.min, (e as CustomEvent<number>).detail));
+        const st = flex.step ?? 1;
+        let w: number, h: number;
+        if (flex.keep === "area") {
+            // Same amount of play space, reshaped.
+            const area = baseW * baseH;
+            w = Math.round(Math.sqrt(area * ratio) / st) * st;
+            h = Math.round(w / ratio / st) * st;
+        } else {
+            w = flex.keep === "h" ? Math.round((size.h * ratio) / st) * st : size.w;
+            h = flex.keep === "w" ? Math.round(size.w / ratio / st) * st : size.h;
+        }
+        if (w === size.w && h === size.h) return;
+        size.w = logicalWidth = w;
+        size.h = logicalHeight = h;
+        flex.onShape?.(w, h);
+        resize();
+        onResize?.();
+    }
+    if (flex) {
+        canvas.dataset.flex = `${flex.min} ${flex.max}`;
+        canvas.addEventListener(SHAPE_EVENT, onShapeEvent);
     }
 
     // Size the backing buffer immediately, but don't invoke onResize yet —
@@ -75,9 +128,26 @@ export function setupResponsiveCanvas(
 
     window.addEventListener("resize", handleWindowResize);
 
+    // Late layout changes (the fitter resizing the canvas) also need a crisp
+    // buffer. Resizing clears the canvas, so only games that repaint on
+    // resize opt in (and only when the size really changed).
+    const ro = new ResizeObserver(() => {
+        if (!onResize) return;
+        const r = canvas.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+        if (Math.abs(r.width * dpr - canvas.width) < 2 && Math.abs(r.height * dpr - canvas.height) < 2) return;
+        resize();
+        try { onResize(); } catch { /* game not fully set up yet */ }
+    });
+    ro.observe(canvas);
+
     return {
         ctx,
-        destroy: () => window.removeEventListener("resize", handleWindowResize),
+        size,
+        destroy: () => {
+            window.removeEventListener("resize", handleWindowResize);
+            canvas.removeEventListener(SHAPE_EVENT, onShapeEvent);
+            ro.disconnect();
+        },
     };
 }
 
