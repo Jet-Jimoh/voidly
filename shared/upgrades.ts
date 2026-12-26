@@ -5,6 +5,7 @@
 // synced to the player's account, which would mix coins into score data.
 
 import { playSuccess, playFail } from "./sound";
+import { markComplete } from "../src/completion";
 
 const PREFIX = "voidly-progress:";
 
@@ -138,7 +139,7 @@ export interface UpgradeShop {
 export function createUpgradeShop(
     shadow: ShadowRoot,
     host: HTMLElement,
-    opts: { game: string; title: string; upgrades: UpgradeDef[]; onClose?: () => void; onBuy?: () => void }
+    opts: { game: string; title: string; upgrades: UpgradeDef[]; onClose?: () => void; onBuy?: () => void; /** Buying every upgrade to the top finishes the game (for the "Fastest finish" leaderboard). */ finishWhenMaxed?: boolean }
 ): UpgradeShop {
     if (!shadow.querySelector("style[data-upg-shop]")) {
         const style = document.createElement("style");
@@ -191,6 +192,7 @@ export function createUpgradeShop(
                 saveProgress(opts.game, cur);
                 playSuccess();
                 opts.onBuy?.();
+                if (opts.finishWhenMaxed && opts.upgrades.every((u) => levelOf(cur, u.id) >= u.maxLevel)) markComplete();
                 draw();
             });
             row.appendChild(btn);

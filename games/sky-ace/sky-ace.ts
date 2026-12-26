@@ -714,6 +714,7 @@ export function mount(shadow: ShadowRoot): () => void {
         game: GAME_ID,
         title: "Hangar",
         upgrades: UPGRADES,
+        finishWhenMaxed: true,
         onBuy: () => showWallet(),
     });
 

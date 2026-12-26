@@ -34,3 +34,7 @@ services:
         sync: false
       - key: JWT_PUBLIC_KEY
         sync: false
+      # Your username (comma-separated for more than one): can delete any chat
+      # message and mute people.
+      - key: ADMIN_USERNAMES
+        sync: false

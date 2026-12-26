@@ -10,6 +10,7 @@ import {
     DIVISIONS, KITS, ROLES, ROUNDS, STADIUM_COST, finishRound, makePro, mySide, newCareer, opponent, pointsOf, rating, refreshMarket,
     sideOf, squadRating, standings, trainCost, type Career, type Payday,
 } from "./career";
+import { markComplete } from "../../src/completion";
 
 // Retro football (the kicking kind): 7-a-side matches seen from above, a
 // club career with training and transfers, quick matches and two players on
@@ -250,6 +251,7 @@ export function mount(shadow: ShadowRoot): () => void {
             return;
         }
         const pay: Payday = finishRound(career!, a, b);
+        if (pay.season?.champion) markComplete();
         save();
         const s = pay.season;
         const news = s ? `<p class="big">${s.champion ? "CHAMPIONS!" : `Season over: ${s.place}${["st", "nd", "rd"][s.place - 1] ?? "th"}`}</p>

@@ -11,6 +11,7 @@ import { createTouchPad } from "../../shared/touch-pad";
 import { autoSave } from "../../shared/auto-save";
 import { loadGame } from "../../shared/saved-game";
 import { createPause } from "../../shared/pause";
+import { markComplete } from "../../src/completion";
 
 // Tile platformer: run and jump a little cube hero to the exit portal.
 // Spikes and pits restart the level, walkers can be stomped from above,
@@ -18,7 +19,8 @@ import { createPause } from "../../shared/pause";
 // World 2 (Frost Peaks) adds slippery ice and moving platforms. Every level
 // hides 3 gems for the completionists.
 
-const CANVAS_W = 800;
+// Width changes to fit the screen (the level height always shows; the camera scrolls sideways).
+let CANVAS_W = 800;
 const CANVAS_H = 450;
 export const TILE = 32;
 const STEP_MS = 1000 / 60;
@@ -1075,7 +1077,7 @@ export function mount(shadow: ShadowRoot): () => void {
     shadow.innerHTML += TEMPLATE;
 
     const canvas = $<HTMLCanvasElement>(shadow, "#gameCanvas");
-    const { ctx, destroy: destroyCanvas } = setupResponsiveCanvas(canvas, CANVAS_W, CANVAS_H, () => render());
+    const { ctx, destroy: destroyCanvas } = setupResponsiveCanvas(canvas, CANVAS_W, CANVAS_H, () => render(), { min: 0.72, max: 2.4, keep: "h", onShape: (w) => { CANVAS_W = w; } });
     const pause = createPause(shadow, $<HTMLDivElement>(shadow, ".canvas-wrap"), {
         isActive: () => running,
         levels: {
@@ -1239,6 +1241,7 @@ export function mount(shadow: ShadowRoot): () => void {
             const last = levelIndex === LEVELS.length - 1;
             const worldDone = WORLD_START.includes(levelIndex + 1);
             nextAction = last ? "retry" : "next";
+            if (last) markComplete();
             const gotGems = world.gems.filter((gm) => gm.taken).length;
             const title = last ? `You conquered ${WORLD_NAMES[WORLD_NAMES.length - 1]}!` : worldDone ? `World ${worldOf(levelIndex) + 1} complete! On to ${WORLD_NAMES[worldOf(levelIndex) + 1]}` : "Level complete!";
             showPopup(title, `${(frames / 60).toFixed(1)}s · ${got}/${world.coins.length} coins · ${"◆".repeat(gotGems)}${"◇".repeat(world.gems.length - gotGems)} gems${gotGems < world.gems.length ? " (some still hidden!)" : ""}`, last ? "Play Again" : "Next Level");

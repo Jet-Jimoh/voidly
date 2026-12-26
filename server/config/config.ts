@@ -69,6 +69,9 @@ export function setConfig(_argv: string[]) {
     if(env.ALLOWED_ORIGINS) {
         Config.ALLOWED_ORIGINS = env.ALLOWED_ORIGINS.split(',').map((o: string) => o.trim().replace(/\/$/, '')).filter(Boolean);
     }
+    if(env.ADMIN_USERNAMES) {
+        Config.ADMIN_USERNAMES = env.ADMIN_USERNAMES.split(',').map((u: string) => u.trim().toLowerCase()).filter(Boolean);
+    }
     if(env.LOG === '1') {
         Config.FORCE_ENABLE_CONSOLE_LOG = true;
     }

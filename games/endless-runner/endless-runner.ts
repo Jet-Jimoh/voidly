@@ -120,7 +120,7 @@ export function mount(shadow: ShadowRoot): () => void {
     const highScoreEl = $<HTMLParagraphElement>(shadow, "#highScore");
     const actionBtn = $<HTMLButtonElement>(shadow, "#actionBtn");
     const walletLineEl = $<HTMLParagraphElement>(shadow, "#walletLine");
-    const shop = createUpgradeShop(shadow, $<HTMLDivElement>(shadow, ".canvas-wrap"), { game: GAME_ID, title: "Runner Upgrades", upgrades: UPGRADES, onBuy: () => showWallet() });
+    const shop = createUpgradeShop(shadow, $<HTMLDivElement>(shadow, ".canvas-wrap"), { game: GAME_ID, title: "Runner Upgrades", upgrades: UPGRADES, finishWhenMaxed: true, onBuy: () => showWallet() });
 
     let running = false;
     let rafId: number | null = null;

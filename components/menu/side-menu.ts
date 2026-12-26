@@ -89,6 +89,8 @@ export function initSideMenu(): void {
     }
 
     toggleBtn.addEventListener("click", () => (isOpen() ? closeMenu() : openMenu()));
+    // Chat and Leaderboards open their own panels: get out of the way.
+    for (const id of ["chatToggle", "boardsToggle"]) document.getElementById(id)?.addEventListener("click", closeMenu);
     closeBtn.addEventListener("click", closeMenu);
     backdrop.addEventListener("click", closeMenu);
     searchInput.addEventListener("input", () => renderSearch(searchInput.value));

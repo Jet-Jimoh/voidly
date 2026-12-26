@@ -6,6 +6,7 @@ import { createPause } from "../../shared/pause";
 import { createTouchPad } from "../../shared/touch-pad";
 import { saveGame, loadGame, clearGame } from "../../shared/saved-game";
 import { createUpgradeShop, showWalletIn, loadProgress, saveProgress, levelOf, addCoins, type UpgradeDef } from "../../shared/upgrades";
+import { markComplete } from "../../src/completion";
 
 // Pirate sailing. Sail an open sea of islands: the wind decides how fast you
 // go, broadsides decide fights. Trade goods between ports, plunder merchants,
@@ -439,7 +440,7 @@ export function mount(shadow: ShadowRoot): () => void {
         if (e.kind !== "boss") loot.push({ x: e.x, y: e.y, gold: Math.round(d.gold[0] + Math.random() * (d.gold[1] - d.gold[0])), good, n: e.kind === "merchant" ? 8 + Math.floor(Math.random() * 10) : 4, t: 0 });
         fx.push({ x: e.x, y: e.y, t: 0, kind: "boom" });
         playSuccess();
-        if (e.kind === "boss") { note("The Dread Galleon is sinking!", "#fde047"); g.gold += 2000; winAt = frame + 150; return; }
+        if (e.kind === "boss") { note("The Dread Galleon is sinking!", "#fde047"); g.gold += 2000; winAt = frame + 150; markComplete(); return; }
         note(`${e.kind === "merchant" ? "Merchant" : e.kind === "pirate" ? "Rival pirate" : "Navy ship"} sunk · infamy ${g.infamy}`, "#fde68a");
         if (g.infamy >= BOSS_AT && !g.bossSpawned) {
             g.bossSpawned = true;

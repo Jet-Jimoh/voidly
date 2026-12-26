@@ -184,7 +184,7 @@ export function mount(shadow: ShadowRoot): () => void {
     const mode2pBtn = $<HTMLButtonElement>(shadow, "#mode2pBtn");
     const walletLineEl = $<HTMLParagraphElement>(shadow, "#walletLine");
     const garageBtn = $<HTMLButtonElement>(shadow, "#garageBtn");
-    const garage = createUpgradeShop(shadow, $<HTMLDivElement>(shadow, ".canvas-wrap"), { game: GAME_ID, title: "Garage", upgrades: UPGRADES, onBuy: () => showWalletIn(walletLineEl, GAME_ID) });
+    const garage = createUpgradeShop(shadow, $<HTMLDivElement>(shadow, ".canvas-wrap"), { game: GAME_ID, title: "Garage", upgrades: UPGRADES, finishWhenMaxed: true, onBuy: () => showWalletIn(walletLineEl, GAME_ID) });
 
     let mode: Mode = "1p";
     // Upgrades are the progression, so the bot has one fixed skill level

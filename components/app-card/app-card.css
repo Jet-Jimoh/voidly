@@ -58,6 +58,10 @@
     line-height: 1;
 }
 
+.app-card-btn {
+    position: relative;
+}
+
 .app-card-btn:not(:last-child) {
     border-right: 2px solid var(--border-soft);
 }
@@ -91,4 +95,87 @@
     height: 4px;
     border-radius: 2px;
     background: var(--text-primary);
+}
+
+/* ---- During a game ---------------------------------------------------
+   With similar-game tiles down the sides, the card becomes one of them:
+   same size, square, lined up in the first slot of the left column.
+   Without them (phones), it shrinks to a little pill: a back button and the
+   controller, which opens the full card. */
+
+.app-card-mini {
+    display: none;
+}
+
+body.side-tiles .app-card:not(.in-grid) {
+    top: 8px;
+    left: 8px;
+    width: var(--tile-size);
+    height: var(--tile-size);
+}
+
+body.game-open:not(.side-tiles) .app-card:not(.in-grid):not(.expanded) {
+    width: auto;
+    border-radius: 999px;
+}
+
+body.game-open:not(.side-tiles) .app-card:not(.in-grid):not(.expanded) .app-card-logo,
+body.game-open:not(.side-tiles) .app-card:not(.in-grid):not(.expanded) .app-card-actions {
+    display: none;
+}
+
+body.game-open:not(.side-tiles) .app-card:not(.in-grid):not(.expanded) .app-card-mini {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    padding: 3px 6px 3px 3px;
+}
+
+.app-card-mini-btn {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    margin: 0;
+    padding: 0;
+    min-width: 0;
+    width: 36px;
+    height: 36px;
+    border: none;
+    border-radius: 50%;
+    background: transparent;
+    box-shadow: none;
+    color: var(--text-primary);
+    font-size: 1.7rem;
+    line-height: 1;
+}
+
+.app-card-mini-btn:hover {
+    background: var(--bg-panel-alt);
+    filter: none;
+}
+
+.app-card-mini-btn:active {
+    transform: none;
+}
+
+.app-card-mini-btn img {
+    width: 30px;
+    height: 30px;
+    object-fit: contain;
+}
+
+/* Opened from the pill: the full card, with the menu and account. */
+body.game-open:not(.side-tiles) .app-card.expanded:not(.in-grid) {
+    width: 110px;
+}
+
+/* Wherever you dragged the pill (app-card.ts); the full card opens there too. */
+body.game-open:not(.side-tiles) .app-card:not(.in-grid) {
+    top: var(--pill-top, var(--space-md));
+    touch-action: none;
+}
+
+.app-card.dragging {
+    cursor: grabbing;
+    opacity: 0.9;
 }

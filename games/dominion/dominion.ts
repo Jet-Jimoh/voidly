@@ -6,6 +6,7 @@ import { playSuccess, playFail, playPop } from "../../shared/sound";
 import { autoSave } from "../../shared/auto-save";
 import { loadGame } from "../../shared/saved-game";
 import { createPause } from "../../shared/pause";
+import { markComplete } from "../../src/completion";
 
 // Real-time territory conquest on a generated world. Pick a starting spot;
 // your troops grow with your land. Set an attack strength and click along
@@ -754,6 +755,8 @@ export function mount(shadow: ShadowRoot): () => void {
         phase = "over";
         const wins = (getHighScore(BEST_KEY) ?? 0) + (won ? 1 : 0);
         if (won) updateHighScore(BEST_KEY, wins, "max");
+        // One sitting: every win counts, timed by the match clock (10 ticks a second).
+        if (won) markComplete({ seconds: tick / 10 });
         bestEl.textContent = `Worlds conquered: ${wins}`;
         popupMessageEl.textContent = won ? `Victory! You rule ${Math.round((player().cells / landTotal) * 100)}% of the world in ${Math.floor(tick / 600)}m ${Math.floor((tick / 10) % 60)}s.` : "Your nation has fallen.";
         actionBtn.textContent = "New World";

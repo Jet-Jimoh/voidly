@@ -19,6 +19,7 @@ export interface IDatabaseContext {
     append(query: Filter<any>, data: any, auditUserId: string, isPlatformAgnostic?: boolean): Promise<any>;
 
     remove(query: Filter<any>, auditUserId: string): Promise<boolean>;
+    updateIf(query: Filter<any>, update: any): Promise<boolean>;
 
     count(query: Filter<any>, isPlatformAgnostic?: boolean): Promise<number>;
 

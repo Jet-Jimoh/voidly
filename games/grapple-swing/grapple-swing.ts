@@ -11,6 +11,7 @@ import { playSuccess, playFail, playPop } from "../../shared/sound";
 import { autoSave } from "../../shared/auto-save";
 import { loadGame } from "../../shared/saved-game";
 import { createPause } from "../../shared/pause";
+import { markComplete } from "../../src/completion";
 
 // Rope-swinging: hold to latch onto the nearest hook ahead and swing,
 // release to fling yourself forward. Bounce pads save you from the void,
@@ -425,6 +426,7 @@ export function mount(shadow: ShadowRoot): () => void {
             buildLevelGrid();
             const last = levelIndex === LEVEL_COUNT - 1;
             nextAction = last ? "retry" : "next";
+            if (last) markComplete();
             showPopup(last ? "You cleared every level!" : "Level complete!", `${(frames / 60).toFixed(2)}s${isBest ? " — new best!" : ""}`, last ? "Play Again" : "Next Level");
         }
     }

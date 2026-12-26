@@ -282,6 +282,16 @@ export class DatabaseContext implements IDatabaseContext {
 		});
 	}
 
+	/** One atomic update ($set/$push…) on the first match; resolves to whether anything matched. No audit copy. */
+	updateIf(query: Filter<any>, update: any): Promise<boolean> {
+		MongoSanitizer.blockDangerousOperators(query);
+		this.setTenant(query);
+
+		return new Promise((resolve, reject) => {
+			this.collection.updateOne(query, update, {}, (err, result) => this.promiseCallback(resolve, reject, err, !!result && result.matchedCount > 0));
+		});
+	}
+
 	pull(query: Filter<any>, data: any, auditUserId: string, options?: UpdateOptions): Promise<any> {
 		MongoSanitizer.blockDangerousOperators(query);
 		this.setTenant(query);

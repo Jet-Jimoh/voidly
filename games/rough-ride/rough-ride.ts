@@ -9,6 +9,7 @@ import { carById } from "./cars";
 import { LEVELS, WORLD_NAMES } from "./levels";
 import { drawCarIcon, drawScene, Particles, type Camera } from "./draw";
 import { Sim, type Input, type Status } from "./sim";
+import { markComplete } from "../../src/completion";
 
 // Physics driving: wobble, flip and fly a car to the finish. → is gas, ← is
 // reverse, and in the air they tilt the car. Land on your head and the car
@@ -233,6 +234,7 @@ export function mount(shadow: ShadowRoot): () => void {
         const last = index === LEVELS.length - 1;
         saveResults();
         nextLevel = !last;
+        if (last) markComplete();
         showMenu(
             `${last ? "You finished every level!" : "Level complete!"} ${starText(earned)}`,
             `${seconds.toFixed(1)}s · ${sim.coinsTaken}/${sim.coins.length} coins`,

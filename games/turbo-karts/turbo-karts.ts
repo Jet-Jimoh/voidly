@@ -7,6 +7,7 @@ import { createPause } from "../../shared/pause";
 import { saveGame, loadGame, clearGame } from "../../shared/saved-game";
 import { generateTrack, type Sample } from "./track";
 import { shadeColor, texture } from "../../shared/realism";
+import { markComplete } from "../../src/completion";
 
 // Top-down kart racing: a cup of 4 races, 3 laps each, 6 karts. Karts
 // accelerate on their own; steer, brake, and hold drift through corners to
@@ -288,6 +289,7 @@ export function mount(shadow: ShadowRoot): () => void {
                 t[difficulty] = (t[difficulty] ?? 0) + 1;
                 try { localStorage.setItem(TALLY_KEY, JSON.stringify(t)); } catch { /* ignore */ }
                 playSuccess();
+                markComplete();
             } else playFail();
             popupMessageEl.textContent = youRank === 1 ? "🏆 You won the Turbo Cup!" : `Cup over: you finished ${ordinal(youRank)} overall.`;
             actionBtn.textContent = "New Cup";

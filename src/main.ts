@@ -7,6 +7,10 @@ import { mountGameHost, type GameBuilder } from "./game-shell";
 import { initSideMenu } from "../components/menu/side-menu";
 import { initAccountPanel } from "../components/account/account";
 import { initChatPanel } from "../components/chat/chat";
+import { initAppCardPill } from "../components/app-card/app-card";
+import { initLeaderboardPanel } from "../components/leaderboard/leaderboard";
+import { initLeaderboards } from "./leaderboards";
+import { initSocial } from "./social";
 import { initInstallBanner } from "../components/install-banner/install-banner";
 import { recordRecentGame } from "../shared/recent-games";
 import { recordPlay, flushPendingViews } from "./global-views";
@@ -329,11 +333,15 @@ document.getElementById("appLogoLink")?.addEventListener("click", (event) => {
 });
 
 initSideMenu();
+initAppCardPill();
 initAccountPanel();
 initChatPanel();
+initLeaderboardPanel();
 initInstallBanner();
 initGlobalClickSound();
 initGameDataSync();
+initLeaderboards();
+initSocial();
 
 // Arrow keys control games, so they never scroll the page (typing in a text
 // field still works normally).

@@ -5,8 +5,22 @@
     height: auto;
 }
 
-#chatToggle {
+/* Chat and Leaderboards live in the side menu. */
+.menu-social {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-xs);
+}
+
+.menu-social-btn {
     position: relative;
+    width: 100%;
+}
+
+.menu-social-btn .chat-badge {
+    top: 50%;
+    right: 12px;
+    transform: translateY(-50%);
 }
 
 .chat-badge {
@@ -167,4 +181,71 @@
     margin: 0;
     font-size: 0.78rem;
     color: var(--text-secondary);
+}
+
+/* Message options: delete, report, hide, and (admins) mute. */
+.chat-msg {
+    position: relative;
+}
+
+.chat-msg-head {
+    justify-content: flex-start;
+}
+
+.chat-msg-head .chat-time {
+    margin-left: auto;
+}
+
+.chat-more {
+    padding: 0 6px;
+    background: transparent;
+    box-shadow: none;
+    color: inherit;
+    font-size: 1rem;
+    line-height: 1;
+    opacity: 0.5;
+}
+
+.chat-more:hover {
+    opacity: 1;
+    background: transparent;
+}
+
+.chat-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin-top: 4px;
+}
+
+.chat-actions button {
+    padding: 3px 8px;
+    font-size: 0.75rem;
+    box-shadow: none;
+}
+
+.chat-reports {
+    color: #f87171;
+    font-size: 0.72rem;
+    font-weight: bold;
+}
+
+.chat-hidden-note {
+    margin: 0;
+    font-size: 0.75rem;
+    opacity: 0.75;
+    text-align: center;
+}
+
+.chat-link {
+    padding: 0;
+    background: none;
+    box-shadow: none;
+    color: var(--accent-purple);
+    text-decoration: underline;
+    font-size: inherit;
+}
+
+.account-error.note {
+    color: #86efac;
 }

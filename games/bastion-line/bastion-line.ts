@@ -6,6 +6,7 @@ import { autoSave } from "../../shared/auto-save";
 import { loadGame } from "../../shared/saved-game";
 import { createPause } from "../../shared/pause";
 import { createUpgradeShop, showWalletIn, loadProgress, saveProgress, levelOf, addCoins, type UpgradeDef } from "../../shared/upgrades";
+import { markComplete } from "../../src/completion";
 
 // Tower defense. Enemies march along the road from left to right; build and
 // upgrade towers on the grass to stop them. Five towers (arrow, cannon,
@@ -349,6 +350,8 @@ export function mount(shadow: ShadowRoot): () => void {
             p.levels[`best:${mapIndex}`] = reached;
             saveProgress(GAME_ID, p);
         }
+        // Every map held: the campaign is done.
+        if (won && MAPS.every((_, i) => levelOf(loadProgress(GAME_ID), `best:${i}`) >= WIN_WAVE)) markComplete();
         const coins = reached * 2 + (won ? 30 : 0);
         addCoins(GAME_ID, coins);
         if (won) playSuccess();

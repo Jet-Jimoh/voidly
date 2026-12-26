@@ -1,6 +1,7 @@
 import { $ } from "../../src/dom";
 import { signIn, signUp, signOut, isSignedIn, getCurrentUser, onAuthChange } from "../../src/auth";
 import { PasswordUtility } from "../../utility/password.utility";
+import { initFriends } from "./friends";
 
 export function initAccountPanel(): void {
     const toggleBtn = $<HTMLButtonElement>(document, "#accountToggle");
@@ -95,6 +96,7 @@ export function initAccountPanel(): void {
         backdrop.classList.add("visible");
         panel.setAttribute("aria-hidden", "false");
         document.body.classList.add("account-open");
+        friendsHook()?.(true);
     }
 
     function closePanel(): void {
@@ -102,7 +104,10 @@ export function initAccountPanel(): void {
         backdrop.classList.remove("visible");
         panel.setAttribute("aria-hidden", "true");
         document.body.classList.remove("account-open");
+        friendsHook()?.(false);
     }
+
+    const friendsHook = (): ((open: boolean) => void) | undefined => (panel as HTMLElement & { onOpenChange?: (open: boolean) => void }).onOpenChange;
 
     toggleBtn.addEventListener("click", () => (isOpen() ? closePanel() : openPanel()));
     closeBtn.addEventListener("click", closePanel);
@@ -115,6 +120,10 @@ export function initAccountPanel(): void {
     signUpBtn.addEventListener("click", handleSignUp);
     signOutBtn.addEventListener("click", handleSignOut);
     onAuthChange(renderAccount);
+    document.addEventListener("voidly-close-panels", () => {
+        if (isOpen()) closePanel();
+    });
+    initFriends(panel, signedInView, isOpen);
 
     renderAccount();
 }

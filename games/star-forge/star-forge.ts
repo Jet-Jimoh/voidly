@@ -1,5 +1,6 @@
 import { $ } from "../../src/dom";
 import { playPop, playSuccess } from "../../shared/sound";
+import { markComplete } from "../../src/completion";
 
 // Idle clicker. Tap the star core to forge stardust, spend it on
 // generators that forge it for you, and on upgrades that multiply
@@ -428,6 +429,7 @@ export function mount(shadow: ShadowRoot): () => void {
         prestigeArmed = 0;
         frenzyUntil = 0;
         playSuccess();
+        markComplete();
         toast(`Supernova! You now have ${state.singularities} singularities (+${Math.round(state.singularities * SINGULARITY_BONUS * 100)}% production).`);
         save();
         listSig = "";

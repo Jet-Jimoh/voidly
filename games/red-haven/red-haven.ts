@@ -5,6 +5,7 @@ import { playSuccess, playFail, playPop } from "../../shared/sound";
 import { createPause } from "../../shared/pause";
 import { saveGame, loadGame, clearGame } from "../../shared/saved-game";
 import { createUpgradeShop, showWalletIn, loadProgress, saveProgress, levelOf, addCoins, type UpgradeDef } from "../../shared/upgrades";
+import { markComplete } from "../../src/completion";
 
 // Colony builder on Mars. Balance metal, food, water and oxygen; solar only
 // works by day, so batteries and later reactors carry the night. Colonists
@@ -553,6 +554,7 @@ export function mount(shadow: ShadowRoot): () => void {
 
     function endGame(won: boolean): void {
         running = false;
+        if (won) markComplete();
         clearGame(GAME_ID);
         const p = loadProgress(GAME_ID);
         if (g.peak > levelOf(p, "bestPop")) {

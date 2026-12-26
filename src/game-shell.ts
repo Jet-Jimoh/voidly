@@ -1,4 +1,5 @@
 import { currentPath } from "./router";
+import { startPlayClock } from "./completion";
 import { fitGameArea } from "./fit-game";
 import { addProgressReset } from "./progress-reset";
 import { addCollectionBar } from "./collection-bar";
@@ -34,6 +35,7 @@ export function mountGameHost(app: HTMLElement, themeCss: string, gameCss: strin
     app.appendChild(host);
 
     resetTouchedSaves();
+    const stopClock = startPlayClock(path);
     let cleanupGame = build(shadow);
     const stopGame = (): void => {
         cleanupGame?.();
@@ -53,6 +55,7 @@ export function mountGameHost(app: HTMLElement, themeCss: string, gameCss: strin
         cleanupBar();
         cleanupRelated();
         stopGame();
+        stopClock();
         // Leaving for the homepage: an unfinished game starts fresh next time.
         // (A reload never runs this, so saves still survive reloads.)
         discardTouchedSaves();

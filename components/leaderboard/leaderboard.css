@@ -1,0 +1,300 @@
+/* Leaderboards panel (shares the chat panel's frame), the "finished!" toast,
+   and the friends / online-game pieces of the account panel. */
+
+.lb-panel .account-panel-header {
+    gap: var(--space-xs);
+}
+
+.lb-panel .lb-title {
+    flex: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.lb-back {
+    padding: 2px 10px;
+    font-size: 1.3rem;
+    line-height: 1;
+}
+
+.lb-body {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-xs);
+}
+
+.lb-search {
+    flex: none;
+}
+
+.lb-section {
+    margin: var(--space-sm) 0 0;
+    font-size: 1rem;
+    color: var(--text-primary);
+}
+
+.lb-hint,
+.lb-foot,
+.lb-empty {
+    margin: 0;
+    font-size: 0.8rem;
+    color: var(--text-secondary, #a5a3c4);
+}
+
+.lb-empty {
+    padding: var(--space-md) 0;
+    text-align: center;
+}
+
+.lb-foot {
+    text-align: center;
+}
+
+.lb-game {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+    width: 100%;
+    padding: 8px 12px;
+    text-align: left;
+    background: var(--bg-panel-alt);
+    box-shadow: none;
+}
+
+.lb-game-name {
+    font-weight: bold;
+}
+
+.lb-game-sub {
+    font-size: 0.75rem;
+    opacity: 0.75;
+}
+
+.lb-tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+}
+
+.lb-tab {
+    padding: 4px 10px;
+    font-size: 0.78rem;
+    background: var(--bg-panel-alt);
+    box-shadow: none;
+}
+
+.lb-tab.active {
+    background: var(--accent-purple);
+    color: #fff;
+}
+
+.lb-table {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+}
+
+.lb-row {
+    display: grid;
+    grid-template-columns: 2.4em 1fr auto;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 10px;
+    border-radius: 8px;
+    background: var(--bg-panel-alt);
+}
+
+.lb-row.me {
+    outline: 2px solid var(--accent-purple);
+    background: color-mix(in srgb, var(--accent-purple) 22%, var(--bg-panel-alt));
+}
+
+.lb-rank {
+    text-align: center;
+    font-weight: bold;
+}
+
+.lb-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.lb-value {
+    font-variant-numeric: tabular-nums;
+    font-weight: bold;
+}
+
+.lb-gap {
+    text-align: center;
+    opacity: 0.6;
+}
+
+/* "Finished in …" pop-up */
+.finish-toast {
+    position: fixed;
+    left: 50%;
+    bottom: 24px;
+    z-index: 3000;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    max-width: min(92vw, 380px);
+    padding: 12px 18px;
+    border-radius: 14px;
+    background: var(--bg-panel);
+    border: var(--border-width) solid #facc15;
+    box-shadow: 0 10px 24px rgba(0, 0, 0, 0.45);
+    color: var(--text-primary);
+    text-align: center;
+    transform: translate(-50%, 30px);
+    opacity: 0;
+    transition: transform 0.3s ease, opacity 0.3s ease;
+    pointer-events: none;
+}
+
+.finish-toast.show {
+    transform: translate(-50%, 0);
+    opacity: 1;
+}
+
+.finish-toast span {
+    font-size: 0.82rem;
+    opacity: 0.8;
+}
+
+.finish-toast.invite {
+    pointer-events: auto;
+    border-color: var(--accent-purple);
+}
+
+.finish-toast .toast-actions {
+    display: flex;
+    justify-content: center;
+    gap: 8px;
+    margin-top: 6px;
+}
+
+/* Friends, in the account panel */
+.account-panel.social {
+    width: min(92vw, 380px);
+    max-height: 86vh;
+    overflow-y: auto;
+}
+
+.friends-box {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-top: var(--space-md);
+    padding-top: var(--space-sm);
+    border-top: 2px solid var(--border-soft);
+}
+
+.friends-box h3 {
+    margin: 0;
+    font-size: 1rem;
+}
+
+.friend-add {
+    display: flex;
+    gap: 6px;
+}
+
+.friend-add input {
+    flex: 1 1 auto;
+    width: auto;
+    min-width: 0;
+    margin: 0;
+}
+
+.friend-add button {
+    flex: none;
+    width: auto;
+    margin: 0;
+    padding: 6px 16px;
+}
+
+.friend-msg {
+    margin: 0;
+    font-size: 0.8rem;
+    color: var(--text-secondary, #a5a3c4);
+}
+
+.friend-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 8px;
+    border-radius: 8px;
+    background: var(--bg-panel-alt);
+}
+
+.friend-name {
+    flex: 1 1 90px;
+    min-width: 70px;
+    text-align: left;
+    font-weight: bold;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.friend-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: #6b7280;
+    flex: none;
+}
+
+.friend-dot.on {
+    background: #22c55e;
+}
+
+.friend-row button,
+.friend-row select {
+    width: auto;
+    margin: 0;
+    padding: 3px 8px;
+    font-size: 0.75rem;
+    box-shadow: none;
+}
+
+.friend-row select {
+    max-width: 150px;
+    border-radius: 8px;
+    background: var(--bg-panel);
+    color: var(--text-primary);
+    border: 1px solid var(--border-soft);
+}
+
+.friend-tag {
+    font-size: 0.72rem;
+    opacity: 0.7;
+}
+
+/* The bar shown above an online game */
+.online-bar {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin: 0 auto 6px;
+    padding: 6px 12px;
+    border-radius: 10px;
+    background: color-mix(in srgb, var(--accent-purple) 25%, transparent);
+    font-size: 0.85rem;
+}
+
+.online-bar button {
+    padding: 3px 10px;
+    font-size: 0.78rem;
+}

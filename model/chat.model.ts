@@ -7,6 +7,19 @@ export interface ChatMessage {
     text: string;
     /** When it was posted (ms since 1970). */
     at: number;
+    /** You posted it (you can delete it). */
+    mine?: boolean;
+    /** Admins only: how many people reported it. */
+    reports?: number;
+}
+
+/** What the chat room sends back when it's polled. */
+export interface ChatUpdate {
+    messages: ChatMessage[];
+    /** Messages taken down since you last looked: remove them. */
+    removed: string[];
+    /** You can delete any message and mute posters. */
+    admin: boolean;
 }
 
 /** Longest message allowed, in characters. */

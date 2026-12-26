@@ -1,4 +1,4 @@
-# Voidly to-do checklist
+﻿# Voidly to-do checklist
 
 Tick each item once it is built, `npm run build` passes, and it has been tested in the browser.
 
@@ -42,3 +42,12 @@ Each new game also needs: an entry in `src/games-list.ts`, a route in `src/main.
 - [x] Globe Glow: find the hidden country on a spinnable 3D globe; guesses glow blue (far) to red (close), measured border to border; continent hint, give up, best per difficulty; globe beside the guesses on landscape screens
 - [x] Backend hosted: Render (voidly-api.onrender.com) + MongoDB Atlas; site calls it via the API_URL repo variable
 - [x] Chat room: one shared room from the chat button in the corner card; your username when signed in, "Anonymous" when not (name set by the server); rate limit, 300-char cap, rude words starred out; opening it pauses the game
+- [x] Arrow Brawl bosses toned down: their arrows no longer knock you down (just a small shove); less health, one helmet block (two from wave 15), breastplate only from wave 10 and softer, weaker and wider volleys, slower reload
+- [x] Chat and Leaderboards are in the side menu (unread chat count shows on the menu button); the corner card keeps just menu + account
+- [x] Leaderboards: every high score goes on an online board; "Fastest finish" (play time to reach the ending) for 19 games with an ending: Corsair Tides, Dig & Build, Red Colony, Creature Catcher, Night Survivors, Tower Defense, Turbo Karts, Rough Ride, Domination Front (match time), Pixel Peak, Grapple Swing, Star Clicker, Retro Soccer, and max-every-upgrade for Arrow Brawl, Ball Blast, Deep Cast, Void Runner, Sky Ace, Tank Duel
+- [x] Account saves merge item by item (newest change wins, high scores keep the better number); nothing is uploaded until the account's copy has loaded; a different account on the same device gets its own save
+- [x] Chat controls: delete your own message, report (3 reports hide it), hide a person, admins (ADMIN_USERNAMES on Render) delete anything and mute for a day/week
+- [x] Friends: add by username, accept/decline, online dot; invite to Connect Four or Reversi (against each other) or Sudoku (together); moves checked every 1.5 s, survives a reload, rematch
+
+- [x] Corner card during games: a tile-sized square in the first left slot when side games show; on phones a small pill (back + controller; the controller opens the full card)
+- [x] Pixel Peak reshapes to fit (narrower view on tall phones, bigger tiles); the phone pill can be dragged up and down (remembered)

@@ -60,4 +60,6 @@ export class BaseConfig {
 
     /** Websites allowed to call the API from a browser (CORS). Empty = any. */
     static ALLOWED_ORIGINS: string[] = [];
+    /** Usernames (lower case) that can take down chat messages and mute people. */
+    static ADMIN_USERNAMES: string[] = [];
 }

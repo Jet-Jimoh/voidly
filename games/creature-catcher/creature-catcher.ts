@@ -9,6 +9,7 @@ import { Battle, MAX_ENERGY, evolve, itemHelps, useItem, type Ev } from "./battl
 import { ALL_AREAS, COUNCIL, DX, DY, T, TOWN_NAMES, area, champTeam, rivalTeam, solid, townAt, type Area, type Champion, type Dir, type Keeper } from "./world";
 import { PAL, TS, battleGround, drawBuilding, drawCreature, drawFloor, drawPerson, drawProp } from "./art";
 import { shadeColor, softShadow, texture } from "../../shared/realism";
+import { markComplete } from "../../src/completion";
 
 // Creature Catcher: explore nine towns and the wild routes between them,
 // catch and raise creatures, beat the eight champions and the Summit Council.
@@ -586,6 +587,7 @@ export function mount(shadow: ShadowRoot): () => void {
                     s.coins += 5000;
                     const first = !s.won;
                     s.won = true;
+                    markComplete();
                     then = () => finale(first);
                 } else then = () => { mode = "menu"; summit(); };
             } else if (f.kind === "legend") after.push(`${name(f.b.mon(1))} slips away into the mist. It will be back after you rest.`);

@@ -6,9 +6,6 @@ import { navigate } from "../../src/router";
 import { gameTile } from "../game-tile/game-tile";
 
 const GAP = 8, SMALLEST = 96, BIGGEST = 170;
-/** The menu card floats in the top left corner. */
-const MENU_HEIGHT = 150;
-
 /** The space beside a game: the same sum as .page-shell's width in theme.css. */
 function margin(): number {
     const w = window.innerWidth;
@@ -31,7 +28,11 @@ export function showRelated(path: string): () => void {
         const cols = Math.max(1, Math.floor((room + GAP) / (BIGGEST + GAP)));
         const size = Math.floor(Math.min(BIGGEST, (room - GAP * (cols - 1)) / cols));
         const rows = (top: number): number => (size < SMALLEST ? 0 : Math.floor((window.innerHeight - top - GAP) / (size + GAP)));
-        const counts = [rows(GAP) * cols, rows(MENU_HEIGHT) * cols];
+        const showing = size >= SMALLEST && list.length > 0;
+        // The menu card takes the first slot on the left, shaped like a tile (app-card.css).
+        const counts = [rows(GAP) * cols, Math.max(0, rows(GAP) * cols - 1)];
+        document.body.classList.toggle("side-tiles", showing);
+        document.documentElement.style.setProperty("--tile-size", `${size}px`);
         // How far in from each window edge the tiles reach (plus a little air), so a
         // game that wants to can spread out right up to them. Without tiles, the
         // usual page margin.
@@ -42,9 +43,11 @@ export function showRelated(path: string): () => void {
         shown = key;
         let from = 0;
         sides.forEach((el, i) => {
-            const top = i ? MENU_HEIGHT : GAP;
-            el.style.cssText = `top:${top}px;grid-template-columns:repeat(${cols},${size}px);grid-auto-rows:${size}px`;
-            el.replaceChildren(...list.slice(from, from + counts[i]).map((g) => gameTile(g, navigate)));
+            el.style.cssText = `top:${GAP}px;grid-template-columns:repeat(${cols},${size}px);grid-auto-rows:${size}px`;
+            const tiles: HTMLElement[] = list.slice(from, from + counts[i]).map((g) => gameTile(g, navigate));
+            // Left side: an empty first slot, where the menu card sits.
+            if (i && tiles.length) tiles.unshift(Object.assign(document.createElement("div"), { className: "related-card-slot" }));
+            el.replaceChildren(...tiles);
             from += counts[i];
         });
     };
@@ -54,5 +57,7 @@ export function showRelated(path: string): () => void {
         window.removeEventListener("resize", layout);
         sides.forEach((el) => el.remove());
         document.documentElement.style.removeProperty("--related-edge");
+        document.documentElement.style.removeProperty("--tile-size");
+        document.body.classList.remove("side-tiles");
     };
 }

@@ -59,6 +59,11 @@ const GAMES_WITH_PROGRESS: Record<string, string[]> = {
     "/corsair-tides": ["corsair-tides"],
 };
 
+/** The storage ids a route's progress lives under (its own name when it isn't listed). */
+export function idsFor(path: string): string[] {
+    return GAMES_WITH_PROGRESS[path] ?? [path.slice(1) || "home"];
+}
+
 function isGameKey(key: string, ids: string[]): boolean {
     return ids.some((id) =>
         key === `voidly-progress:${id}` ||

@@ -2,6 +2,10 @@ import { getHighScore, updateHighScore } from "../../shared/highscore";
 import { perfFrom, reportSolve } from "../../shared/ranks";
 import { $ } from "../../src/dom";
 import { saveGame, loadGame, clearGame } from "../../shared/saved-game";
+import { OnlineGame, takeOnlineRoom } from "../../shared/online";
+
+/** Online, together: the first move is the puzzle (sent by whoever invited); the rest are filled cells. */
+interface CoopMove { setup?: { d: Difficulty; p: string; s: string }; r?: number; c?: number; v?: number }
 
 const SIZE = 9;
 const BOX = 3;
@@ -40,7 +44,7 @@ const TEMPLATE = `
         </div>
     </div>
     <div class="su-numpad" id="numpad"></div>
-    <div class="controls-row">
+    <div class="controls-row" id="suControls">
         <button id="candidateBtn" class="candidate-btn" aria-pressed="false">Candidates: Off</button>
         <button id="restartBtn" class="btn-danger">New Puzzle</button>
     </div>
@@ -78,6 +82,8 @@ export function mount(shadow: ShadowRoot): () => void {
     let hasStarted = false;
     let startTime = 0;
     let timerInterval: ReturnType<typeof setInterval> | null = null;
+    let online: OnlineGame<CoopMove> | null = null;
+    let friendCells = new Set<string>(); // cells your friend filled (shown in another colour)
 
     function createEmptyGrid(): Grid {
         return Array.from({ length: SIZE }, () => Array(SIZE).fill(0));
@@ -267,6 +273,7 @@ export function mount(shadow: ShadowRoot): () => void {
             const c = Number(cell.dataset.col);
 
             cell.classList.toggle("given", given[r][c]);
+            cell.classList.toggle("friend", values[r][c] !== 0 && friendCells.has(`${r},${c}`));
             cell.classList.toggle("selected", selected?.r === r && selected?.c === c);
             const val = values[r][c];
             const cellNotes = notes[r][c];
@@ -309,6 +316,7 @@ export function mount(shadow: ShadowRoot): () => void {
             return;
         }
 
+        const before = values[r][c];
         if (val === 0) {
             // Clear the value first; a second clear wipes the candidates too.
             if (values[r][c] !== 0) values[r][c] = 0;
@@ -317,15 +325,18 @@ export function mount(shadow: ShadowRoot): () => void {
             values[r][c] = val;
             removeCandidateFromPeers(r, c, val);
         }
+        friendCells.delete(`${r},${c}`);
         renderBoard();
         checkWin();
         persist();
+        if (online && values[r][c] !== before) void online.send({ r, c, v: values[r][c] }, won);
     }
 
     // An unfinished puzzle (values, candidates, time) survives a reload.
     const SAVE_ID = "sudoku";
     interface Saved { difficulty: Difficulty; solution: Grid; values: Grid; given: boolean[][]; notes: number[][][]; seconds: number }
     function persist(): void {
+        if (online) return; // the game lives on the server
         if (won) return clearGame(SAVE_ID);
         saveGame<Saved>(SAVE_ID, {
             difficulty, solution, values, given,
@@ -364,6 +375,11 @@ export function mount(shadow: ShadowRoot): () => void {
         won = true;
         stopTimer();
         const elapsed = Math.floor((Date.now() - startTime) / 1000);
+        if (online) {
+            showPopup(`🎉 Solved together in ${elapsed}s!`, "Play Again");
+            onlineOver();
+            return;
+        }
 
         const { best, isNewRecord } = updateHighScore(highScoreKey(), elapsed, "min");
         highScoreEl.textContent = isNewRecord ? `New Best: ${best}s!` : `Best: ${best}s`;
@@ -420,6 +436,11 @@ export function mount(shadow: ShadowRoot): () => void {
     }
 
     function beginRun(): void {
+        if (online) {
+            // "Play Again" after solving together: invite the same friend to a new puzzle.
+            if (won) void online.rematch().then((id) => id && startOnline(id));
+            return;
+        }
         hasStarted = true;
         hidePopup();
         startTimer();
@@ -442,10 +463,104 @@ export function mount(shadow: ShadowRoot): () => void {
     diffButtons.hard.addEventListener("click", () => setDifficulty("hard"));
     diffButtons.expert.addEventListener("click", () => setDifficulty("expert"));
 
+    // --- Online, together ---
+
+    const gridText = (g: Grid): string => g.flat().join("");
+    const textGrid = (t: string): Grid => Array.from({ length: SIZE }, (_, r) => Array.from({ length: SIZE }, (_, c) => Number(t[r * SIZE + c]) || 0));
+
+    function startOnline(id: string): void {
+        online?.stop();
+        stopTimer();
+        won = false;
+        hasStarted = false;
+        selected = null;
+        friendCells = new Set();
+        values = createEmptyGrid();
+        given = values.map((row) => row.map(() => false));
+        notes = createEmptyNotes();
+        renderBoard();
+        $<HTMLDivElement>(shadow, "#difficultyRow").style.display = "none";
+        restartBtn.style.display = "none";
+        showPopup("Waiting for the puzzle…", "…");
+        actionBtn.style.display = "none";
+        let sentSetup = false;
+        online = new OnlineGame<CoopMove>(shadow, id, "sudoku", {
+            onMove: ({ data, mine }) => {
+                if (data.setup) {
+                    const { d, p, s } = data.setup;
+                    if (p.length !== SIZE * SIZE || s.length !== SIZE * SIZE) return;
+                    difficulty = d in diffButtons ? d : "normal";
+                    values = textGrid(p);
+                    solution = textGrid(s);
+                    given = values.map((row) => row.map((v) => v !== 0));
+                    hidePopup();
+                    actionBtn.style.display = "";
+                    hasStarted = true;
+                    startTimer();
+                    renderBoard();
+                    return;
+                }
+                const ok = (n: unknown): n is number => typeof n === "number" && n >= 0 && n < SIZE;
+                if (!ok(data.r) || !ok(data.c) || typeof data.v !== "number" || data.v < 0 || data.v > 9 || given[data.r]?.[data.c]) return;
+                values[data.r][data.c] = data.v;
+                if (data.v) removeCandidateFromPeers(data.r, data.c, data.v);
+                if (mine) friendCells.delete(`${data.r},${data.c}`);
+                else friendCells.add(`${data.r},${data.c}`);
+                renderBoard();
+                if (!won) checkWin();
+            },
+            onRoom: (room) => {
+                // Whoever invited picks the puzzle, once their friend has joined.
+                if (room.status === "active" && room.youHost && online && online.applied === 0 && !sentSetup) {
+                    sentSetup = true;
+                    const { puzzle, solved } = generatePuzzle(difficulty);
+                    void online.send({ setup: { d: difficulty, p: gridText(puzzle), s: gridText(solved) } }).then((ok) => {
+                        if (!ok || !online) return;
+                        // Our own setup isn't sent back to us: apply it here.
+                        values = puzzle.map((row) => [...row]);
+                        solution = solved;
+                        given = puzzle.map((row) => row.map((v) => v !== 0));
+                        hidePopup();
+                        actionBtn.style.display = "";
+                        hasStarted = true;
+                        startTimer();
+                        renderBoard();
+                    });
+                }
+                if (room.status === "over" && !won) {
+                    stopTimer();
+                    showPopup(`${online?.other ?? "Your friend"} left the puzzle.`, "OK");
+                    actionBtn.style.display = "none";
+                } else if (room.status === "declined") {
+                    showPopup(`${online?.other ?? "Your friend"} can't play right now.`, "OK");
+                }
+                online?.setStatus(room.status === "active" ? "fill it in together" : "");
+            },
+            onLeft: () => {
+                online = null;
+                $<HTMLDivElement>(shadow, "#difficultyRow").style.display = "";
+                restartBtn.style.display = "";
+                actionBtn.style.display = "";
+                friendCells = new Set();
+                setDifficulty(difficulty);
+            },
+        });
+    }
+
+    function onlineOver(): void {
+        online?.setStatus("solved!");
+    }
+
+    const coopStyle = document.createElement("style");
+    coopStyle.textContent = ".su-cell.friend { color: #f9a8d4; }";
+    shadow.appendChild(coopStyle);
+
     buildBoard();
     buildNumpad();
     const saved = loadGame<Saved>(SAVE_ID);
-    if (saved && saved.solution?.length === SIZE && saved.difficulty in diffButtons) {
+    const onlineRoom = takeOnlineRoom("sudoku");
+    if (onlineRoom) startOnline(onlineRoom);
+    else if (saved && saved.solution?.length === SIZE && saved.difficulty in diffButtons) {
         difficulty = saved.difficulty;
         (Object.keys(diffButtons) as Difficulty[]).forEach((key) => diffButtons[key].classList.toggle("active", key === difficulty));
         solution = saved.solution;
@@ -466,6 +581,7 @@ export function mount(shadow: ShadowRoot): () => void {
     window.addEventListener("pagehide", onHide);
 
     return () => {
+        online?.quit();
         onHide();
         window.removeEventListener("pagehide", onHide);
         stopTimer();

@@ -4,6 +4,7 @@ import { botAt, botRating, tallyName, wireBotPicker } from "../../shared/bots";
 import { reportMatch } from "../../shared/ranks";
 import { openBotLine } from "../ask-bot";
 import { saveGame, loadGame, clearGame } from "../../shared/saved-game";
+import { OnlineGame, takeOnlineRoom } from "../../shared/online";
 
 const ROWS = 6;
 const COLS = 7;
@@ -13,7 +14,7 @@ const TALLY_KEY_PREFIX = "ai-games:connect-four:tally";
 type Player = 1 | 2;
 type Cell = 0 | Player;
 type Board = Cell[][];
-type Mode = "1p" | "2p";
+type Mode = "1p" | "2p" | "online";
 
 interface Tally {
     p1: number;
@@ -29,12 +30,12 @@ const TEMPLATE = `
     <div class="c4-board" id="board"></div>
     <p id="message"></p>
     <p id="tally">Player 1: 0 | Player 2: 0 | Draws: 0</p>
-    <div class="controls-row">
+    <div class="controls-row" id="modeRow">
         <button id="mode1pBtn" class="mode-btn">1 Player</button>
         <button id="mode2pBtn" class="mode-btn">2 Player</button>
     </div>
     <div class="controls-row" id="difficultyRow"></div>
-    <div class="controls-row">
+    <div class="controls-row" id="restartRow">
         <button id="restartBtn" class="btn-danger">New Game</button>
     </div>
 </div>
@@ -58,6 +59,9 @@ export function mount(shadow: ShadowRoot): () => void {
     let gameOver = false;
     let mode: Mode = "1p";
     const line = openBotLine();
+    // Online with a friend: the one who invited is red and goes first.
+    let online: OnlineGame<{ c: number }> | null = null;
+    let myPlayer: Player = 1;
 
     const picker = wireBotPicker($<HTMLDivElement>(shadow, "#difficultyRow"), "connect-four", () => {
         tally = loadTally();
@@ -173,7 +177,11 @@ export function mount(shadow: ShadowRoot): () => void {
     }
 
     function updateTurnIndicator(): void {
-        turnEl.textContent = mode === "1p" && currentPlayer === 1
+        if (mode === "online") {
+            const who = !online?.active ? "" : currentPlayer === myPlayer ? "Your turn" : `${online.other}'s turn`;
+            turnEl.textContent = who || " ";
+            online?.setStatus(gameOver ? "" : who);
+        } else turnEl.textContent = mode === "1p" && currentPlayer === 1
             ? "Your turn"
             : mode === "1p"
                 ? `${botAt(picker.level).name} is thinking…`
@@ -185,12 +193,21 @@ export function mount(shadow: ShadowRoot): () => void {
     }
 
     function renderTally(): void {
+        tallyEl.style.display = mode === "online" ? "none" : "";
         const p1Label = mode === "1p" ? "You" : "Player 1";
         const p2Label = mode === "1p" ? botAt(picker.level).name : "Player 2";
         tallyEl.textContent = `${p1Label}: ${tally.p1} | ${p2Label}: ${tally.p2} | Draws: ${tally.draws}`;
     }
 
     function announceWin(player: Player): void {
+        if (mode === "online") {
+            messageEl.textContent = player === myPlayer ? "You win! 🎉" : `${online?.other ?? "Your friend"} wins!`;
+            messageEl.style.color = player === 1 ? "#f87171" : "#facc15";
+            if (player === myPlayer) playSuccess();
+            else playFail();
+            onlineOver();
+            return;
+        }
         messageEl.textContent = mode === "1p"
             ? (player === 1 ? "You win! 🎉" : `${botAt(picker.level).name} wins!`)
             : `Player ${player} wins!`;
@@ -213,6 +230,11 @@ export function mount(shadow: ShadowRoot): () => void {
     function announceDraw(): void {
         messageEl.textContent = "It's a draw!";
         messageEl.style.color = "var(--warning)";
+        if (mode === "online") {
+            playPop();
+            onlineOver();
+            return;
+        }
         tally.draws++;
         if (mode === "1p") reportMatch("connect-four", picker.level, botRating("connect-four", picker.level), 0.5);
         saveTally();
@@ -223,6 +245,12 @@ export function mount(shadow: ShadowRoot): () => void {
     function onCellClick(col: number): void {
         if (gameOver) return;
         if (mode === "1p" && currentPlayer === 2) return; // bot's turn, ignore human clicks
+        if (mode === "online") {
+            if (!online?.active || currentPlayer !== myPlayer || dropRow(board, col) === -1) return;
+            playMove(col);
+            void online.send({ c: col }, gameOver);
+            return;
+        }
         playMove(col);
     }
 
@@ -257,6 +285,7 @@ export function mount(shadow: ShadowRoot): () => void {
     const SAVE_ID = "connect-four";
     interface Saved { board: Board; currentPlayer: Player; mode: Mode; level: number }
     function persist(): void {
+        if (mode === "online") return; // the game lives on the server
         saveGame<Saved>(SAVE_ID, { board, currentPlayer, mode, level: picker.level });
     }
 
@@ -271,6 +300,62 @@ export function mount(shadow: ShadowRoot): () => void {
     }
 
     // --- Game/mode lifecycle ---
+
+    // --- Online with a friend ---
+
+    function showLocalControls(show: boolean): void {
+        $<HTMLDivElement>(shadow, "#modeRow").style.display = show ? "" : "none";
+        $<HTMLDivElement>(shadow, "#restartRow").style.display = show ? "" : "none";
+        if (!show) difficultyRowEl.classList.add("hidden");
+    }
+
+    function startOnline(id: string): void {
+        line.cancel();
+        online?.stop();
+        mode = "online";
+        showLocalControls(false);
+        newGame();
+        modeHintEl.textContent = "Online game";
+        renderTally();
+        online = new OnlineGame<{ c: number }>(shadow, id, "connect-four", {
+            onMove: ({ data }) => {
+                if (!gameOver && typeof data.c === "number" && data.c >= 0 && data.c < COLS) playMove(data.c);
+            },
+            onRoom: (room) => {
+                myPlayer = room.youHost ? 1 : 2;
+                modeHintEl.textContent = `You're ${myPlayer === 1 ? "red, going first" : "yellow, going second"}`;
+                if (room.status === "over" && !gameOver) {
+                    gameOver = true;
+                    messageEl.textContent = `${online?.other ?? "Your friend"} left the game.`;
+                    onlineOver();
+                } else if (room.status === "declined") {
+                    messageEl.textContent = `${online?.other ?? "Your friend"} can't play right now.`;
+                    onlineOver();
+                }
+                updateTurnIndicator();
+            },
+            onLeft: () => {
+                online = null;
+                showLocalControls(true);
+                setMode("1p");
+            },
+        });
+    }
+
+    function onlineOver(): void {
+        if (!online) return;
+        const again = document.createElement("button");
+        again.type = "button";
+        again.textContent = "Rematch";
+        again.addEventListener("click", async () => {
+            again.disabled = true;
+            const id = await online?.rematch();
+            if (id) startOnline(id);
+            else again.disabled = false;
+        });
+        online.setExtra(again);
+        online.setStatus("");
+    }
 
     function setMode(newMode: Mode): void {
         line.cancel();
@@ -305,7 +390,9 @@ export function mount(shadow: ShadowRoot): () => void {
 
     buildBoard();
     const saved = loadGame<Saved>(SAVE_ID);
-    if (saved && saved.board?.length) {
+    const onlineRoom = takeOnlineRoom("connect-four");
+    if (onlineRoom) startOnline(onlineRoom);
+    else if (saved && saved.board?.length && saved.mode !== "online") {
         setMode(saved.mode);
         picker.set(saved.level ?? picker.level);
         tally = loadTally();
@@ -320,5 +407,7 @@ export function mount(shadow: ShadowRoot): () => void {
 
     return () => {
         line.close();
+        // Leaving the page ends an online game (a reload doesn't get here).
+        online?.quit();
     };
 }

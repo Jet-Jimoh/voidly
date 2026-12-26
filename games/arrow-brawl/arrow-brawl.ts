@@ -8,6 +8,7 @@ import {
     W, H, GRAV, HEAD, CHEST, PELVIS, BOW, STRING, STICKS, HEAD_R,
     type Fighter, type Platform, makeFighter, stepFighter, knockDown, kill, getUp, shove, arrowHit, isRagdoll, fellOff, bounceOff, bounceOffFighter, separateFighters,
 } from "./fighter";
+import { markComplete } from "../../src/completion";
 
 // Arrow Brawl. You're a floppy stick archer holding the left of the field
 // against waves of archers walking in from the right, with a giant every
@@ -220,6 +221,7 @@ export function mount(shadow: ShadowRoot): () => void {
         if (keep.up[u.id] >= u.max || keep.skulls < cost) return;
         keep.skulls -= cost;
         keep.up[u.id]++;
+        if (UPGRADES.every((x) => keep.up[x.id] >= x.max)) markComplete();
         save();
         playSuccess();
         drawHome();
@@ -310,13 +312,13 @@ export function mount(shadow: ShadowRoot): () => void {
         for (let k = 0; k < count; k++) {
             const isBoss = boss && k === count - 1;
             const [c, l] = isBoss ? ["#6d28d9", "#ddd6fe"] as [string, string] : ENEMY_LOOKS[k % ENEMY_LOOKS.length];
-            const hp = isBoss ? 300 + n * 30 : 50 + n * 6;
+            const hp = isBoss ? 160 + n * 20 : 50 + n * 6;
             const spot = spots[k];
             // They drop in from above onto their island.
             const f = makeFighter(spot.x + spot.w * 0.55, -60 - k * 70, -1, c, l, hp, isBoss ? 1.9 : 1);
             f.homeX = f.footX;
             f.grounded = false;
-            if (isBoss) { f.helmet = 2 + Math.floor(n / 10); f.plate = true; }
+            if (isBoss) { f.helmet = 1 + Math.floor(n / 15); f.plate = n >= 10; }
             else {
                 if (n >= 3 && Math.random() < 0.25 + n * 0.02) f.helmet = 1;
                 if (n >= 6 && Math.random() < 0.15 + n * 0.015) f.plate = true;
@@ -414,11 +416,11 @@ export function mount(shadow: ShadowRoot): () => void {
         const err = 0.24;
         const volley = f.boss ? 3 : 1;
         for (let k = 0; k < volley; k++) {
-            const turn = (Math.random() - 0.5) * 2 * err + (k - (volley - 1) / 2) * 0.05;
+            const turn = (Math.random() - 0.5) * 2 * err + (k - (volley - 1) / 2) * 0.09;
             const pw = 1 + (Math.random() - 0.5) * 0.3;
             const c = Math.cos(turn), s = Math.sin(turn);
             const vx = (best.vx * c - best.vy * s) * pw, vy = (best.vx * s + best.vy * c) * pw;
-            spawnArrow(hand.x, hand.y, vx, vy, "standard", false, f.boss ? 26 : 14 + wave * 0.8, weight);
+            spawnArrow(hand.x, hand.y, vx, vy, "standard", false, f.boss ? 12 + wave * 0.5 : 14 + wave * 0.8, weight);
         }
         f.aim = Math.atan2(best.vy, best.vx);
         playPop();
@@ -533,7 +535,7 @@ export function mount(shadow: ShadowRoot): () => void {
         if (f.frozen > 0) dmg *= 1.5;
         // Breastplates soak most of a body hit and the arrow bounces off.
         let bounced = false;
-        if (hit.part === CHEST && f.plate && !ghost && a.kind !== "axe") { dmg *= f === player ? plateOf(keep.up.armor) : 0.35; bounced = true; }
+        if (hit.part === CHEST && f.plate && !ghost && a.kind !== "axe") { dmg *= f === player ? plateOf(keep.up.armor) : f.boss ? 0.6 : 0.35; bounced = true; }
         if (EXPLOSIVE.includes(a.kind)) {
             hurt(f, dmg * 0.5, hit.x, hit.y);
             explode(hit.x, hit.y, a.kind === "tnt" ? 120 : a.kind === "rocket" ? 70 : 60, a.kind === "tnt" ? a.dmg : a.dmg * 0.8);
@@ -570,14 +572,9 @@ export function mount(shadow: ShadowRoot): () => void {
                 break;
             case "chainsaw": a.saw = 120; break;
         }
-        // Heavy hits bowl archers over; the giant shoots heavy enough to floor you.
-        const heavy = a.weight * speed;
-        if (f === player ? a.weight >= 1.3 && speed > 12 : !f.boss && (a.kind === "axe" || heavy > 30)) {
-            // The giant's arrows floor you, but only a gentle shove (no flying off the island).
-            if (f === player) knockDown(f, { vx: a.vx * 0.25, vy: -1 }, Infinity);
-            else knockDown(f, { vx: a.vx * 0.9, vy: a.vy * 0.3 - 3 }, 90);
-            if (f === player) floaters.push({ text: "Knocked down! Jump to get up", x: W / 2, y: 120, t: 0, color: "#fde047" });
-        }
+                const heavy = a.weight * speed;
+        // Heavy hits floor enemy archers; you only ever get a small shove (no knockdowns).
+        if (f !== player && !f.boss && (a.kind === "axe" || heavy > 30)) knockDown(f, { vx: a.vx * 0.9, vy: a.vy * 0.3 - 3 }, 90);
     }
 
     function bomblets(x: number, y: number): void {
@@ -725,7 +722,7 @@ export function mount(shadow: ShadowRoot): () => void {
             enemyShoot(f);
             f.draw = 0;
             const reload = Math.max(75, 170 - wave * 5);
-            f.timer = reload * (f.boss ? 1.3 : 1) + Math.random() * 50;
+            f.timer = reload * (f.boss ? 1.7 : 1) + Math.random() * 50;
         }
     }
 

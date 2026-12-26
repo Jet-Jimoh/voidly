@@ -23,6 +23,12 @@ export function getHighScore(key: string): number | null {
 }
 
 const listeners: (() => void)[] = [];
+const recordListeners: ((key: string, value: number) => void)[] = [];
+
+/** Fires with the key and the new best whenever a game sets a record (used to send it to the leaderboards). */
+export function onNewRecord(callback: (key: string, value: number) => void): void {
+    recordListeners.push(callback);
+}
 
 /** Fires whenever a game beats its stored high score (see updateHighScore). */
 export function onHighScoreChange(callback: () => void): void {
@@ -47,6 +53,7 @@ export function updateHighScore(
         localStorage.setItem(storageKey(key), String(value));
         playSuccess();
         listeners.forEach((cb) => cb());
+        recordListeners.forEach((cb) => cb(key, value));
     }
 
     return { best, isNewRecord };

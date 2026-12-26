@@ -6,7 +6,10 @@ import { AuthService } from '../service/auth.service';
 import { S3Service } from '../service/s3.service';
 import { UserProfileService } from '../service/user-profile.service';
 import { GameDataService } from '../service/game-data.service';
-import { ChatService } from '../service/chat.service';
+import { ChatService, ChatViewer } from '../service/chat.service';
+import { SaveService } from '../service/save.service';
+import { LeaderboardService } from '../service/leaderboard.service';
+import { SocialService, Me } from '../service/social.service';
 
 import { ApiResponse } from '../../model/shared.model';
 import { UserAuth } from '../../model/auth.model';
@@ -17,7 +20,7 @@ import { Config } from '../config/config';
 @Bootstrap()
 @AllowAnonymous()
 export class APIController extends BaseController {
-	constructor(private authService: AuthService, private userProfileService: UserProfileService, private s3Service: S3Service, private gameDataService: GameDataService, private chatService: ChatService) {
+	constructor(private authService: AuthService, private userProfileService: UserProfileService, private s3Service: S3Service, private gameDataService: GameDataService, private chatService: ChatService, private saveService: SaveService, private leaderboardService: LeaderboardService, private socialService: SocialService) {
 		super();
 	}
 
@@ -194,20 +197,133 @@ export class APIController extends BaseController {
 		res.send(data);
 	}
 
+	// Account saves, item by item (see model/save.model.ts).
+	@Get('saves')
+	async getSaves(req: Request, res: Response) {
+		res.send(await this.saveService.get(AuthId(req.session.user.oid)));
+	}
+
+	@Post('saves')
+	async mergeSaves(req: Request, res: Response) {
+		res.send(await this.saveService.merge(AuthId(req.session.user.oid), req.body && req.body.changes));
+	}
+
+	// Leaderboards: anyone can look; signed-in players' bests go on them.
+	@NoAuth()
+	@Get('leaderboards')
+	async getBoards(_req: Request, res: Response) {
+		res.send(await this.leaderboardService.boards());
+	}
+
+	@NoAuth()
+	@Get('leaderboard')
+	async getBoard(req: Request, res: Response) {
+		const user = this.signedInUser(req);
+		res.send(await this.leaderboardService.view(String(req.query.board || ''), user ? String(user.oid) : undefined));
+	}
+
+	@Post('leaderboard')
+	async submitScores(req: Request, res: Response) {
+		const me = this.me(req);
+		res.send(await this.leaderboardService.submit(me.oid, me.username, req.body && req.body.scores));
+	}
+
+	// Friends and online games.
+	@Get('social/pulse')
+	async socialPulse(req: Request, res: Response) {
+		res.send(await this.socialService.pulse(this.me(req)));
+	}
+
+	@Get('friends')
+	async getFriends(req: Request, res: Response) {
+		res.send(await this.socialService.friends(this.me(req)));
+	}
+
+	@Post('friends/request')
+	async requestFriend(req: Request, res: Response) {
+		res.send(await this.socialService.request(this.me(req), req.body && req.body.name));
+	}
+
+	@Post('friends/accept')
+	async acceptFriend(req: Request, res: Response) {
+		res.send(await this.socialService.accept(this.me(req), req.body && req.body.name));
+	}
+
+	@Post('friends/remove')
+	async removeFriend(req: Request, res: Response) {
+		res.send(await this.socialService.remove(this.me(req), req.body && req.body.name));
+	}
+
+	@Post('rooms/invite')
+	async inviteToGame(req: Request, res: Response) {
+		const b = req.body || {};
+		res.send(await this.socialService.invite(this.me(req), b.name, b.game, b.setup));
+	}
+
+	@Post('rooms/answer')
+	async answerInvite(req: Request, res: Response) {
+		const b = req.body || {};
+		res.send(await this.socialService.answer(this.me(req), b.id, !!b.join));
+	}
+
+	@Get('rooms/room')
+	async getRoom(req: Request, res: Response) {
+		res.send(await this.socialService.room(this.me(req), req.query.id, Number(req.query.from) || 0));
+	}
+
+	@Post('rooms/move')
+	async roomMove(req: Request, res: Response) {
+		const b = req.body || {};
+		res.send(await this.socialService.move(this.me(req), b.id, b.at, b.move, !!b.over));
+	}
+
+	@Post('rooms/leave')
+	async leaveRoom(req: Request, res: Response) {
+		res.send(await this.socialService.leave(this.me(req), req.body && req.body.id));
+	}
+
 	// The chat room. Anyone can read and post; the name comes from the
 	// server's own session (your username, or Anonymous), never the browser.
 	@NoAuth()
 	@Get('chat/messages')
 	async getChatMessages(req: Request, res: Response) {
-		res.send(await this.chatService.getMessages(Number(req.query.after) || 0));
+		res.send(await this.chatService.getMessages(Number(req.query.after) || 0, this.chatViewer(req)));
 	}
 
 	@NoAuth()
 	@Post('chat/messages')
 	async postChatMessage(req: Request, res: Response) {
-		const user = req.session.user && req.session.user.token ? req.session.user : null;
+		res.send(await this.chatService.post(req.body && req.body.text, this.chatViewer(req)));
+	}
+
+	@NoAuth()
+	@Post('chat/delete')
+	async deleteChatMessage(req: Request, res: Response) {
+		res.send(await this.chatService.remove(req.body && req.body.id, this.chatViewer(req)));
+	}
+
+	@NoAuth()
+	@Post('chat/report')
+	async reportChatMessage(req: Request, res: Response) {
+		res.send(await this.chatService.report(req.body && req.body.id, this.chatViewer(req)));
+	}
+
+	@Post('chat/mute')
+	async muteChatPoster(req: Request, res: Response) {
+		res.send(await this.chatService.mute(req.body && req.body.id, req.body && req.body.hours, this.chatViewer(req)));
+	}
+
+	private signedInUser(req: Request): any {
+		return req.session.user && req.session.user.token ? req.session.user : null;
+	}
+
+	private me(req: Request): Me {
+		return { oid: String(req.session.user.oid), username: req.session.user.username };
+	}
+
+	private chatViewer(req: Request): ChatViewer {
+		const user = this.signedInUser(req);
 		const forwarded = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
-		const posterKey = user ? 'user:' + user.oid : 'ip:' + (forwarded || req.socket.remoteAddress || '');
-		res.send(await this.chatService.post(req.body && req.body.text, user ? user.username : null, posterKey));
+		return { username: user ? user.username : null, posterKey: user ? 'user:' + user.oid : 'ip:' + (forwarded || req.socket.remoteAddress || '') };
 	}
 }

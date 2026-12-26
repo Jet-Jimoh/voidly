@@ -145,7 +145,7 @@ export function mount(shadow: ShadowRoot): () => void {
     const reelBtn = $<HTMLButtonElement>(shadow, "#reelBtn");
     const walletLineEl = $<HTMLParagraphElement>(shadow, "#walletLine");
     const journalEl = $<HTMLDivElement>(shadow, "#journal");
-    const shop = createUpgradeShop(shadow, wrap, { game: GAME_ID, title: "Tackle Shop", upgrades: UPGRADES, onBuy: () => { showWalletIn(walletLineEl, GAME_ID); applyGear(); } });
+    const shop = createUpgradeShop(shadow, wrap, { game: GAME_ID, title: "Tackle Shop", upgrades: UPGRADES, finishWhenMaxed: true, onBuy: () => { showWalletIn(walletLineEl, GAME_ID); applyGear(); } });
 
     // Gear (from upgrades)
     let barSize = BAR_BASE, reelMul = 1, reelSpeed = 3, maxDepth = 25, baitLevel = 0, glowLevel = 0;

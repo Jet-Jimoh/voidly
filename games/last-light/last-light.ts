@@ -8,6 +8,7 @@ import { autoSave } from "../../shared/auto-save";
 import { loadGame } from "../../shared/saved-game";
 import { createPause } from "../../shared/pause";
 import { texture } from "../../shared/realism";
+import { markComplete } from "../../src/completion";
 
 // Survive the night: a lantern-bearer in an endless dark field. You only
 // move; your weapons fire on their own. Monsters pour in from every side,
@@ -631,6 +632,7 @@ export function mount(shadow: ShadowRoot): () => void {
                 gems.push({ x: e.x, y: e.y, value: 1, kind: "chest", pulled: false });
                 if (frame >= RUN_FRAMES) {
                     won = true;
+                    markComplete();
                     floats.push({ x: hero.x, y: hero.y - 60, text: "The Hollow King falls!", t: 0, color: CANVAS_COLORS.warning });
                 }
             }

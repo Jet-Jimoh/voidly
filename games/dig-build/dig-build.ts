@@ -7,6 +7,7 @@ import { loadKeep, storeKeep } from "../../shared/keep-save";
 import { ITEMS, RECIPES, type Recipe } from "./items";
 import { sphereGradient, texture, type TextureKind } from "../../shared/realism";
 import { TILES, Tile, WH, WW, applyDiff, columnTop, diff, generate, solidAt, type World } from "./world";
+import { markComplete } from "../../src/completion";
 
 // Dig & Build: a side-on world to dig through, build in and survive. Craft
 // better tools from deeper ores and beat the three bosses. The world is kept
@@ -494,6 +495,7 @@ export function mount(shadow: ShadowRoot): () => void {
                 const first = !s!.won;
                 s!.won = true;
                 store();
+                markComplete();
                 screen(`<p class="big">🏆 World conquered!</p><p>The Molten Wyrm crumbles into glowing crystal. ${first ? "You've beaten all three bosses: the world is yours." : "Beaten again!"}</p><p class="small">Keep building. The world is saved.</p><div class="row"><button class="btn-danger" data-do="go">Keep playing</button></div>`, { go: close });
             } else say(`You beat the ${b.name}! It dropped ${b.drops.map(([id, n]) => `${n} ${ITEMS[id].name}`).join(" and ")}.`);
             syncBar();

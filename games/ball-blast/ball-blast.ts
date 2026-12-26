@@ -130,7 +130,7 @@ export function mount(shadow: ShadowRoot): () => void {
     btnRow.className = "popup-buttons";
     actionBtn.replaceWith(btnRow);
     btnRow.append(actionBtn, shopBtn);
-    const shop = createUpgradeShop(shadow, $<HTMLDivElement>(shadow, ".canvas-wrap"), { game: GAME_ID, title: "Cannon Upgrades", upgrades: UPGRADES, onBuy: () => showWallet() });
+    const shop = createUpgradeShop(shadow, $<HTMLDivElement>(shadow, ".canvas-wrap"), { game: GAME_ID, title: "Cannon Upgrades", upgrades: UPGRADES, finishWhenMaxed: true, onBuy: () => showWallet() });
 
     let coins: Coin[] = [];
     let coinsThisRun = 0;
