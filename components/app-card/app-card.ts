@@ -1,6 +1,5 @@
-// The corner card's small "pill" form on phones during a game: Back goes to
-// all games; the controller opens the full card (logo, menu, account), and a
-// tap anywhere else, or opening the menu or account, folds it away again.
+// The corner card's small "pill" form on phones during a game: tapping it
+// (back arrow or controller) goes home to all games.
 // The pill can be dragged up and down out of the way (remembered per device).
 
 import { navigate } from "../../src/router";
@@ -66,10 +65,12 @@ export function initAppCardPill(): void {
         }
     }, true);
 
+    // The whole pill is one back button: either half goes home.
     back.addEventListener("click", () => navigate("/"));
     expand.addEventListener("click", (e) => {
         e.stopPropagation();
-        setOpen(!card.classList.contains("expanded"));
+        setOpen(false);
+        navigate("/");
     });
     document.addEventListener("click", (e) => {
         if (card.classList.contains("expanded") && !card.contains(e.target as Node)) setOpen(false);

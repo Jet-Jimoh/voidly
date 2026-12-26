@@ -5,6 +5,7 @@ import type { CarDef, CarId } from "./cars";
 import type { WorldId } from "./levels";
 import { CRUSHED, junkOutline, type Sim } from "./sim";
 import type { Line } from "./track";
+import { lessMotion } from "../../shared/motion";
 
 type Ctx = CanvasRenderingContext2D;
 type Pt = [number, number];
@@ -862,7 +863,7 @@ export function drawScene(ctx: Ctx, w: number, h: number, sim: Sim, cam: Camera,
     const world = sim.level.world, th = THEMES[world], t = sim.frames / 60;
     drawBackdrop(ctx, w, h, world, th, cam);
     ctx.save();
-    const s = cam.shake;
+    const s = lessMotion() ? 0 : cam.shake;
     ctx.translate(w * 0.4 + (Math.random() - 0.5) * s, h * 0.6 + (Math.random() - 0.5) * s);
     ctx.scale(cam.zoom, -cam.zoom);
     ctx.translate(-cam.x, -cam.y);

@@ -3,6 +3,10 @@
 /** One player's best on one board. */
 export interface LeaderboardRow {
     name: string;
+    /** Their username (for opening their profile), avatar and colour. */
+    user?: string;
+    avatar?: number;
+    color?: number;
     value: number;
     at: number;
     rank?: number;
@@ -32,7 +36,12 @@ export const boardMode = (board: string, scoreMode: (k: string) => "max" | "min"
     board.startsWith("done:") ? "min" : scoreMode("ai-games:" + board);
 
 export interface FriendView {
+    /** Their username (what friend actions use). */
     name: string;
+    /** What to show: their display name, or username. */
+    display?: string;
+    avatar?: number;
+    color?: number;
     /** "friends", or a request waiting on you ("incoming") or on them ("outgoing"). */
     status: "friends" | "incoming" | "outgoing";
     online: boolean;

@@ -12,6 +12,8 @@ import { GOALS } from "./goals";
 // railway is kept for good and keeps earning a little while the game is closed.
 
 const KEEP = "iron-rails";
+/** How far in you can zoom (1 = the map's own size). */
+const MAX_ZOOM = 8;
 
 const TEMPLATE = `
 <div class="page-shell ir-app" data-no-fit>
@@ -53,12 +55,33 @@ interface MapArt {
 }
 /** How much each level of detail smooths the outlines, in map units. */
 const LODS = [0, 4, 12, 40];
+/** Extra level, past the map's own detail: rounded outlines for close zoom. */
+const SMOOTH = -1, SMOOTH_FROM = 2.5;
+/** Rounds off an outline's corners (Chaikin), keeping its two ends where they are. */
+function smoothArc(a: Float64Array, rounds: number): Float64Array {
+    let pts = a;
+    for (let r = 0; r < rounds; r++) {
+        const n = pts.length / 2;
+        if (n < 3) return pts;
+        const out = new Float64Array((2 + (n - 1) * 2) * 2);
+        let o = 0;
+        out[o++] = pts[0]; out[o++] = pts[1];
+        for (let k = 0; k < n - 1; k++) {
+            const x0 = pts[k * 2], y0 = pts[k * 2 + 1], x1 = pts[k * 2 + 2], y1 = pts[k * 2 + 3];
+            out[o++] = x0 * 0.75 + x1 * 0.25; out[o++] = y0 * 0.75 + y1 * 0.25;
+            out[o++] = x0 * 0.25 + x1 * 0.75; out[o++] = y0 * 0.25 + y1 * 0.75;
+        }
+        out[o++] = pts[(n - 1) * 2]; out[o++] = pts[(n - 1) * 2 + 1];
+        pts = out;
+    }
+    return pts;
+}
 const ART = new Map<number, MapArt>();
 
 function artFor(w: World, lod: number): MapArt {
     const have = ART.get(lod);
     if (have) return have;
-    const arcs = simplifyArcs(w.arcs, LODS[lod]);
+    const arcs = lod === SMOOTH ? w.arcs.map((a) => smoothArc(a, 2)) : simplifyArcs(w.arcs, LODS[lod]);
     const ring = (p: Path2D, refs: number[]): void => {
         const pts = ringOf(arcs, refs);
         p.moveTo(pts[0], pts[1]);
@@ -205,7 +228,7 @@ function start(shadow: ShadowRoot, data: WorldData): () => void {
     };
     const clampCam = (): void => {
         const b = w.box, f = fitScale();
-        cam.s = Math.min(2.2, Math.max(f * 0.85, cam.s));
+        cam.s = Math.min(MAX_ZOOM, Math.max(f * 0.85, cam.s));
         cam.x = Math.min(b.x1 + 200, Math.max(b.x0 - 200, cam.x));
         cam.y = Math.min(b.y1 + 200, Math.max(b.y0 - 200, cam.y));
     };
@@ -232,6 +255,7 @@ function start(shadow: ShadowRoot, data: WorldData): () => void {
     const wy = (y: number): number => (y - ch / 2) / cam.s + cam.y;
     /** The coarsest outlines that still look sharp at this zoom. */
     const lod = (): number => {
+        if (cam.s >= SMOOTH_FROM) return SMOOTH;
         for (let k = LODS.length - 1; k > 0; k--) if (LODS[k] * cam.s <= 1.5) return k;
         return 0;
     };

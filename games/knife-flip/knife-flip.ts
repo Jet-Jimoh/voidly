@@ -5,6 +5,7 @@ import { loadGame } from "../../shared/saved-game";
 import { createPause } from "../../shared/pause";
 import { getHighScore, updateHighScore } from "../../shared/highscore";
 import { playSuccess, playFail, playPop, playThud } from "../../shared/sound";
+import { lessMotion } from "../../shared/motion";
 
 // Knife Flip. Tap to make the knife jump forward, spinning end over end; tap
 // as often as you like. Whatever it touches in the kitchen it sticks into
@@ -510,7 +511,7 @@ export function mount(shadow: ShadowRoot): () => void {
 
     function render(): void {
         ctx.save();
-        if (shake) ctx.translate((Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake);
+        if (shake && !lessMotion()) ctx.translate((Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake);
         drawKitchen();
         blocks.forEach(drawBlock);
         for (const f of foods) {

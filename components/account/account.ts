@@ -2,6 +2,7 @@ import { $ } from "../../src/dom";
 import { signIn, signUp, signOut, isSignedIn, getCurrentUser, onAuthChange } from "../../src/auth";
 import { PasswordUtility } from "../../utility/password.utility";
 import { initFriends } from "./friends";
+import { initProfileEditor } from "./profile-edit";
 
 export function initAccountPanel(): void {
     const toggleBtn = $<HTMLButtonElement>(document, "#accountToggle");
@@ -124,6 +125,7 @@ export function initAccountPanel(): void {
         if (isOpen()) closePanel();
     });
     initFriends(panel, signedInView, isOpen);
+    initProfileEditor(panel, signedInView);
 
     renderAccount();
 }

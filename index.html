@@ -16,6 +16,7 @@
     <link rel="stylesheet" href="/components/app-card/app-card.css">
     <link rel="stylesheet" href="/components/leaderboard/leaderboard.css">
     <link rel="stylesheet" href="/components/feedback/feedback.css">
+    <link rel="stylesheet" href="/components/account/profile.css">
     <link rel="stylesheet" href="/components/menu/menu.css">
     <link rel="stylesheet" href="/components/account/account.css">
     <link rel="stylesheet" href="/components/chat/chat.css">
@@ -26,7 +27,7 @@
     <div class="app-card" id="appCard">
         <div class="app-card-mini">
             <button id="cardBack" class="app-card-mini-btn" type="button" aria-label="Back to all games">‹</button>
-            <button id="cardExpand" class="app-card-mini-btn" type="button" aria-label="Open the menu card" aria-expanded="false"><img src="/icons/icon-192.png" alt="" width="34" height="34"></button>
+            <button id="cardExpand" class="app-card-mini-btn" type="button" aria-label="Back to all games"><img src="/icons/icon-192.png" alt="" width="34" height="34"></button>
         </div>
         <a id="appLogoLink" class="app-card-logo" href="/" aria-label="Home">
             <img src="/icons/voidly-logo-wordmark.png" alt="Voidly" width="110" height="40">
@@ -64,7 +65,10 @@
             <div class="menu-section">
                 <h3>Settings</h3>
                 <button id="soundToggleBtn" class="panel-btn" type="button">🔊 Sound: On</button>
+                <button id="a11yToggle" class="panel-btn" type="button" aria-expanded="false" aria-controls="a11yPanel">♿ Accessibility</button>
+                <div id="a11yPanel" class="a11y-panel menu-hidden"></div>
             </div>
+            <p class="menu-credits">Emoji art: <a href="https://github.com/jdecked/twemoji" target="_blank" rel="noopener noreferrer">Twemoji</a> by Twitter, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC-BY 4.0</a></p>
         </div>
     </aside>
 
@@ -117,7 +121,7 @@
         </div>
     </div>
 
-    <div id="app"></div>
+    <div id="app"><div class="game-loading" role="status"><img class="game-loading-art" src="/icons/icon-192.png" alt="" width="132" height="132"><div class="game-loading-spin"></div><div class="game-loading-text">Loading…</div></div></div>
 
     <script type="module" src="/src/main.ts"></script>
 </body>

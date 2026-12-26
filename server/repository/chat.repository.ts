@@ -3,7 +3,7 @@ import { BaseRepository } from './base.repository';
 import { ChatMessage } from '../../model/chat.model';
 import { SortOrder } from '../database/operations';
 
-const FIELDS: { [key: string]: 1 } = { name: 1, signedIn: 1, text: 1, at: 1, posterKey: 1 };
+const FIELDS: { [key: string]: 1 } = { name: 1, signedIn: 1, user: 1, text: 1, at: 1, posterKey: 1 };
 const SHOWN = { removed: { $ne: true } };
 
 // The one public chat room: { name, signedIn, text, at } per message.

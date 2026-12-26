@@ -2,6 +2,7 @@ import { Bootstrap, Injectable } from '../config/bootstrap';
 import { BaseService, ApiResponse } from './base.service';
 import { AppService } from './app.service';
 import { LeaderboardRepository } from '../repository/leaderboard.repository';
+import { PlayerService } from './player.service';
 import { BOARD_ID, boardMode, LeaderboardView, BoardSummary } from '../../model/social.model';
 import { scoreMode } from '../../model/save.model';
 
@@ -15,7 +16,7 @@ let summaryCache: { at: number; data: BoardSummary[] } | null = null; // shared 
 @Bootstrap()
 export class LeaderboardService extends BaseService {
 
-    constructor(protected appService: AppService, protected leaderboardRepository: LeaderboardRepository) {
+    constructor(protected appService: AppService, protected leaderboardRepository: LeaderboardRepository, protected playerService: PlayerService) {
         super(appService);
     }
 
@@ -46,13 +47,15 @@ export class LeaderboardService extends BaseService {
         const mode = boardMode(board, scoreMode);
         const docs = await this.leaderboardRepository.top(board, mode, TOP);
         const players = await this.leaderboardRepository.count({ board });
-        const top = docs.map((d, i) => ({ name: d.name, value: d.value, at: d.at, rank: i + 1 }));
+        await this.playerService.ready();
+        const tagged = (d: { authOid: string; name: string }) => { const t = this.playerService.tag(d.authOid, d.name); return { name: t.name, user: t.username, avatar: t.avatar, color: t.color }; };
+        const top = docs.map((d, i) => ({ ...tagged(d), value: d.value, at: d.at, rank: i + 1 }));
         let me;
         if (authOid) {
             const mine = await this.leaderboardRepository.mine(board, authOid);
             if (mine) {
                 const ahead = await this.leaderboardRepository.count({ board, value: mode === 'max' ? { $gt: mine.value } : { $lt: mine.value } });
-                me = { name: mine.name, value: mine.value, at: mine.at, rank: ahead + 1 };
+                me = { ...tagged(mine), value: mine.value, at: mine.at, rank: ahead + 1 };
             }
         }
         return new ApiResponse(true, { board, mode, top, me, players });

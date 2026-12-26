@@ -7,7 +7,7 @@ import { ChatMessage, ChatUpdate, CHAT_MAX_LENGTH } from '../../model/chat.model
 import { Config } from '../config/config';
 
 /** Who is reading or posting. */
-export interface ChatViewer { username: string | null; posterKey: string }
+export interface ChatViewer { username: string | null; posterKey: string; /** Display name to post under, when they've set one. */ display?: string }
 
 const REPORTS_TO_HIDE = 3; // this many different people reporting a message takes it down
 const MUTE_HOURS_MAX = 24 * 30;
@@ -23,7 +23,7 @@ const BURST_WINDOW_MS = 30000; // …in this long
 // Rude words are starred out (the arcade is for all ages). Matches whole
 // words and common stretched spellings ("fuuu**"). Words below but are tabed far so they don't show up in the editor normaly.
                                                                                                                                                                                                                                                                                         const RUDE = ['fuck', 'fucking', 'fucker', 'shit', 'bitch', 'asshole', 'cunt', 'dick', 'pussy', 'bastard', 'slut', 'whore', 'nigger', 'nigga', 'faggot', 'fag', 'retard'];
-const RUDE_PATTERN = new RegExp(`\\b(${RUDE.map((w) => w.split('').map((c) => `${c}+`).join('')).join('|')})\\b`, 'gi');
+export const RUDE_PATTERN = new RegExp(`\\b(${RUDE.map((w) => w.split('').map((c) => `${c}+`).join('')).join('|')})\\b`, 'gi');
 
 // Shared by every copy of the service (the server makes one per signed-in user).
 const shared = {
@@ -139,8 +139,9 @@ export class ChatService extends BaseService {
         }
 
         const message: ChatMessage = {
-            name: username || ANONYMOUS,
+            name: username ? viewer.display || username : ANONYMOUS,
             signedIn: !!username,
+            ...(username ? { user: username } : {}),
             text: text.replace(RUDE_PATTERN, (w) => w[0] + '*'.repeat(w.length - 1)),
             at: Date.now(),
         };

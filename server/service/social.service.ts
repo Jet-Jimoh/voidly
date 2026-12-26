@@ -3,6 +3,7 @@ import { BaseService, ApiResponse } from './base.service';
 import { AppService } from './app.service';
 import { FriendRepository } from '../repository/friend.repository';
 import { RoomRepository, RoomDoc } from '../repository/room.repository';
+import { PlayerService } from './player.service';
 import { AuthRepository } from '../repository/auth.repository';
 import { FriendView, RoomView, SocialPulse, ONLINE_GAMES } from '../../model/social.model';
 
@@ -24,7 +25,7 @@ let calls = 0;
 @Injectable()
 @Bootstrap()
 export class SocialService extends BaseService {
-    constructor(protected appService: AppService, protected friendRepository: FriendRepository, protected roomRepository: RoomRepository, protected authRepository: AuthRepository) {
+    constructor(protected appService: AppService, protected friendRepository: FriendRepository, protected roomRepository: RoomRepository, protected authRepository: AuthRepository, protected playerService: PlayerService) {
         super(appService);
     }
 
@@ -42,17 +43,21 @@ export class SocialService extends BaseService {
 
     async friends(me: Me): Promise<ApiResponse<FriendView[]>> {
         this.touch(me.oid);
-        const docs = await this.friendRepository.of(me.oid);
+        const [docs] = await Promise.all([this.friendRepository.of(me.oid), this.playerService.ready()]);
         const list: FriendView[] = docs.map((d) => {
             const mine = d.from === me.oid;
             const other = mine ? d.to : d.from;
+            const tag = this.playerService.tag(other, mine ? d.toName : d.fromName);
             return {
                 name: mine ? d.toName : d.fromName,
+                display: tag.name,
+                avatar: tag.avatar,
+                color: tag.color,
                 status: d.accepted ? 'friends' : mine ? 'outgoing' : 'incoming',
                 online: d.accepted && this.online(other),
             } as FriendView;
         });
-        list.sort((a, b) => Number(b.status === 'incoming') - Number(a.status === 'incoming') || Number(b.online) - Number(a.online) || a.name.localeCompare(b.name));
+        list.sort((a, b) => Number(b.status === 'incoming') - Number(a.status === 'incoming') || Number(b.online) - Number(a.online) || (a.display || a.name).localeCompare(b.display || b.name));
         return new ApiResponse(true, list);
     }
 

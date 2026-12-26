@@ -4,6 +4,7 @@ import { playSuccess, playFail, playPop } from "../../shared/sound";
 import { autoSave } from "../../shared/auto-save";
 import { loadGame } from "../../shared/saved-game";
 import { createPause } from "../../shared/pause";
+import { lessMotion } from "../../shared/motion";
 
 // Crowd runner, seen from behind in 3D: start as a handful of runners and
 // steer through gates that add, subtract, multiply or divide your crowd.
@@ -836,7 +837,7 @@ export function mount(shadow: ShadowRoot): () => void {
     function render(): void {
         cam = camera();
         ctx.save();
-        if (shake) ctx.translate((Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake);
+        if (shake && !lessMotion()) ctx.translate((Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake);
         drawWorld();
         const tower = rows[rows.length - 1];
         const items: { z: number; draw: () => void }[] = [];

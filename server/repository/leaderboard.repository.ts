@@ -45,6 +45,11 @@ export class LeaderboardRepository extends BaseRepository {
         return [...counts].map(([board, players]) => ({ board, players }));
     }
 
+    /** Every board a player is on. */
+    ofPlayer(authOid: string): Promise<LeaderboardDoc[]> {
+        return this.context.find({ authOid }, FIELDS);
+    }
+
     rename(authOid: string, name: string): Promise<any> {
         return this.context.update({ authOid }, { name }, null, { multi: true });
     }

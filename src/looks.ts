@@ -14,6 +14,7 @@ type Look = [Material, string, string, Pattern, string, string, string, string];
 const LOOKS: Record<string, Look> = {
     "game-night": ["felt", "#4a1d24", "#240d14", "dots", "#35141b", "#c9973f", "#8c2f39", "#c9973f"],
     "puzzlemania": ["toy", "#fff3d6", "#ffd9ec", "dots", "#fffdf7", "#7c4fe0", "#0f9f97", "#ef4f7a"],
+    "jigsaw": ["wood", "#5b3a24", "#2e1c10", "planks", "#3a2616", "#f3d9a8", "#7fd1b0", "#e0794a"],
     "chess": ["wood", "#3b2a1e", "#1c130d", "planks", "#2b1e15", "#b98249", "#7d8f58", "#b98249"],
 
     "shuffle-soccer": ["sport", "#1f7a3f", "#145c2e", "stripes", "#0f4623", "#ffffff", "#ffd23f", "#ffd23f"],
@@ -25,7 +26,6 @@ const LOOKS: Record<string, Look> = {
     "creature-catcher": ["cosy", "#c9efb0", "#7fcf9a", "dots", "#f6fdeb", "#2f8f4e", "#e58a1f", "#d9483b"],
     "farm-life": ["cosy", "#bfe6f5", "#cfe3a0", "", "#fff8e6", "#8a5a2b", "#5f9c36", "#5f9c36"],
     "dig-build": ["pixel", "#79b8e6", "#6a4a2f", "", "#3a2a1c", "#8fce5a", "#d9b382", "#5fae3a"],
-    "cafe-tycoon": ["cosy", "#f3dfc3", "#e2bd92", "checks", "#fffaf0", "#7a4526", "#3f8f7a", "#c8553d"],
     "domination-front": ["steel", "#2c3f36", "#141f1b", "grid", "#1c2a25", "#9cc27a", "#d8b45a", "#c8543c"],
     "tower-defense": ["steel", "#5d7b4c", "#2d4028", "", "#22301f", "#e0b84c", "#8fb7d9", "#d2603a"],
     "red-colony": ["steel", "#b5532f", "#4a1c14", "dots", "#331611", "#ffb27a", "#7fd6d0", "#f07b3f"],
@@ -114,7 +114,7 @@ function readable(color: string, on: string[], least = 4.6): string {
 
 // --- Materials and patterns ----------------------------------------------------
 
-const PIXEL_FONT = `ui-monospace, "Cascadia Mono", Consolas, "Roboto Mono", Menlo, monospace`, SERIF = `Georgia, "Iowan Old Style", "Times New Roman", serif`;
+const PIXEL_FONT = `"Voidly Emoji", ui-monospace, "Cascadia Mono", Consolas, "Roboto Mono", Menlo, monospace`, SERIF = `"Voidly Emoji", Georgia, "Iowan Old Style", "Times New Roman", serif`;
 const CSS: Record<Material, { font?: string; radius: string; edge: string; css: string }> = {
     pixel: { font: PIXEL_FONT, radius: "0px", edge: "3px", css: `
         BTN { border: 3px solid var(--k-edge); box-shadow: inset -3px -3px 0 rgba(0,0,0,.28), inset 3px 3px 0 rgba(255,255,255,.35); font-size: clamp(0.8rem, 0.72rem + 0.35vw, 0.98rem); letter-spacing: -0.02em; font-weight: 700; }

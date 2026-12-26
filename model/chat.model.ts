@@ -4,6 +4,8 @@ export interface ChatMessage {
     /** The poster's username, or "Anonymous" when they weren't signed in. */
     name: string;
     signedIn: boolean;
+    /** The poster's username when signed in (name is their display name). */
+    user?: string;
     text: string;
     /** When it was posted (ms since 1970). */
     at: number;

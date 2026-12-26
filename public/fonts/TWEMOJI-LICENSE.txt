@@ -1,0 +1,9 @@
+twemoji.woff2 is the Twemoji Mozilla color font (https://github.com/mozilla/twemoji-colr, v0.7.0),
+converted to WOFF2.
+
+Emoji artwork: Copyright 2020 Twitter, Inc and other contributors.
+Licensed under CC-BY 4.0: https://creativecommons.org/licenses/by/4.0/
+Twemoji project: https://github.com/twitter/twemoji (maintained at https://github.com/jdecked/twemoji)
+
+Font build code (twemoji-colr): Copyright 2016-2018 Mozilla Foundation, Apache License 2.0
+(see https://github.com/mozilla/twemoji-colr/blob/master/LICENSE.md).

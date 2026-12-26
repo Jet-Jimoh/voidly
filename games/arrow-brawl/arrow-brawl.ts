@@ -9,6 +9,7 @@ import {
     type Fighter, type Platform, makeFighter, stepFighter, knockDown, kill, getUp, shove, arrowHit, isRagdoll, fellOff, bounceOff, bounceOffFighter, separateFighters,
 } from "./fighter";
 import { markComplete } from "../../src/completion";
+import { lessMotion } from "../../shared/motion";
 
 // Arrow Brawl. You're a floppy stick archer holding the left of the field
 // against waves of archers walking in from the right, with a giant every
@@ -1060,7 +1061,7 @@ export function mount(shadow: ShadowRoot): () => void {
 
     function render(): void {
         ctx.save();
-        if (shake) ctx.translate((Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake);
+        if (shake && !lessMotion()) ctx.translate((Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake);
         drawBackground();
         for (const p of props) {
             ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.a);

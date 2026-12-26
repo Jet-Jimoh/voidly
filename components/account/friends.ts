@@ -5,6 +5,8 @@ import { $ } from "../../src/dom";
 import { isSignedIn, onAuthChange } from "../../src/auth";
 import { answerInvite, checkPulse, currentPulse, friendAction, inviteFriend, listFriends, onSocialChange } from "../../src/social";
 import { ONLINE_GAMES, type FriendView } from "../../model/social.model";
+import { avatarEl, findPlayers, linkToProfile } from "../../src/profile";
+import type { PlayerTag } from "../../model/profile.model";
 
 export function initFriends(panel: HTMLElement, container: HTMLElement, isOpen: () => boolean): void {
     const badge = $<HTMLSpanElement>(document, "#accountBadge");
@@ -14,7 +16,10 @@ export function initFriends(panel: HTMLElement, container: HTMLElement, isOpen: 
         <h3>Friends</h3>
         <div class="invites-list"></div>
         <form class="friend-add" autocomplete="off">
-            <input class="account-input" type="text" maxlength="40" placeholder="Friend's username" aria-label="Friend's username">
+            <div class="friend-find">
+                <input class="account-input" type="text" maxlength="40" placeholder="Friend's name" aria-label="Friend's username or display name" aria-autocomplete="list" role="combobox" aria-expanded="false">
+                <div class="friend-suggest menu-hidden" role="listbox"></div>
+            </div>
             <button class="panel-btn" type="submit">Add</button>
         </form>
         <p class="friend-msg"></p>
@@ -31,6 +36,69 @@ export function initFriends(panel: HTMLElement, container: HTMLElement, isOpen: 
     let timer = 0;
 
     for (const t of ["keydown", "keyup", "keypress"]) input.addEventListener(t, (e) => e.stopPropagation());
+
+    // Suggestions after 3 letters, in case of a typo, and to save typing.
+    const suggest = $<HTMLDivElement>(box, ".friend-suggest");
+    let hits: PlayerTag[] = [], active = -1, asked = "", wait = 0;
+    const closeSuggest = (): void => {
+        suggest.classList.add("menu-hidden");
+        input.setAttribute("aria-expanded", "false");
+        active = -1;
+    };
+    const choose = (t: PlayerTag): void => {
+        input.value = t.username;
+        closeSuggest();
+        form.requestSubmit();
+    };
+    const paintSuggest = (): void => {
+        suggest.replaceChildren();
+        if (!hits.length) { closeSuggest(); return; }
+        hits.forEach((t, i) => {
+            const b = document.createElement("button");
+            b.type = "button";
+            b.className = `friend-hit${i === active ? " on" : ""}`;
+            b.setAttribute("role", "option");
+            const names = document.createElement("span");
+            names.className = "friend-hit-names";
+            const n = document.createElement("b");
+            n.textContent = t.name;
+            const u = document.createElement("small");
+            u.textContent = `@${t.username}`;
+            names.append(n, u);
+            b.append(avatarEl(t, 26), names);
+            // pointerdown so it wins over the input losing focus
+            b.addEventListener("pointerdown", (e) => { e.preventDefault(); choose(t); });
+            suggest.append(b);
+        });
+        suggest.classList.remove("menu-hidden");
+        input.setAttribute("aria-expanded", "true");
+    };
+    input.addEventListener("input", () => {
+        window.clearTimeout(wait);
+        const q = input.value.trim();
+        if (q.length < 3) { hits = []; asked = ""; closeSuggest(); return; }
+        wait = window.setTimeout(async () => {
+            if (q === asked) return;
+            asked = q;
+            const got = await findPlayers(q);
+            if (input.value.trim() !== q) return;
+            hits = got;
+            active = -1;
+            paintSuggest();
+        }, 220);
+    });
+    input.addEventListener("keydown", (e) => {
+        if (suggest.classList.contains("menu-hidden") || !hits.length) return;
+        if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+            e.preventDefault();
+            active = (active + (e.key === "ArrowDown" ? 1 : hits.length - 1) + (active < 0 && e.key === "ArrowUp" ? 1 : 0)) % hits.length;
+            paintSuggest();
+        } else if (e.key === "Enter" && active >= 0) {
+            e.preventDefault();
+            choose(hits[active]);
+        } else if (e.key === "Escape") closeSuggest();
+    });
+    input.addEventListener("blur", () => window.setTimeout(closeSuggest, 120));
 
     const say = (text: string): void => {
         msg.textContent = text;
@@ -74,8 +142,10 @@ export function initFriends(panel: HTMLElement, container: HTMLElement, isOpen: 
             dot.title = f.online ? "Online now" : "Offline";
             const name = document.createElement("span");
             name.className = "friend-name";
-            name.textContent = f.name;
-            row.append(dot, name);
+            name.textContent = f.display || f.name;
+            if (f.display && f.display !== f.name) name.title = `@${f.name}`;
+            linkToProfile(name, f.name);
+            row.append(avatarEl(f, 26), dot, name);
             const act = async (action: "request" | "accept" | "remove"): Promise<void> => {
                 const r = await friendAction(action, f.name);
                 if (r.msg) say(r.msg);
@@ -118,9 +188,10 @@ export function initFriends(panel: HTMLElement, container: HTMLElement, isOpen: 
         const name = input.value.trim();
         if (!name) return;
         say("Sending…");
+        closeSuggest();
         const r = await friendAction("request", name);
         say(r.msg ?? (r.ok ? "Sent." : "That didn't work."));
-        if (r.ok) input.value = "";
+        if (r.ok) { input.value = ""; hits = []; asked = ""; }
         await refresh();
     });
 

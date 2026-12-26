@@ -1,9 +1,11 @@
+import { emojiReady } from "./emoji";
 import themeCss from "../theme.css?inline";
 
 import { registerRoute, setFallback, startRouter, navigate, innerGame, toUrl } from "./router";
 import { collectionOf } from "./games-list";
 import { renderHub } from "../components/hub/hub-view";
 import { mountGameHost, type GameBuilder } from "./game-shell";
+import { buildBehindLoader, cancelPendingBuild } from "./game-loading";
 import { initSideMenu } from "../components/menu/side-menu";
 import { initAccountPanel } from "../components/account/account";
 import { initChatPanel } from "../components/chat/chat";
@@ -19,6 +21,8 @@ import { recordPlay, flushPendingViews } from "./global-views";
 import { initGlobalClickSound } from "../shared/sound";
 import { initGameDataSync } from "./game-data-sync";
 import { restoreSession } from "./auth";
+import { initAccessibility } from "./accessibility";
+import { initA11yMenu } from "../components/menu/a11y-menu";
 
 import snakeCss from "../games/snake/snake.css?inline";
 import { mount as mountSnake } from "../games/snake/snake";
@@ -44,6 +48,8 @@ import { mount as mountMinesweeper } from "../games/minesweeper/minesweeper";
 import lightsOutCss from "../games/lights-out/lights-out.css?inline";
 import { mount as mountLightsOut } from "../games/lights-out/lights-out";
 
+import jigsawCss from "../games/jigsaw/jigsaw.css?inline";
+import { mount as mountJigsaw } from "../games/jigsaw/jigsaw";
 import slidingPuzzleCss from "../games/sliding-puzzle/sliding-puzzle.css?inline";
 import { mount as mountSlidingPuzzle } from "../games/sliding-puzzle/sliding-puzzle";
 
@@ -76,8 +82,6 @@ import bowlingCss from "../games/bowling/bowling.css?inline";
 import { mount as mountBowling } from "../games/bowling/bowling";
 import ringOutCss from "../games/ring-out/ring-out.css?inline";
 import { mount as mountRingOut } from "../games/ring-out/ring-out";
-import cafeTycoonCss from "../games/cafe-tycoon/cafe-tycoon.css?inline";
-import { mount as mountCafeTycoon } from "../games/cafe-tycoon/cafe-tycoon";
 import spaceDinoCss from "../games/space-dino/space-dino.css?inline";
 import { mount as mountSpaceDino } from "../games/space-dino/space-dino";
 import dominionCss from "../games/dominion/dominion.css?inline";
@@ -218,12 +222,22 @@ const app = document.getElementById("app")!;
 let currentCleanup: (() => void) | null = null;
 
 function mountRoute(run: () => (() => void) | void): void {
+    cancelPendingBuild();
     if (currentCleanup) {
         currentCleanup();
         currentCleanup = null;
     }
     const cleanup = run();
     if (typeof cleanup === "function") currentCleanup = cleanup;
+}
+
+/** Like mountRoute, but shows a loading screen first so the page never just sits frozen while a game builds. */
+function mountGameRoute(path: string, run: () => () => void): void {
+    if (currentCleanup) {
+        currentCleanup();
+        currentCleanup = null;
+    }
+    buildBehindLoader(app, path, () => { currentCleanup = run(); });
 }
 
 /** Games played inside a collection (Game Night, Puzzlemania): no address of their own. */
@@ -240,8 +254,8 @@ function registerGameRoute(path: string, css: string, builder: GameBuilder): voi
         // A collection shows its lobby, or the game opened inside it.
         const inner = innerGame();
         const game = inner && collectionOf(inner) === path ? INSIDE.get(inner) : undefined;
-        if (inner && game) mountRoute(() => mountGameHost(app, themeCss, game.css, game.builder, inner));
-        else mountRoute(() => mountGameHost(app, themeCss, css, builder, path));
+        if (inner && game) mountGameRoute(inner, () => mountGameHost(app, themeCss, game.css, game.builder, inner));
+        else mountGameRoute(path, () => mountGameHost(app, themeCss, css, builder, path));
     });
 }
 
@@ -257,6 +271,7 @@ registerGameRoute("/tetris", tetrisCss, mountTetris);
 registerGameRoute("/sky-dodger", skyDodgerCss, mountSkyDodger);
 registerGameRoute("/minesweeper", minesweeperCss, mountMinesweeper);
 registerGameRoute("/lights-out", lightsOutCss, mountLightsOut);
+registerGameRoute("/jigsaw", jigsawCss, mountJigsaw);
 registerGameRoute("/sliding-puzzle", slidingPuzzleCss, mountSlidingPuzzle);
 registerGameRoute("/pong", pongCss, mountPong);
 registerGameRoute("/road-hopper", roadHopperCss, mountRoadHopper);
@@ -276,7 +291,6 @@ registerGameRoute("/shuffle-soccer", shuffleSoccerCss, mountShuffleSoccer);
 registerGameRoute("/bounce-soccer", bounceSoccerCss, mountBounceSoccer);
 registerGameRoute("/bowling", bowlingCss, mountBowling);
 registerGameRoute("/ring-out", ringOutCss, mountRingOut);
-registerGameRoute("/cafe-tycoon", cafeTycoonCss, mountCafeTycoon);
 registerGameRoute("/space-dino", spaceDinoCss, mountSpaceDino);
 registerGameRoute("/domination-front", dominionCss, mountDominion);
 registerGameRoute("/tower-defense", bastionLineCss, mountBastionLine);
@@ -336,7 +350,9 @@ document.getElementById("appLogoLink")?.addEventListener("click", (event) => {
     navigate("/");
 });
 
+initAccessibility();
 initSideMenu();
+initA11yMenu();
 initAppCardPill();
 initAccountPanel();
 initChatPanel();
@@ -360,4 +376,5 @@ restoreSession();
 // Plays made while offline are queued; send them when we can.
 void flushPendingViews();
 window.addEventListener("online", () => void flushPendingViews());
-startRouter();
+// Start once the emoji font is ready, so games draw with it from the first frame.
+void emojiReady.then(startRouter);

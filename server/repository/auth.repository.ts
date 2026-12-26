@@ -25,6 +25,11 @@ export class AuthRepository extends BaseRepository {
         return super.updateObject(auth);
     }
 
+    /** Every real player: just their id and username (and record id, for when they joined). */
+    players(): Promise<{ id?: string; oid: string; username: string }[]> {
+        return this.context.find({ virtual: { $ne: true } }, { oid: 1, username: 1 });
+    }
+
     getAll(): Promise<UserAuth[]> {
         return this.context.find({}, { password: 0 });
     }

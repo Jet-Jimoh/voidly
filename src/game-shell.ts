@@ -6,6 +6,7 @@ import { addCollectionBar } from "./collection-bar";
 import { lookCss } from "./looks";
 import { collectionOf, GAMES } from "./games-list";
 import { showHowTo } from "./how-to";
+import { a11yForShadow } from "./accessibility";
 import { showRelated } from "../components/related/related";
 import { resetTouchedSaves, discardTouchedSaves } from "../shared/saved-game";
 
@@ -31,6 +32,7 @@ export function mountGameHost(app: HTMLElement, themeCss: string, gameCss: strin
     const style = document.createElement("style");
     style.textContent = `${themeCss}\n\n${lookCss(path)}\n\n${gameCss}`;
     shadow.appendChild(style);
+    a11yForShadow(shadow);
 
     app.appendChild(host);
 

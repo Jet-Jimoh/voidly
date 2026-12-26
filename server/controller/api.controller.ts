@@ -11,6 +11,7 @@ import { SaveService } from '../service/save.service';
 import { LeaderboardService } from '../service/leaderboard.service';
 import { SocialService, Me } from '../service/social.service';
 import { FeedbackService } from '../service/feedback.service';
+import { PlayerService } from '../service/player.service';
 
 import { ApiResponse } from '../../model/shared.model';
 import { UserAuth } from '../../model/auth.model';
@@ -21,7 +22,7 @@ import { Config } from '../config/config';
 @Bootstrap()
 @AllowAnonymous()
 export class APIController extends BaseController {
-	constructor(private authService: AuthService, private userProfileService: UserProfileService, private s3Service: S3Service, private gameDataService: GameDataService, private chatService: ChatService, private saveService: SaveService, private leaderboardService: LeaderboardService, private socialService: SocialService, private feedbackService: FeedbackService) {
+	constructor(private authService: AuthService, private userProfileService: UserProfileService, private s3Service: S3Service, private gameDataService: GameDataService, private chatService: ChatService, private saveService: SaveService, private leaderboardService: LeaderboardService, private socialService: SocialService, private feedbackService: FeedbackService, private playerService: PlayerService) {
 		super();
 	}
 
@@ -231,7 +232,8 @@ export class APIController extends BaseController {
 	@Post('leaderboard')
 	async submitScores(req: Request, res: Response) {
 		const me = this.me(req);
-		res.send(await this.leaderboardService.submit(me.oid, me.username, req.body && req.body.scores));
+		await this.playerService.ready();
+		res.send(await this.leaderboardService.submit(me.oid, this.playerService.nameOf(me.oid, me.username), req.body && req.body.scores));
 	}
 
 	// Friends and online games.
@@ -299,6 +301,7 @@ export class APIController extends BaseController {
 	@NoAuth()
 	@Post('chat/messages')
 	async postChatMessage(req: Request, res: Response) {
+		await this.playerService.ready();
 		res.send(await this.chatService.post(req.body && req.body.text, this.chatViewer(req)));
 	}
 
@@ -317,6 +320,31 @@ export class APIController extends BaseController {
 	@Post('chat/mute')
 	async muteChatPoster(req: Request, res: Response) {
 		res.send(await this.chatService.mute(req.body && req.body.id, req.body && req.body.hours, this.chatViewer(req)));
+	}
+
+	// Profiles: your own (to edit), anyone's card, and finding players by name.
+	@Get('profile/me')
+	async getMyProfile(req: Request, res: Response) {
+		const me = this.me(req);
+		res.send(await this.playerService.mine(me.oid, me.username));
+	}
+
+	@Post('profile/me')
+	async updateMyProfile(req: Request, res: Response) {
+		const me = this.me(req);
+		res.send(await this.playerService.update(me.oid, me.username, req.body || {}));
+	}
+
+	@NoAuth()
+	@Get('profile')
+	async getProfileCard(req: Request, res: Response) {
+		const user = this.signedInUser(req);
+		res.send(await this.playerService.card(req.query.u, user ? String(user.oid) : null));
+	}
+
+	@Get('players/search')
+	async searchPlayers(req: Request, res: Response) {
+		res.send(await this.playerService.search(req.query.q, this.me(req).oid));
 	}
 
 	// Feedback: anyone can send it; only admins (ADMIN_USERNAMES) can read it.
@@ -353,6 +381,6 @@ export class APIController extends BaseController {
 	private chatViewer(req: Request): ChatViewer {
 		const user = this.signedInUser(req);
 		const forwarded = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
-		return { username: user ? user.username : null, posterKey: user ? 'user:' + user.oid : 'ip:' + (forwarded || req.socket.remoteAddress || '') };
+		return { username: user ? user.username : null, display: user ? this.playerService.nameOf(String(user.oid), user.username) : undefined, posterKey: user ? 'user:' + user.oid : 'ip:' + (forwarded || req.socket.remoteAddress || '') };
 	}
 }

@@ -4,6 +4,7 @@
 import { cityOf, planeOf, type City } from "./data";
 import { shadeColor, texture } from "../../shared/realism";
 import { FAULTS, ITEMS, NEED_ICON, ROTATE, RUNWAY, SHELF, STRIP, binX, glide, shelfX, type Flight, type Goal, type Helper, type Passenger } from "./flight";
+import { lessMotion } from "../../shared/motion";
 
 export interface Camera { /** 0 far out, 1 in the cabin. */ z: number; /** Plane-to-screen, from the last frame. */ ox: number; oy: number; s: number }
 
@@ -16,24 +17,32 @@ const SKY: Record<City["sky"], [string, string, string, string]> = {
     snow: ["#7fa8cc", "#eef6fb", "#c4d6e4", "#f2f7fa"],
 };
 const mix = (a: number, b: number, t: number): number => a + (b - a) * t;
+const clamp01 = (v: number): number => Math.max(0, Math.min(1, v));
+/** Between two "#rrggbb" colours. */
+function blend(a: string, b: string, t: number): string {
+    if (t <= 0) return a;
+    if (t >= 1) return b;
+    const p = (h: string, i: number): number => parseInt(h.slice(1 + i * 2, 3 + i * 2), 16);
+    return "#" + [0, 1, 2].map((i) => Math.round(mix(p(a, i), p(b, i), t)).toString(16).padStart(2, "0")).join("");
+}
 const hash = (n: number): number => { const x = Math.sin(n * 127.1) * 43758.5453; return x - Math.floor(x); };
 
 export function draw(c: CanvasRenderingContext2D, W: number, H: number, f: Flight, cam: Camera, dt: number, calm: boolean): void {
     const want = f.phase === "cruise" && !f.seated ? 1 : 0;
     cam.z += (want - cam.z) * Math.min(1, dt * 5);
     if (Math.abs(want - cam.z) < 0.002) cam.z = want;
-    const z = cam.z * cam.z * (3 - 2 * cam.z), low = f.phase === "ready" || f.phase === "roll" || f.phase === "land" || f.phase === "stop" || f.phase === "over";
+    const z = cam.z * cam.z * (3 - 2 * cam.z), low = !f.crashed && (f.phase === "ready" || f.phase === "roll" || f.phase === "land" || f.phase === "stop" || f.phase === "over");
     const far = Math.min(W * 0.34, 380, H * 0.62) / f.len, near = Math.min((H * 0.5) / 170, W / 310);
     const s = far * (near / far) ** z;
     const ground = H * 0.86, up = (y: number): number => ground - 30 * far - (y / 100) * (ground - H * 0.16);
     const px = mix(W * 0.24, Math.max(W - (f.len + 10) * near, Math.min(-20 * near, W / 2 - f.x * near)) + (f.len / 2) * near, z);
     const py = mix(up(f.y), H * 0.52, z);
-    const jolt = calm ? 0 : f.shake * 5;
+    const jolt = calm || lessMotion() ? 0 : f.shake * 5;
     const jx = Math.sin(f.t * 61) * jolt, jy = Math.cos(f.t * 47) * jolt;
     cam.s = s;
     cam.ox = px - (f.len / 2) * s + jx;
     cam.oy = py + jy;
-    const perSec = mix((W * 0.7) / 8, 420, z), travel = f.phase === "land" ? f.done + (13 - f.dist) : f.phase === "stop" || f.phase === "over" ? f.done + 13 - f.dist + f.run : f.phase === "cruise" ? f.done + 8 : f.run;
+    const perSec = mix((W * 0.7) / 8, 420, z), travel = f.phase === "land" ? f.done + 8 + (13 - f.dist) : f.phase === "stop" || f.phase === "over" ? f.done + 8 + 13 - f.dist + f.run : f.phase === "cruise" ? f.done + 8 : f.run;
 
     sky(c, W, H, f, travel, ground, perSec, z);
     if (low) runway(c, W, f, px, ground, perSec, far, up);
@@ -58,7 +67,19 @@ export function draw(c: CanvasRenderingContext2D, W: number, H: number, f: Fligh
     if (z > 0.3) warnings(c, f, true);
     c.restore();
     if (z > 0.6 && f.faults.some((x) => x.kind === "power")) { c.fillStyle = `rgba(8,12,32,${0.4 + Math.sin(f.t * 23) * 0.05})`; c.fillRect(0, 0, W, H); }
+    if (f.crashed) smoke(c, cam.ox, cam.oy, f.len * s, s, f.t);
     if (z < 0.5) flying(c, W, H, f, px, far, up);
+}
+
+/** Smoke rising from a crashed plane. */
+function smoke(c: CanvasRenderingContext2D, x: number, y: number, w: number, s: number, t: number): void {
+    for (let i = 0; i < 10; i++) {
+        const life = (t * 0.45 + hash(i)) % 1, r = (30 + life * 90) * s;
+        c.fillStyle = `rgba(${60 + i * 6},${60 + i * 6},${66 + i * 6},${0.5 * (1 - life)})`;
+        c.beginPath();
+        c.arc(x + w * (0.35 + hash(i + 5) * 0.45) + Math.sin(t + i) * 20 * s, y - 20 * s - life * 420 * s, r, 0, 7);
+        c.fill();
+    }
 }
 
 // --- Outside -----------------------------------------------------------------
@@ -94,11 +115,20 @@ function paintSky(c: CanvasRenderingContext2D, W: number, H: number, kind: City[
 }
 
 function sky(c: CanvasRenderingContext2D, W: number, H: number, f: Flight, travel: number, ground: number, perSec: number, z: number): void {
-    const a = cityOf(f.from), b = cityOf(f.offer.to), k = f.phase === "ready" || f.phase === "roll" ? 0 : f.phase === "cruise" ? Math.max(0, Math.min(1, (f.done / f.total - 0.3) / 0.4)) : 1;
+    const a = cityOf(f.from), b = cityOf(f.offer.to), left = f.total - f.done;
+    const enRoute = f.phase === "cruise" || f.crashed === 1;
+    // How far the look has turned from the home city's to the destination's.
+    const k = f.phase === "ready" || f.phase === "roll" ? 0 : enRoute ? clamp01((f.done / f.total - 0.3) / 0.4) : 1;
     paintSky(c, W, H, a.sky);
     if (k > 0 && a.sky !== b.sky) { c.save(); c.globalAlpha = k; paintSky(c, W, H, b.sky); c.restore(); }
-    if (f.offer.weather === 2 && f.phase === "cruise") { c.fillStyle = "rgba(60,72,100,0.28)"; c.fillRect(0, 0, W, H); }
-    const [, , hills, land] = SKY[k < 0.5 ? a.sky : b.sky], drop = z * H * 0.5, base = ground + drop;
+    // Stormy skies darken in and out rather than switching.
+    const gloom = f.offer.weather === 2 ? (f.phase === "cruise" ? clamp01(Math.min(f.done, left) / 5) : 0) : 0;
+    if (gloom > 0) { c.fillStyle = `rgba(60,72,100,${0.28 * gloom})`; c.fillRect(0, 0, W, H); }
+    const hills = blend(SKY[a.sky][2], SKY[b.sky][2], k), land = blend(SKY[a.sky][3], SKY[b.sky][3], k);
+    const snowy = mix(a.sky === "snow" ? 1 : 0, b.sky === "snow" ? 1 : 0, k), drop = z * H * 0.5, base = ground + drop;
+    // The home city sinks behind the horizon after takeoff; the next one rises into view near the end.
+    const home = f.phase === "ready" || f.phase === "roll" ? 1 : enRoute ? clamp01(1 - f.done / 7) : 0;
+    const away = f.crashed === 1 || f.phase === "ready" || f.phase === "roll" ? 0 : f.phase === "cruise" ? clamp01((11 - left) / 9) : 1;
     // Hills, then the ground, each sliding at its own speed.
     // Far range, pale with distance, then the nearer hills
     c.fillStyle = hills;
@@ -121,14 +151,18 @@ function sky(c: CanvasRenderingContext2D, W: number, H: number, f: Flight, trave
     c.fillStyle = texture(c, "grass", { scale: 1.2, dx: -travel * perSec * 0.16 });
     c.fillRect(0, base - H * 0.15, W, H * 0.15);
     c.restore();
-    if (f.phase !== "cruise") skyline(c, W, base, H, travel * perSec * 0.3, f.phase === "ready" || f.phase === "roll" ? a : b);
+    if (home > 0) skyline(c, W, base, H, travel * perSec * 0.3, a, home);
+    if (away > 0) skyline(c, W, base, H, travel * perSec * 0.3, b, away);
     c.fillStyle = land;
     c.fillRect(0, base - 6, W, H);
     c.save();
-    c.globalAlpha = 0.55;
     c.globalCompositeOperation = "multiply";
-    c.fillStyle = texture(c, land === SKY.snow[3] ? "snow" : "grass", { scale: 0.9, dx: -travel * perSec });
-    c.fillRect(0, base - 6, W, H);
+    for (const [kind, amount] of [["grass", 1 - snowy], ["snow", snowy]] as const) {
+        if (amount <= 0.01) continue;
+        c.globalAlpha = 0.55 * amount;
+        c.fillStyle = texture(c, kind, { scale: 0.9, dx: -travel * perSec });
+        c.fillRect(0, base - 6, W, H);
+    }
     c.restore();
     const gshade = c.createLinearGradient(0, base - 6, 0, H);
     gshade.addColorStop(0, "rgba(255,255,255,0.12)"); gshade.addColorStop(1, "rgba(0,0,0,0.2)");
@@ -164,8 +198,12 @@ function cloud(c: CanvasRenderingContext2D, x: number, y: number, r: number, alp
     c.fill();
     c.restore();
 }
-function skyline(c: CanvasRenderingContext2D, W: number, base: number, H: number, shift: number, city: City): void {
+function skyline(c: CanvasRenderingContext2D, W: number, base: number, H: number, shift: number, city: City, amount: number): void {
     const seed = city.code.charCodeAt(0) + city.code.charCodeAt(1) * 3, dark = city.sky === "night";
+    // Partly there: lower down (behind the horizon, which is drawn over it) and hazy.
+    c.save();
+    c.globalAlpha = 0.25 + 0.75 * amount;
+    c.translate(0, (1 - amount) * H * 0.2);
     for (let i = 0; i < 16; i++) {
         const w = 26 + hash(seed + i) * 34, h = H * (0.05 + hash(seed + i * 3) * 0.13), x = ((i * 70 + hash(i) * 30 - shift * 0.4) % 1120 + 1120) % 1120 - 60;
         if (x > W) continue;
@@ -174,6 +212,7 @@ function skyline(c: CanvasRenderingContext2D, W: number, base: number, H: number
         c.fillStyle = dark ? "#ffd978" : "rgba(255,255,255,0.45)";
         for (let yy = base - h + 2; yy < base - 14; yy += 11) for (let xx = x + 5; xx < x + w - 6; xx += 9) if (hash(xx + yy * 3 + seed - shift * 0) > 0.45) c.fillRect(xx, yy, 4, 5);
     }
+    c.restore();
 }
 function runway(c: CanvasRenderingContext2D, W: number, f: Flight, px: number, ground: number, perSec: number, far: number, up: (y: number) => number): void {
     const landing = f.phase === "land" || f.phase === "stop" || f.phase === "over";

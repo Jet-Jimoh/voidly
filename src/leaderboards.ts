@@ -109,7 +109,7 @@ export function boardTitle(board: string): string {
     if (board.startsWith("done:")) return "Fastest finish";
     if (board === "chess-rush") return "Puzzle rush";
     const [, kind = "", ...rest] = board.split(":");
-    const variant = rest.join(" ").replace(/^draw(\d)$/, "Draw $1").replace(/^(\d)$/, "$1×$1");
+    const variant = rest.join(" ").replace(/^draw(\d)$/, "Draw $1").replace(/^(\d{1,2})$/, "$1×$1");
     return [KIND_NAMES[kind] ?? kind.replace(/-/g, " "), variant && variant[0].toUpperCase() + variant.slice(1)].filter(Boolean).join(" · ");
 }
 

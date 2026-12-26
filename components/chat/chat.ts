@@ -9,6 +9,7 @@ import { apiFetch } from "../../src/api";
 import { getCurrentUser, isSignedIn, onAuthChange } from "../../src/auth";
 import { PAUSE_REQUEST } from "../../shared/pause";
 import type { ChatMessage, ChatUpdate } from "../../model/chat.model";
+import { linkToProfile } from "../../src/profile";
 
 const OPEN_POLL_MS = 3000;
 const CLOSED_POLL_MS = 60000;
@@ -117,7 +118,7 @@ export function initChatPanel(): void {
 
     function messageRow(m: ChatMessage): HTMLDivElement {
         const row = document.createElement("div");
-        const me = !!m.mine || (isSignedIn() && m.signedIn && m.name === getCurrentUser()?.username);
+        const me = !!m.mine || (isSignedIn() && m.signedIn && (m.user ?? m.name) === getCurrentUser()?.username);
         row.className = `chat-msg${m.signedIn ? "" : " anon"}${me ? " me" : ""}`;
         if (m.id) row.dataset.id = m.id;
         const head = document.createElement("div");
@@ -125,6 +126,7 @@ export function initChatPanel(): void {
         const name = document.createElement("span");
         name.className = "chat-name";
         name.textContent = m.name;
+        if (m.user) { linkToProfile(name, m.user); if (m.user !== m.name.toLowerCase()) name.title = `@${m.user}`; }
         const time = document.createElement("span");
         time.className = "chat-time";
         time.textContent = timeText(m.at);

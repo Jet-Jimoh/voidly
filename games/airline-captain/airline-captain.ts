@@ -278,12 +278,14 @@ export function mount(shadow: ShadowRoot): () => void {
 
     function arrive(f: Flight, sky: HTMLElement): void {
         clearGame(SAVE);
-        const bill = settle(f), wages = a.crew.reduce((s, c) => s + c.wage, 0), before = a.rep, first = !a.seen.includes(f.offer.to);
+        // A crash on the way means a trip back to where you set off from.
+        const reached = f.crashed !== 1, end = reached ? f.offer.to : f.from;
+        const bill = settle(f), wages = a.crew.reduce((s, c) => s + c.wage, 0), before = a.rep, first = reached && !a.seen.includes(f.offer.to);
         const rows: [string, number][] = [...bill.rows, ...(wages ? [["Crew pay", -wages] as [string, number]] : [])], total = bill.total - wages;
         a.money += total;
-        a.fuel = Math.max(0, a.fuel - fuelFor(a, f.offer.km));
+        a.fuel = Math.max(0, a.fuel - Math.round(fuelFor(a, f.offer.km) * (reached ? 1 : Math.min(1, f.done / f.total))));
         a.parts = { engine: Math.max(5, f.parts.engine - 6), wings: Math.max(5, f.parts.wings - 4), wheels: Math.max(5, f.parts.wheels - 4), cabin: Math.max(5, f.parts.cabin - 7) };
-        a.at = f.offer.to;
+        a.at = end;
         a.flights++;
         a.people += f.seats;
         a.best = Math.max(a.best, total);
@@ -298,7 +300,7 @@ export function mount(shadow: ShadowRoot): () => void {
         keep();
         const box = document.createElement("div");
         box.className = "ac-over";
-        box.innerHTML = `<div class="ac-ticket"><div class="ac-route"><div><b>${f.from}</b></div><i>✈︎</i><div><b>${f.offer.to}</b></div></div><h2>Welcome to ${cityOf(f.offer.to).name}</h2>${stars(bill.stars)}<p>${bill.landing}. ${f.served} request${f.served === 1 ? "" : "s"} seen to${f.missed ? `, ${f.missed} missed` : ""}.</p>
+        box.innerHTML = `<div class="ac-ticket"><div class="ac-route"><div><b>${f.from}</b></div><i>✈︎</i><div><b>${f.offer.to}</b></div></div><h2>${f.crashed ? (reached ? `Crashed outside ${cityOf(end).name}` : `Crashed! Flown back to ${cityOf(end).name}`) : `Welcome to ${cityOf(f.offer.to).name}`}</h2>${stars(bill.stars)}<p>${bill.landing}. ${f.served} request${f.served === 1 ? "" : "s"} seen to${f.missed ? `, ${f.missed} missed` : ""}.</p>
             <dl>${rows.map(([n, v]) => `<div><dt>${n}</dt><dd class="${v < 0 ? "bad" : ""}">${v < 0 ? "" : "+"}${money(v)}</dd></div>`).join("")}<div class="sum"><dt>You made</dt><dd>${money(total)}</dd></div></dl>
             <p>Reputation ${before.toFixed(1)} → <b>${a.rep.toFixed(1)}</b>${better.length ? `. ${better.join(" and ")} got better at the job` : ""}</p><button type="button" class="main">Into the airport</button></div>`;
         sky.appendChild(box);

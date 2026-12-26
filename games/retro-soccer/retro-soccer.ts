@@ -11,6 +11,7 @@ import {
     sideOf, squadRating, standings, trainCost, type Career, type Payday,
 } from "./career";
 import { markComplete } from "../../src/completion";
+import { lessMotion } from "../../shared/motion";
 
 // Retro football (the kicking kind): 7-a-side matches seen from above, a
 // club career with training and transfers, quick matches and two players on
@@ -537,7 +538,7 @@ export function mount(shadow: ShadowRoot): () => void {
         const m = match;
         ctx.save();
         ctx.imageSmoothingEnabled = false;
-        ctx.translate(Math.round(W / 2 - cam.x + (Math.random() - 0.5) * shake), Math.round(H / 2 - cam.y + (Math.random() - 0.5) * shake));
+        ctx.translate(Math.round(W / 2 - cam.x + (Math.random() - 0.5) * (lessMotion() ? 0 : shake)), Math.round(H / 2 - cam.y + (Math.random() - 0.5) * (lessMotion() ? 0 : shake)));
         drawPitch();
         if (!m) { ctx.restore(); return; }
         const b = m.ball;

@@ -80,7 +80,7 @@
     border: 3px solid var(--border-soft);
     position: relative;
     cursor: pointer;
-    font-family: Georgia, serif;
+    font-family: "Voidly Emoji", Georgia, serif;
     box-sizing: border-box;
 }
 

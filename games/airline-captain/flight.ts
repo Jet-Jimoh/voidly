@@ -41,6 +41,10 @@ export interface Flight {
     parts: Record<Part, number>; tips: number; served: number; missed: number; hits: number;
     /** Landing: seconds to the runway's start, tries so far, and how it went. */ dist: number; touch: number; onGrass: boolean; landing: string; rounds: number;
     up: Airline["up"]; bold: number;
+    /** Flew into the ground: 1 on the way, 2 coming in to land. */
+    crashed?: 1 | 2;
+    /** The "too low" warning has been given for this dip. */
+    lowWarned?: boolean;
 }
 export type Goal = { kind: "pick"; item: Item } | { kind: "serve"; i: number } | { kind: "fix"; fault: FaultKind } | { kind: "sit" } | { kind: "bin" };
 export interface Input { up: boolean; down: boolean; left: boolean; right: boolean; act: boolean }
@@ -190,10 +194,21 @@ function cruise(f: Flight, dt: number, input: Input, note: (n: Note) => void): v
             down = !over;
         } else if (pilot && has(f, "leak")) down = f.y > 30;
         if (!up && !down) f.vy *= Math.exp(-dt * 3);
+        // Nobody flies into the ground while you're in the cabin.
+        if (f.y < CLEAR + 4 || (f.y < CLEAR + 16 && f.vy < -8)) { up = true; down = false; }
     }
     steer(f, dt, up, down, 62);
-    f.y = Math.max(8, Math.min(94, f.y + f.vy * dt));
-    if (f.y <= 8 || f.y >= 94) f.vy = 0;
+    f.y = Math.min(94, f.y + f.vy * dt);
+    if (f.y >= 94) f.vy = Math.min(0, f.vy);
+    // Warn while there's still time to pull out: heading for the ground within
+    // about two seconds, or already close to it and still coming down.
+    const danger = f.vy < 0 && (f.y + f.vy * WARN_SECS < 0 || f.y < CLEAR);
+    if (danger && !f.lowWarned) {
+        f.lowWarned = true;
+        note({ text: "Too low! Pull up!", tone: "bad", sound: "bad" });
+    }
+    if (f.vy >= 0 || f.y + f.vy * WARN_SECS * 1.5 > 0) f.lowWarned = false;
+    if (f.y <= 0) return crash(f, 1, note);
 
     let pace = plane.speed / 1 * (has(f, "engine") ? 0.6 : 1), inWind = false;
     for (const h of f.ahead) {
@@ -264,6 +279,40 @@ function cruise(f: Flight, dt: number, input: Input, note: (n: Note) => void): v
     }
 }
 
+/** Below this height the ground is close: a warning, and the autopilot climbs. */
+export const CLEAR = 14;
+/** How many seconds ahead the "too low" warning looks. */
+export const WARN_SECS = 1.8;
+
+/** Hitting the ground anywhere but the runway. */
+function crash(f: Flight, where: 1 | 2, note: (n: Note) => void): void {
+    f.y = 0;
+    f.vy = 0;
+    f.crashed = where;
+    f.seated = true;
+    f.goal = null;
+    f.walk = null;
+    f.x = f.seat;
+    f.belts = true;
+    f.ahead = [];
+    f.touch = 99;
+    f.onGrass = true;
+    f.landing = "Crashed into the ground";
+    calm(f, -70);
+    f.parts.wheels = Math.max(0, f.parts.wheels - 60);
+    f.parts.wings = Math.max(0, f.parts.wings - 50);
+    f.parts.engine = Math.max(0, f.parts.engine - 35);
+    f.parts.cabin = Math.max(0, f.parts.cabin - 35);
+    f.shake = 2.5;
+    f.phase = "stop";
+    f.speed = Math.max(f.speed, 0.8);
+    f.run = 0;
+    // So the scenery carries on from where it was rather than jumping
+    // (coming in to land, it already does).
+    if (where === 1) f.dist = 13;
+    note({ text: "Crash! You flew into the ground", tone: "bad", sound: "boom" });
+}
+
 /** The height the landing lights suggest, `dist` seconds from the runway. */
 export const glide = (dist: number): number => Math.max(0, Math.min(45, (dist + 1.2) * 3.3));
 
@@ -283,6 +332,8 @@ function land(f: Flight, dt: number, input: Input, note: (n: Note) => void): voi
         }
         return;
     }
+    // Well short of the runway is no landing at all.
+    if (f.dist > 1.5) return crash(f, 2, note);
     f.y = 0;
     const fall = SINK - f.vy, worn = 1 + (100 - f.parts.wheels) / 160;
     f.touch = fall * worn;
@@ -472,6 +523,10 @@ export interface Bill { rows: [string, number][]; total: number; stars: number; 
 export function settle(f: Flight): Bill {
     const stars = rating(f), crash = f.touch >= 15 || f.onGrass;
     const fares = f.offer.fare * f.seats;
+    if (f.crashed) {
+        const rows: [string, number][] = [[`${f.seats} tickets`, fares], ["Every ticket refunded", -fares], ["Emergency crews", -Math.round(fares * 0.4)]];
+        return { rows, total: rows.reduce((a, r) => a + r[1], 0), stars, landing: f.landing };
+    }
     const rows: [string, number][] = [[`${f.seats} tickets`, fares], ["Tips", f.tips]];
     if (stars >= 4) rows.push(["Happy passengers", Math.round(fares * 0.2)]);
     if (f.landing === "Perfect landing") rows.push(["Perfect landing", Math.round(fares * 0.1)]);

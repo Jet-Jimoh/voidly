@@ -15,6 +15,7 @@ export interface GameEntry {
 export const GAMES: GameEntry[] = [
     { path: "/game-night", label: "Game Night", size: "lg", tags: "board cards two" },
     { path: "/puzzlemania", label: "Puzzlemania", size: "lg", tags: "puzzle word number" },
+    { path: "/jigsaw", label: "Jigsaw", size: "lg", tags: "puzzle pictures relax photo" },
     { path: "/chess", label: "Chess", size: "lg", tags: "board strategy two" },
     { path: "/shuffle-soccer", label: "Shuffle Soccer", size: "lg", tags: "soccer sports ball two" },
     { path: "/bounce-soccer", label: "Bounce Soccer", size: "md", tags: "soccer sports ball two" },
@@ -25,7 +26,6 @@ export const GAMES: GameEntry[] = [
     { path: "/creature-catcher", label: "Creature Catcher", size: "lg", tags: "explore collect story" },
     { path: "/farm-life", label: "Farm Life", size: "lg", tags: "farm build money story explore" },
     { path: "/dig-build", label: "Dig & Build", size: "lg", tags: "build explore survive" },
-    { path: "/cafe-tycoon", label: "Café Tycoon", size: "lg", tags: "money manage time" },
     { path: "/domination-front", label: "Domination Front", size: "lg", tags: "war strategy build" },
     { path: "/tower-defense", label: "Tower Defense", size: "lg", tags: "strategy war build aim" },
     { path: "/red-colony", label: "Red Colony", size: "lg", tags: "build manage space strategy" },

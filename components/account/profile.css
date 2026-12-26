@@ -1,0 +1,334 @@
+/* Player pictures, the profile card, the profile editor and friend suggestions. */
+
+.avatar {
+    --size: 28px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+    width: var(--size);
+    height: var(--size);
+    border-radius: 50%;
+    font-size: calc(var(--size) * 0.6);
+    line-height: 1;
+    box-shadow: inset 0 -2px 0 rgba(0, 0, 0, 0.18);
+}
+
+.profile-link {
+    cursor: pointer;
+}
+
+.profile-link:hover,
+.profile-link:focus-visible {
+    text-decoration: underline;
+    text-underline-offset: 2px;
+    outline: none;
+}
+
+/* ---- profile card ---- */
+
+.profile-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 3100;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+    background: rgba(8, 6, 24, 0.6);
+}
+
+.profile-card {
+    position: relative;
+    width: min(360px, 100%);
+    max-height: calc(100dvh - 32px);
+    overflow-y: auto;
+    padding: 20px;
+    border-radius: 18px;
+    background: var(--bg-panel, #1e1b3a);
+    color: var(--text-primary, #fff);
+    border: 3px solid var(--accent, #7c5cff);
+    box-shadow: 0 20px 50px rgba(0, 0, 0, 0.5);
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.profile-close {
+    position: absolute;
+    top: 10px;
+    right: 10px;
+}
+
+.profile-head {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding-right: 36px;
+}
+
+.profile-names h2 {
+    margin: 0;
+    font-size: 1.3rem;
+    overflow-wrap: anywhere;
+}
+
+.profile-user,
+.profile-since,
+.profile-loading,
+.profile-status {
+    margin: 0;
+    font-size: 0.8rem;
+    color: var(--text-secondary, #a5a3c4);
+}
+
+.profile-status:empty {
+    display: none;
+}
+
+.profile-bio {
+    margin: 0;
+    font-style: italic;
+    overflow-wrap: anywhere;
+}
+
+.profile-facts {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 6px;
+}
+
+.profile-fact {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 8px 4px;
+    border-radius: 10px;
+    background: var(--bg-panel-alt, #2a2650);
+    text-align: center;
+}
+
+.profile-fact b {
+    font-size: 1.2rem;
+}
+
+.profile-fact small {
+    font-size: 0.7rem;
+    color: var(--text-secondary, #a5a3c4);
+}
+
+.profile-line {
+    margin: 0;
+    font-size: 0.9rem;
+}
+
+.profile-game {
+    padding: 2px 10px;
+    font-size: 0.85rem;
+    box-shadow: none;
+}
+
+.profile-sub {
+    margin: 4px 0 0;
+    font-size: 0.9rem;
+}
+
+.profile-finishes {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.profile-finish {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 4px 10px;
+    border-radius: 8px;
+    background: var(--bg-panel-alt, #2a2650);
+    font-size: 0.85rem;
+}
+
+.profile-actions .panel-btn {
+    width: 100%;
+}
+
+/* ---- profile editor (account panel) ---- */
+
+.profile-edit {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding-bottom: 12px;
+    margin-bottom: 4px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+    text-align: left;
+}
+
+.pe-top {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.pe-avatar {
+    padding: 0;
+    border-radius: 50%;
+    background: none;
+    box-shadow: none;
+    line-height: 0;
+}
+
+.pe-names {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+}
+
+.pe-names b {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.pe-names small,
+.pe-field span,
+.pe-msg {
+    font-size: 0.75rem;
+    color: var(--text-secondary, #a5a3c4);
+}
+
+.pe-view {
+    padding: 4px 10px;
+    font-size: 0.8rem;
+    box-shadow: none;
+}
+
+.pe-picker {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 8px;
+    border-radius: 12px;
+    background: var(--bg-panel-alt, #2a2650);
+}
+
+.pe-faces,
+.pe-colors {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.pe-faces button {
+    padding: 2px;
+    border-radius: 50%;
+    background: transparent;
+    box-shadow: none;
+    line-height: 0;
+    border: 2px solid transparent;
+}
+
+.pe-faces button.on,
+.pe-color.on {
+    border-color: #fff;
+}
+
+.pe-color {
+    width: 26px;
+    height: 26px;
+    padding: 0;
+    border-radius: 50%;
+    border: 2px solid transparent;
+    box-shadow: none;
+}
+
+.pe-field {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.pe-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+/* ---- friend suggestions ---- */
+
+.friend-find {
+    position: relative;
+    flex: 1;
+    min-width: 0;
+    display: flex;
+}
+
+.friend-find .account-input {
+    width: 100%;
+}
+
+.friend-suggest {
+    position: absolute;
+    top: calc(100% + 4px);
+    left: 0;
+    right: 0;
+    z-index: 10;
+    display: flex;
+    flex-direction: column;
+    padding: 4px;
+    border-radius: 12px;
+    background: var(--bg-panel, #1e1b3a);
+    border: 2px solid var(--accent, #7c5cff);
+    box-shadow: 0 10px 24px rgba(0, 0, 0, 0.45);
+}
+
+.friend-hit {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    padding: 6px 8px;
+    border-radius: 8px;
+    background: transparent;
+    box-shadow: none;
+    text-align: left;
+}
+
+.friend-hit:hover,
+.friend-hit.on {
+    background: var(--bg-panel-alt, #2a2650);
+}
+
+.friend-hit-names {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+}
+
+.friend-hit-names b,
+.friend-hit-names small {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.friend-hit-names small {
+    font-size: 0.72rem;
+    color: var(--text-secondary, #a5a3c4);
+}
+
+/* Leaderboard names with pictures */
+.lb-name {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+}
+
+.lb-name-text {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}

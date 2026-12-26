@@ -6,6 +6,7 @@ import { createPause } from "../../shared/pause";
 import { autoSave } from "../../shared/auto-save";
 import { loadGame } from "../../shared/saved-game";
 import { createTouchPad } from "../../shared/touch-pad";
+import { lessMotion } from "../../shared/motion";
 
 // Platform fighter. Two fighters on a floating stage: hits raise the
 // target's damage %, and the higher it is the further they fly. Knock your
@@ -892,7 +893,7 @@ export function mount(shadow: ShadowRoot): () => void {
 
     function render(): void {
         ctx.save();
-        if (shake > 0.5) ctx.translate((Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake);
+        if (shake > 0.5 && !lessMotion()) ctx.translate((Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake);
         drawBackground();
         drawStage();
         for (const f of fighters) drawFighter(f);

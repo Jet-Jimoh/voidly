@@ -10,7 +10,8 @@ import { currentPath, innerGame } from "../../src/router";
 import { PAUSE_REQUEST } from "../../shared/pause";
 import { getAllHighScoreEntries } from "../../shared/highscore";
 import { FINISH_GAMES, FINISH_GOALS, boardGame, boardTitle, formatValue, gameLabel } from "../../src/leaderboards";
-import type { BoardSummary, LeaderboardView } from "../../model/social.model";
+import type { BoardSummary, LeaderboardRow, LeaderboardView } from "../../model/social.model";
+import { avatarEl, linkToProfile } from "../../src/profile";
 
 const BEST_KEY = /^chess-rush$|:(best[a-z-]*|wins)(:|$)/;
 
@@ -154,14 +155,19 @@ export function initLeaderboardPanel(): void {
                 return;
             }
             const me = getCurrentUser()?.username;
-            const row = (rank: number, name: string, value: number, mine: boolean): HTMLElement => {
+            const isMe = (t: LeaderboardRow): boolean => !!me && (t.user ? t.user === me : t.name === me);
+            const row = (t: LeaderboardRow, mine: boolean): HTMLElement => {
+                const rank = t.rank ?? 0;
                 const tr = el("div", `lb-row${mine ? " me" : ""}${rank <= 3 ? " top" + rank : ""}`);
-                tr.append(el("span", "lb-rank", rank <= 3 ? ["🥇", "🥈", "🥉"][rank - 1] : String(rank)), el("span", "lb-name", name), el("span", "lb-value", formatValue(board, value)));
+                const who = el("span", "lb-name");
+                who.append(avatarEl(t, 22), el("span", "lb-name-text", t.name));
+                linkToProfile(who, t.user);
+                tr.append(el("span", "lb-rank", rank <= 3 ? ["🥇", "🥈", "🥉"][rank - 1] : String(rank)), who, el("span", "lb-value", formatValue(board, t.value)));
                 return tr;
             };
-            for (const t of v.top) table.append(row(t.rank ?? 0, t.name, t.value, !!me && t.name === me));
-            if (v.me && !v.top.some((t) => t.name === v.me!.name)) {
-                table.append(el("div", "lb-gap", "⋯"), row(v.me.rank ?? 0, v.me.name, v.me.value, true));
+            for (const t of v.top) table.append(row(t, isMe(t)));
+            if (v.me && !v.top.some(isMe)) {
+                table.append(el("div", "lb-gap", "⋯"), row(v.me, true));
             }
             table.append(el("p", "lb-hint", `${v.players} player${v.players === 1 ? "" : "s"} on this board.`));
         };

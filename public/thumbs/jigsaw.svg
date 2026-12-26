@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#3b6fd8"/>
+      <stop offset="0.6" stop-color="#f59bb0"/>
+      <stop offset="1" stop-color="#ffd08a"/>
+    </linearGradient>
+    <clipPath id="pic"><rect x="22" y="14" width="156" height="130" rx="10"/></clipPath>
+    <clipPath id="piece">
+      <path d="M100 66 h14 c-4 -10 14 -10 10 0 h14 v14 c10 -4 10 14 0 10 v14 h-14 c4 10 -14 10 -10 0 h-14 v-14 c-10 4 -10 -14 0 -10 z"/>
+    </clipPath>
+    <g id="scene">
+      <rect x="0" y="0" width="200" height="200" fill="url(#sky)"/>
+      <circle cx="132" cy="64" r="18" fill="#fff3c4"/>
+      <path d="M22 118 L62 60 L84 88 L110 50 L150 104 L178 82 L178 144 L22 144 Z" fill="#6a4c93"/>
+      <path d="M62 60 L72 74 L66 72 L58 78 L54 72 Z M110 50 L122 66 L114 64 L106 70 L100 64 Z" fill="#f4ecff"/>
+      <path d="M22 124 Q70 104 110 122 T178 116 L178 144 L22 144 Z" fill="#3f9b5c"/>
+      <path d="M22 134 Q80 122 178 136 L178 144 L22 144 Z" fill="#2f7a46"/>
+    </g>
+  </defs>
+  <rect x="16" y="8" width="168" height="142" rx="14" fill="#5b3a24"/>
+  <g clip-path="url(#pic)">
+    <use href="#scene"/>
+    <path d="M100 66 h14 c-4 -10 14 -10 10 0 h14 v14 c10 -4 10 14 0 10 v14 h-14 c4 10 -14 10 -10 0 h-14 v-14 c-10 4 -10 -14 0 -10 z" fill="#2a1c12"/>
+    <g fill="none" stroke="#2a1c12" stroke-opacity="0.45" stroke-width="2">
+      <path d="M61 14 v20 c-8 -4 -8 14 0 10 v24 c8 -4 8 14 0 10 v26 c-8 -4 -8 14 0 10 v30"/>
+      <path d="M100 14 v20 c8 -4 8 14 0 10 v22 M100 104 v10 c-8 -4 -8 14 0 10 v20"/>
+      <path d="M139 14 v20 c-8 -4 -8 14 0 10 v22 M139 104 v10 c8 -4 8 14 0 10 v20"/>
+      <path d="M22 56 h16 c-4 8 14 8 10 0 h52 M139 56 h14 c-4 -8 14 -8 10 0 h15"/>
+      <path d="M22 100 h16 c-4 -8 14 -8 10 0 h52 M139 100 h14 c-4 8 14 8 10 0 h15"/>
+    </g>
+  </g>
+  <g transform="translate(24 -22) rotate(12 120 86)">
+    <path d="M100 66 h14 c-4 -10 14 -10 10 0 h14 v14 c10 -4 10 14 0 10 v14 h-14 c4 10 -14 10 -10 0 h-14 v-14 c-10 4 -10 -14 0 -10 z" fill="#000" opacity="0.35" transform="translate(4 7)"/>
+    <g clip-path="url(#piece)"><use href="#scene"/></g>
+    <path d="M100 66 h14 c-4 -10 14 -10 10 0 h14 v14 c10 -4 10 14 0 10 v14 h-14 c4 10 -14 10 -10 0 h-14 v-14 c-10 4 -10 -14 0 -10 z" fill="none" stroke="#fff" stroke-width="3"/>
+  </g>
+</svg>
