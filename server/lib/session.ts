@@ -175,15 +175,18 @@ export class Session implements ISession {
                 this.tokenData = data;
                 this.tenantId = data.tenantId;
                 this.setTokenExpiration(data.user);
+                // Set the user first: refreshing below must still count this
+                // request as signed in (it used to skip this, so every request
+                // a day after signing in was treated as signed out).
+                this.user = data.user;
 
-                if(jwtToken.exp - now < this.tokenExpiration) {
-                    this.start(data.user);
+                // Reissue once the token is past half its life (never, in
+                // practice, with the 100-year lifetime) rather than on every request.
+                if(jwtToken.exp - now < this.tokenExpiration / 2) {
+                    this.start(this.user);
                     return;
                 }
-                else {
-                    this.user = data.user;
-                    this.user.token = token;
-                }
+                this.user.token = token;
             }
         }
 

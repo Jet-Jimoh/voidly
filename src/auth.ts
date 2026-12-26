@@ -6,6 +6,8 @@ import { apiFetch, setToken, getToken } from "./api";
 import type { UserAuth } from "../model/auth.model";
 
 const USER_KEY = "ai-games:auth-user";
+/** What the server says when the signed-in account no longer exists (see AuthService.login). */
+const ACCOUNT_GONE = "username or password incorrect";
 
 export interface StoredUser {
     oid: string;
@@ -95,7 +97,11 @@ export async function restoreSession(): Promise<void> {
 
     if (result.success && result.data) {
         applyAuthResult(result.data);
-    } else {
+    } else if (!getToken() || result.msg === ACCOUNT_GONE) {
+        // The server said the token is invalid (a 401, which apiFetch already
+        // acted on), or the account no longer exists.
         signOut();
     }
+    // Any other failure is the server having trouble (waking up, database
+    // busy): keep the sign-in and check again next time.
 }

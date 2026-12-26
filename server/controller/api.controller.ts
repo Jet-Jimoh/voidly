@@ -61,6 +61,11 @@ export class APIController extends BaseController {
 		if (req.session.user && req.session.user.token) {
 			data = await this.authService.authenticate(req.session.user.username, null, false, true);
 		}
+		else if (String(req.get('Authorization') || '').replace(/^Bearer\s*/i, '').trim()) {
+			// A token was sent but isn't valid (signed with old keys, damaged):
+			// a clear 401 so the site knows to sign out, unlike a server hiccup.
+			return this.unauthorizedAccess(res);
+		}
 		else if (req.body) {
 			data = await this.authService.authenticate(req.body.username, req.body.password);
 		}
