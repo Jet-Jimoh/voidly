@@ -144,3 +144,18 @@
     text-align: center;
     opacity: 0.85;
 }
+
+.partner-ask {
+    margin: var(--space-md) auto 0;
+    text-align: center;
+    font-size: 1.5rem;
+    padding-bottom: 30px; /*so it's clear of the bottom */
+    color: var(--text-secondary, #a5a3c4);
+}
+
+.partner-ask a {
+    color: var(--accent, #9b8cff);
+    font-weight: bold;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+}

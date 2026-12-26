@@ -7,6 +7,7 @@ import { apiFetch } from "../../src/api";
 import { getCurrentUser, isSignedIn, onAuthChange } from "../../src/auth";
 import { currentPath, innerGame } from "../../src/router";
 import { PAUSE_REQUEST } from "../../shared/pause";
+import { OPEN_FEEDBACK } from "../../src/partner-games";
 import { FEEDBACK_MAX_LENGTH, type FeedbackInbox, type FeedbackItem } from "../../model/feedback.model";
 
 export function initFeedbackPanel(): void {
@@ -168,6 +169,7 @@ export function initFeedbackPanel(): void {
         if (e.key === "Escape" && isOpen()) close();
     });
     document.addEventListener("voidly-close-panels", close);
+    document.addEventListener(OPEN_FEEDBACK, () => { if (!isOpen()) open(); });
     onAuthChange(() => {
         renderFrom();
         void loadInbox();

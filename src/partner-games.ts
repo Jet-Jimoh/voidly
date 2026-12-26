@@ -4,6 +4,9 @@
 // page. They need an internet connection and don't use Voidly's saves,
 // leaderboards or accounts.
 
+/** Event that opens the feedback panel (see components/feedback/feedback.ts). */
+export const OPEN_FEEDBACK = "voidly-open-feedback";
+
 export interface PartnerGame {
     slug: string;
     name: string;
@@ -53,6 +56,12 @@ export const PARTNER_GAMES: PartnerGame[] = [
     { slug: "doodles-alive", name: "Doodles Alive!", src: pg("doodles-alive"), thumb: "https://static.playgama.com/p-img/pg/preview/64ff7fdd1bac46dc96ae5b5714ddb430?width=448", site: PLAYGAMA, portrait: false },
     { slug: "ants-color-puzzle", name: "Ants: Color Puzzle", src: pg("ants-color-puzzle"), thumb: "https://static.playgama.com/p-img/pg/ants-color-puzzle/big_preview/8ae67da9b983496b9c2a744e4b3775cc?width=448", site: PLAYGAMA, portrait: false },
     { slug: "the-machinegg", name: "The MachinEGG", src: pg("the-machinegg"), thumb: "https://static.playgama.com/p-img/pg/preview/dbb4502a6808438f91981df948d73467?width=448", site: PLAYGAMA, portrait: false },
+    { slug: "car-destruction-king", name: "Car Destruction King", src: pg("car-destruction-king"), thumb: "https://static.playgama.com/p-img/pg/car-destruction-king/big_preview/0ca8f4094cfd4826b9888ea1d094bdd7?width=448", site: PLAYGAMA, portrait: false },
+    { slug: "voxplode", name: "Voxplode", src: pg("voxplode-destruction-sim"), thumb: "https://static.playgama.com/p-img/pg/preview/9c0f18452bf741a38ef156ef78c32c48?width=448", site: PLAYGAMA, portrait: false },
+    { slug: "deepmine", name: "DeepMine", src: pg("deepmine"), thumb: "https://static.playgama.com/p-img/pg/preview/c4069f773eeb4ea5a6466002e3df360e?width=448", site: PLAYGAMA, portrait: false },
+    { slug: "trench-tycoon", name: "Trench Tycoon", src: pg("trench-tycoon-toy-army-defense"), thumb: "https://static.playgama.com/p-img/pg/trench-tycoon-toy-army-defense/big_preview/10b62995aabb470294005875dfabd5ee?width=448", site: PLAYGAMA, portrait: false },
+    { slug: "click-click-clicker", name: "Click Click Clicker", src: pg("click-click-clicker-playgama"), thumb: "https://static.playgama.com/p-img/pg/preview/4083c58da2634ef3b3527985a4f29c82?width=448", site: PLAYGAMA, portrait: false },
+    { slug: "ragdoll-soccer", name: "Ragdoll Soccer", src: pg("ragdoll-soccer"), thumb: "https://static.playgama.com/p-img/pg/preview/2dd0a34fe0324e53b5448ad109d38e5b?width=448", site: PLAYGAMA, portrait: false },
 ];
 
 export const partnerPath = (g: PartnerGame): string => `/more/${g.slug}`;
@@ -87,7 +96,26 @@ export function partnerSection(onPick: (path: string) => void): HTMLElement {
         btn.addEventListener("click", () => onPick(partnerPath(g)));
         grid.append(btn);
     }
-    section.append(h, note, grid);
+    // How to ask for more: the two catalogues, and a link that opens Feedback.
+    const ask = document.createElement("p");
+    ask.className = "partner-ask";
+    const link = (href: string, text: string): HTMLAnchorElement => {
+        const a = document.createElement("a");
+        a.href = href;
+        a.textContent = text;
+        a.target = "_blank";
+        a.rel = "noopener noreferrer";
+        return a;
+    };
+    const feedback = document.createElement("a");
+    feedback.href = "#";
+    feedback.textContent = "Feedback";
+    feedback.addEventListener("click", (e) => {
+        e.preventDefault();
+        document.dispatchEvent(new Event(OPEN_FEEDBACK));
+    });
+    ask.append("Want a game? Go to ", link("https://widgets.playgama.com", "widgets.playgama.com"), " or ", link("https://idev.games/games", "idev.games/games"), " and send the name in ", feedback);
+    section.append(h, note, grid, ask);
     return section;
 }
 
