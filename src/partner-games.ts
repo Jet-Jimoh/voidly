@@ -43,6 +43,16 @@ export const PARTNER_GAMES: PartnerGame[] = [
     { slug: "escape-chase", name: "Escape Chase", src: pg("escape-chase"), thumb: "https://static.playgama.com/p-img/pg/escape-chase/big_preview/a8963590b47b4fb3a9671772d16dfa76_og.jpg", site: PLAYGAMA, portrait: false },
     { slug: "skyblock-3d-survival", name: "Skyblock 3D: Survival", src: pg("skyblock-3d-survival"), thumb: "https://static.playgama.com/p-img/pg/skyblock-3d-survival/big-preview/72e42708a4ac4232b2a94960817f73d4?width=448", site: PLAYGAMA, portrait: false },
     { slug: "brawl-online", name: "Brawl Online", src: pg("brawl-simulator-3d"), thumb: "https://static.playgama.com/p-img/pg/preview/768df1ac6122475cb2b290982b3b4d60_og.jpg", site: PLAYGAMA, portrait: false },
+    { slug: "moto-x3m", name: "Moto X3M", src: pg("moto-x3m"), thumb: "https://static.playgama.com/p-img/pg/moto-x3m/big_preview/6863e1c77f624087bae1d217cdf4c240?width=448", site: PLAYGAMA, portrait: false },
+    { slug: "qb-legend", name: "2 Minute Football QB Legend", src: pg("2-minute-football-qb-legend"), thumb: "https://static.playgama.com/p-img/pg/preview/c636ca027221477282964a767b7c2764?width=448", site: PLAYGAMA, portrait: false },
+    { slug: "rivals-fps", name: "Rivals FPS", src: pg("rivals-fps-online-shooter"), thumb: "https://static.playgama.com/p-img/pg/rivals-fps-online-shooter/big_preview/f09adf25db724a509d28d6427dfd4d7c?width=448", site: PLAYGAMA, portrait: false },
+    { slug: "eat-blobs-simulator", name: "Eat Blobs Simulator", src: pg("eat-blobs-simulator"), thumb: "https://static.playgama.com/p-img/pg/preview/28cc9d6a2b0a4937946f760ba68fc864?width=448", site: PLAYGAMA, portrait: false },
+    { slug: "bridge-builder", name: "Bridge Builder", src: pg("bridge-builder"), thumb: "https://static.playgama.com/p-img/pg/bridge-builder/big_preview/f06368cc8ef74b2bbc0ad820a3e48b75?width=448", site: PLAYGAMA, portrait: false },
+    { slug: "geometry-vibes-3d", name: "Geometry Vibes 3D", src: pg("geometry-vibes-3d"), thumb: "https://static.playgama.com/p-img/pg/geometry-vibes-3d/big-preview/e7be47ba3f314b8e8222b723a2cb5a90?width=448", site: PLAYGAMA, portrait: false },
+    { slug: "basket-random", name: "Basket Random", src: pg("basket-random"), thumb: "https://static.playgama.com/p-img/pg/basket-random/big_preview/796d7aa5c7c84741ae37cd1ae3da9c77?width=448", site: PLAYGAMA, portrait: false },
+    { slug: "doodles-alive", name: "Doodles Alive!", src: pg("doodles-alive"), thumb: "https://static.playgama.com/p-img/pg/preview/64ff7fdd1bac46dc96ae5b5714ddb430?width=448", site: PLAYGAMA, portrait: false },
+    { slug: "ants-color-puzzle", name: "Ants: Color Puzzle", src: pg("ants-color-puzzle"), thumb: "https://static.playgama.com/p-img/pg/ants-color-puzzle/big_preview/8ae67da9b983496b9c2a744e4b3775cc?width=448", site: PLAYGAMA, portrait: false },
+    { slug: "the-machinegg", name: "The MachinEGG", src: pg("the-machinegg"), thumb: "https://static.playgama.com/p-img/pg/preview/dbb4502a6808438f91981df948d73467?width=448", site: PLAYGAMA, portrait: false },
 ];
 
 export const partnerPath = (g: PartnerGame): string => `/more/${g.slug}`;
