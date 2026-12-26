@@ -8,7 +8,9 @@ import { initSideMenu } from "../components/menu/side-menu";
 import { initAccountPanel } from "../components/account/account";
 import { initChatPanel } from "../components/chat/chat";
 import { initAppCardPill } from "../components/app-card/app-card";
+import { PARTNER_GAMES, PARTNER_GAMES_LIVE, partnerPath, mountPartnerGame } from "./partner-games";
 import { initLeaderboardPanel } from "../components/leaderboard/leaderboard";
+import { initFeedbackPanel } from "../components/feedback/feedback";
 import { initLeaderboards } from "./leaderboards";
 import { initSocial } from "./social";
 import { initInstallBanner } from "../components/install-banner/install-banner";
@@ -244,6 +246,8 @@ function registerGameRoute(path: string, css: string, builder: GameBuilder): voi
 }
 
 registerRoute("/", () => mountRoute(() => renderHub(app)));
+// Games by other creators (embedded from idev.games).
+if (PARTNER_GAMES_LIVE) for (const g of PARTNER_GAMES) registerRoute(partnerPath(g), () => mountRoute(() => mountPartnerGame(app, g)));
 
 registerGameRoute("/snake", snakeCss, mountSnake);
 registerGameRoute("/matching", matchingCss, mountMatching);
@@ -337,6 +341,7 @@ initAppCardPill();
 initAccountPanel();
 initChatPanel();
 initLeaderboardPanel();
+initFeedbackPanel();
 initInstallBanner();
 initGlobalClickSound();
 initGameDataSync();

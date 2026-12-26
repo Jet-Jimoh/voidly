@@ -10,6 +10,7 @@ import { ChatService, ChatViewer } from '../service/chat.service';
 import { SaveService } from '../service/save.service';
 import { LeaderboardService } from '../service/leaderboard.service';
 import { SocialService, Me } from '../service/social.service';
+import { FeedbackService } from '../service/feedback.service';
 
 import { ApiResponse } from '../../model/shared.model';
 import { UserAuth } from '../../model/auth.model';
@@ -20,7 +21,7 @@ import { Config } from '../config/config';
 @Bootstrap()
 @AllowAnonymous()
 export class APIController extends BaseController {
-	constructor(private authService: AuthService, private userProfileService: UserProfileService, private s3Service: S3Service, private gameDataService: GameDataService, private chatService: ChatService, private saveService: SaveService, private leaderboardService: LeaderboardService, private socialService: SocialService) {
+	constructor(private authService: AuthService, private userProfileService: UserProfileService, private s3Service: S3Service, private gameDataService: GameDataService, private chatService: ChatService, private saveService: SaveService, private leaderboardService: LeaderboardService, private socialService: SocialService, private feedbackService: FeedbackService) {
 		super();
 	}
 
@@ -311,6 +312,29 @@ export class APIController extends BaseController {
 	@Post('chat/mute')
 	async muteChatPoster(req: Request, res: Response) {
 		res.send(await this.chatService.mute(req.body && req.body.id, req.body && req.body.hours, this.chatViewer(req)));
+	}
+
+	// Feedback: anyone can send it; only admins (ADMIN_USERNAMES) can read it.
+	@NoAuth()
+	@Post('feedback')
+	async sendFeedback(req: Request, res: Response) {
+		res.send(await this.feedbackService.send(req.body && req.body.text, req.body && req.body.page, this.chatViewer(req)));
+	}
+
+	@NoAuth()
+	@Get('feedback')
+	async getFeedback(req: Request, res: Response) {
+		res.send(await this.feedbackService.inbox(this.chatViewer(req)));
+	}
+
+	@Post('feedback/mark')
+	async markFeedback(req: Request, res: Response) {
+		res.send(await this.feedbackService.mark(req.body && req.body.id, req.body && req.body.done, this.chatViewer(req)));
+	}
+
+	@Post('feedback/delete')
+	async deleteFeedback(req: Request, res: Response) {
+		res.send(await this.feedbackService.remove(req.body && req.body.id, this.chatViewer(req)));
 	}
 
 	private signedInUser(req: Request): any {

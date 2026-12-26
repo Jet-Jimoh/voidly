@@ -3,6 +3,7 @@ import { HUB_GAMES } from "../../src/games-list";
 import { rankedTileSizes } from "../../shared/game-views";
 import { cachedCounts, fetchGlobalCounts } from "../../src/global-views";
 import { gameTile } from "../game-tile/game-tile";
+import { partnerSection, PARTNER_GAMES_LIVE } from "../../src/partner-games";
 import type { GameViewCounts } from "../../model/game-data.model";
 
 // The app-card (home/menu/settings) normally floats fixed over the corner
@@ -49,6 +50,8 @@ export function renderHub(app: HTMLElement): () => void {
     });
 
     shell.appendChild(grid);
+    // Below Voidly's own games: games by other creators, clearly marked.
+    if (PARTNER_GAMES_LIVE) shell.appendChild(partnerSection(navigate));
     app.appendChild(shell);
 
     applySizes(cachedCounts().counts);
