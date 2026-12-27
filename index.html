@@ -97,26 +97,45 @@
 
     <div id="accountBackdrop" class="menu-backdrop account-backdrop"></div>
 
-    <div id="accountPanel" class="account-panel" aria-hidden="true">
+    <div id="accountPanel" class="account-panel" role="dialog" aria-label="Account" aria-hidden="true">
         <div class="account-panel-header">
-            <h2>Account</h2>
+            <h2 id="accountTitle">Your account</h2>
+            <div id="accountMe" class="account-me menu-hidden">
+                <span id="accountMePicture"></span>
+                <div class="account-me-names">
+                    <b id="accountMeName"></b>
+                    <small id="accountUsernameDisplay"></small>
+                </div>
+            </div>
             <button id="accountClose" class="menu-close" aria-label="Close account">&times;</button>
         </div>
-        <p class="account-hint">Sign in to save your games to your account, put your scores on the leaderboards, and play with friends. Otherwise everything stays on this device.</p>
 
         <form id="accountSignedOut" class="account-form">
-            <input id="accountUsername" class="account-input" type="text" placeholder="Username" autocomplete="username" required>
-            <input id="accountPassword" class="account-input" type="password" placeholder="Password" autocomplete="current-password" required>
-            <p id="accountError" class="account-error menu-hidden"></p>
-            <div class="account-form-actions">
-                <button id="accountSignInBtn" class="panel-btn" type="submit">Sign In</button>
-                <button id="accountSignUpBtn" class="panel-btn" type="button">Create Account</button>
+            <div class="account-tabs" role="tablist" aria-label="Sign in or create an account">
+                <button id="accountModeIn" type="button" role="tab" aria-selected="true">Sign in</button>
+                <button id="accountModeUp" type="button" role="tab" aria-selected="false">Create account</button>
             </div>
+            <p id="accountHint" class="account-hint"></p>
+            <label class="account-field"><span>Username</span>
+                <input id="accountUsername" class="account-input" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" required></label>
+            <label class="account-field"><span>Password</span>
+                <input id="accountPassword" class="account-input" type="password" autocomplete="current-password" required></label>
+            <label class="account-check"><input id="accountShowPassword" type="checkbox"> Show password</label>
+            <p id="accountError" class="account-error menu-hidden" role="alert"></p>
+            <button id="accountSignInBtn" class="account-main-btn" type="submit">Sign in</button>
         </form>
 
         <div id="accountSignedIn" class="account-signed-in menu-hidden">
-            <p>Signed in as <strong id="accountUsernameDisplay"></strong></p>
-            <button id="accountSignOutBtn" class="panel-btn" type="button">Sign Out</button>
+            <div class="account-tabs" role="tablist" aria-label="Account sections">
+                <button id="accountTabFriends" type="button" role="tab" aria-selected="true" aria-controls="accountFriends">Friends <span id="accountTabBadge" class="account-tab-badge menu-hidden"></span></button>
+                <button id="accountTabProfile" type="button" role="tab" aria-selected="false" aria-controls="accountProfile">Profile</button>
+            </div>
+            <div id="accountFriends" class="account-pane" role="tabpanel" aria-labelledby="accountTabFriends"></div>
+            <div id="accountProfile" class="account-pane menu-hidden" role="tabpanel" aria-labelledby="accountTabProfile"></div>
+            <div class="account-foot">
+                <small>Your scores and games are saved to this account.</small>
+                <button id="accountSignOutBtn" type="button">Sign out</button>
+            </div>
         </div>
     </div>
 

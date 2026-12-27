@@ -158,10 +158,7 @@
 .profile-edit {
     display: flex;
     flex-direction: column;
-    gap: 8px;
-    padding-bottom: 12px;
-    margin-bottom: 4px;
-    border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+    gap: 10px;
     text-align: left;
 }
 
@@ -179,29 +176,24 @@
     line-height: 0;
 }
 
-.pe-names {
-    flex: 1;
-    min-width: 0;
-    display: flex;
-    flex-direction: column;
-}
-
-.pe-names b {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
-.pe-names small,
 .pe-field span,
 .pe-msg {
     font-size: 0.75rem;
     color: var(--text-secondary, #a5a3c4);
 }
 
+.pe-change,
 .pe-view {
-    padding: 4px 10px;
-    font-size: 0.8rem;
+    padding: 6px 12px;
+    font-size: 0.85rem;
+    background: var(--bg-panel-alt);
+    color: var(--text-primary);
+    box-shadow: none;
+}
+
+.pe-save {
+    padding: 6px 22px;
+    font-size: 0.9rem;
     box-shadow: none;
 }
 

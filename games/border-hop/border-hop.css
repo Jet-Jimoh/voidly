@@ -1,0 +1,89 @@
+/* Border Hop shares Globe Glow's layout (its stylesheet is loaded first);
+   these are the parts that differ. */
+
+.bh-hearts {
+    color: #fb7185;
+    letter-spacing: 2px;
+    font-size: 1.15rem;
+}
+
+.bh-trip {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-xs);
+    margin-bottom: var(--space-xs);
+    font-weight: bold;
+}
+
+.bh-end {
+    flex: 1 1 0;
+    min-width: 0;
+    padding: 5px 10px;
+    border-radius: 10px;
+    color: #0b1220;
+    text-align: center;
+    line-height: 1.15;
+    overflow-wrap: anywhere;
+}
+
+.bh-from { background: #22c55e; }
+.bh-to { background: #fbbf24; }
+
+.bh-end:empty { visibility: hidden; }
+
+.bh-count {
+    flex: none;
+    font-size: 0.85rem;
+}
+
+/* The globe zooms in past its edge, so give the picture a frame. */
+#globe {
+    border-radius: 14px;
+    background: #071521;
+}
+
+.bh-now {
+    margin: var(--space-xs) 0 0;
+    font-size: 0.95rem;
+    min-height: 1.3em;
+}
+
+.gg-guesses li.bh-row {
+    display: block;
+    cursor: default;
+}
+
+.gg-guesses li.bh-here { background: rgba(34, 211, 238, 0.25); font-weight: bold; }
+.gg-guesses li.bh-hint { background: rgba(251, 191, 36, 0.28); font-weight: bold; }
+
+.gg-guesses li.bh-row.gg-result {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.gg-tip {
+    white-space: normal;
+    width: max-content;
+}
+
+.bh-diff {
+    margin: 0 0 var(--space-xs);
+    font-size: 0.9rem;
+    min-height: 2.6em;
+}
+
+@media (orientation: landscape) and (min-width: 700px) {
+    .gg-board { grid-template-rows: auto auto auto auto auto 1fr; }
+    .bh-trip { grid-column: 1 / -1; }
+    .gg-globe-wrap { grid-row: 3 / span 4; }
+    .bh-now { grid-column: 2; margin-top: 0; margin-bottom: var(--space-xs); }
+}
+
+/* The chosen level, whatever the page's button style. */
+.controls-row .mode-btn.active {
+    background: #fbbf24 !important;
+    color: #0b1220 !important;
+}

@@ -78,4 +78,6 @@ Each new game also needs: an entry in `src/games-list.ts`, a route in `src/main.
 - [x] Orb Merge: squishy orbs that roll off each other instead of sticking. Jigsaw: an unfinished puzzle is kept until you finish it
 - [x] Iron Rails: vacuum train after maglev (1,000 km/h, from 140 regions) and hydrofoil after the fast ferry (130 km/h, from 60 regions), with a goal for each
 - [x] Iron Rails: the map goes round and round sideways, so Alaska and Russia are next to each other and lines can cross between them
+- [x] Border Hop: travel over land between two countries by naming a neighbour each hop; hearts, hints, longer journeys as the run goes on, best score per difficulty, saved on reload
+- [x] Account panel in two tabs (Friends, Profile) with sign out at the bottom, and a clear sign-in / create-account switch when signed out
 - [ ] Gamepad support for action games (not started).

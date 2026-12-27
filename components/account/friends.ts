@@ -5,7 +5,7 @@ import { $ } from "../../src/dom";
 import { isSignedIn, onAuthChange } from "../../src/auth";
 import { answerInvite, checkPulse, currentPulse, friendAction, inviteFriend, listFriends, onSocialChange } from "../../src/social";
 import { ONLINE_GAMES, type FriendView } from "../../model/social.model";
-import { avatarEl, findPlayers, linkToProfile } from "../../src/profile";
+import { avatarEl, findPlayers, linkToProfile, openProfile } from "../../src/profile";
 import type { PlayerTag } from "../../model/profile.model";
 
 export function initFriends(panel: HTMLElement, container: HTMLElement, isOpen: () => boolean): void {
@@ -13,18 +13,16 @@ export function initFriends(panel: HTMLElement, container: HTMLElement, isOpen: 
     const box = document.createElement("div");
     box.className = "friends-box";
     box.innerHTML = `
-        <h3>Friends</h3>
         <div class="invites-list"></div>
         <form class="friend-add" autocomplete="off">
             <div class="friend-find">
-                <input class="account-input" type="text" maxlength="40" placeholder="Friend's name" aria-label="Friend's username or display name" aria-autocomplete="list" role="combobox" aria-expanded="false">
+                <input class="account-input" type="text" maxlength="40" placeholder="Add a friend by name" aria-label="Friend's username or display name" aria-autocomplete="list" role="combobox" aria-expanded="false">
                 <div class="friend-suggest menu-hidden" role="listbox"></div>
             </div>
             <button class="panel-btn" type="submit">Add</button>
         </form>
-        <p class="friend-msg"></p>
-        <div class="friends-list"></div>
-        <p class="friend-msg friends-tip">Pick a game and invite a friend. Your moves show up on their screen straight away. 💬 starts a private chat.</p>`;
+        <p class="friend-msg" role="status"></p>
+        <div class="friends-list"></div>`;
     container.appendChild(box);
     panel.classList.add("social");
     const form = $<HTMLFormElement>(box, ".friend-add");
@@ -34,6 +32,10 @@ export function initFriends(panel: HTMLElement, container: HTMLElement, isOpen: 
     const invites = $<HTMLDivElement>(box, ".invites-list");
     let friends: FriendView[] = [];
     let timer = 0;
+    // The one friend whose extra buttons are showing, and the game last picked for each.
+    let opened: { name: string; what: "play" | "more" } | null = null;
+    const picked = new Map<string, string>();
+    const tabBadge = $<HTMLSpanElement>(document, "#accountTabBadge");
 
     for (const t of ["keydown", "keyup", "keypress"]) input.addEventListener(t, (e) => e.stopPropagation());
 
@@ -113,74 +115,136 @@ export function initFriends(panel: HTMLElement, container: HTMLElement, isOpen: 
         return b;
     }
 
+    function heading(text: string): HTMLHeadingElement {
+        const h = document.createElement("h3");
+        h.textContent = text;
+        return h;
+    }
+
     function renderInvites(): void {
         invites.replaceChildren();
-        for (const inv of currentPulse().invites) {
+        const waiting = currentPulse().invites;
+        if (waiting.length) invites.append(heading("Game invites"));
+        for (const inv of waiting) {
             const row = document.createElement("div");
-            row.className = "friend-row";
+            row.className = "friend-row friend-new";
             const name = document.createElement("span");
             name.className = "friend-name";
             name.textContent = `🎮 ${inv.host}: ${ONLINE_GAMES[inv.game]?.label ?? inv.game}`;
-            row.append(name, button("Join", () => void answerInvite(inv, true)), button("✕", () => void answerInvite(inv, false), true));
+            const no = button("✕", () => void answerInvite(inv, false), true);
+            no.setAttribute("aria-label", `Turn down ${inv.host}'s invite`);
+            row.append(name, button("Join", () => void answerInvite(inv, true)), no);
             invites.append(row);
         }
+    }
+
+    const act = async (action: "request" | "accept" | "remove", name: string): Promise<void> => {
+        const r = await friendAction(action, name);
+        if (r.msg) say(r.msg);
+        await refresh();
+    };
+
+    function friendRow(f: FriendView): HTMLDivElement {
+        const row = document.createElement("div");
+        row.className = `friend-row${f.status === "incoming" ? " friend-new" : ""}`;
+        const names = document.createElement("div");
+        names.className = "friend-names";
+        const name = document.createElement("span");
+        name.className = "friend-name";
+        name.textContent = f.display || f.name;
+        if (f.display && f.display !== f.name) name.title = `@${f.name}`;
+        linkToProfile(name, f.name);
+        names.append(name);
+        const picture = document.createElement("span");
+        picture.className = "friend-picture";
+        picture.append(avatarEl(f, 32));
+        row.append(picture, names);
+        if (f.status === "incoming") {
+            row.append(button("Accept", () => void act("accept", f.name)), button("Decline", () => void act("remove", f.name), true));
+            return row;
+        }
+        if (f.status === "outgoing") {
+            row.append(button("Cancel", () => void act("remove", f.name), true));
+            return row;
+        }
+        const dot = document.createElement("i");
+        dot.className = `friend-dot${f.online ? " on" : ""}`;
+        dot.title = f.online ? "Online now" : "Offline";
+        picture.append(dot);
+
+        const toggle = (what: "play" | "more"): void => {
+            opened = opened?.name === f.name && opened.what === what ? null : { name: f.name, what };
+            renderList();
+        };
+        const isOpened = (what: string): boolean => opened?.name === f.name && opened.what === what;
+        const talk = button("💬", () => document.dispatchEvent(new CustomEvent("voidly-message", { detail: f.name })));
+        talk.title = `Message ${f.name}`;
+        talk.setAttribute("aria-label", `Message ${f.name}`);
+        const play = button("Play", () => toggle("play"));
+        play.setAttribute("aria-label", `Play with ${f.name}`);
+        play.setAttribute("aria-expanded", String(isOpened("play")));
+        const more = button("⋯", () => toggle("more"));
+        more.title = "More";
+        more.setAttribute("aria-label", `More for ${f.name}`);
+        more.setAttribute("aria-expanded", String(isOpened("more")));
+        for (const b of [talk, more]) b.classList.add("friend-quiet");
+        row.append(talk, play, more);
+
+        if (isOpened("play")) {
+            const pick = document.createElement("select");
+            pick.setAttribute("aria-label", `Game to play with ${f.name}`);
+            for (const [id, g] of Object.entries(ONLINE_GAMES)) pick.append(new Option(g.label, id));
+            const last = picked.get(f.name);
+            if (last) pick.value = last;
+            pick.addEventListener("change", () => picked.set(f.name, pick.value));
+            const drawer = document.createElement("div");
+            drawer.className = "friend-drawer";
+            drawer.append(pick, button("Invite", async () => {
+                say(`Inviting ${f.name}…`);
+                const err = await inviteFriend(f.name, pick.value);
+                say(err ?? "");
+            }));
+            row.append(drawer);
+        } else if (isOpened("more")) {
+            const drawer = document.createElement("div");
+            drawer.className = "friend-drawer";
+            const card = button("See profile", () => void openProfile(f.name));
+            card.classList.add("friend-quiet");
+            drawer.append(card, button("Remove friend", () => {
+                if (window.confirm(`Remove ${f.name} from your friends?`)) void act("remove", f.name);
+            }, true));
+            row.append(drawer);
+        }
+        return row;
     }
 
     function renderList(): void {
         list.replaceChildren();
         if (!friends.length) {
             const p = document.createElement("p");
-            p.className = "friend-msg";
-            p.textContent = "No friends yet. Add someone by their username.";
+            p.className = "friend-msg friend-none";
+            p.textContent = "No friends yet. Type someone's name above to send a request. Once they accept, you can play and chat together.";
             list.append(p);
+            return;
         }
-        for (const f of friends) {
-            const row = document.createElement("div");
-            row.className = "friend-row";
-            const dot = document.createElement("span");
-            dot.className = `friend-dot${f.online ? " on" : ""}`;
-            dot.title = f.online ? "Online now" : "Offline";
-            const name = document.createElement("span");
-            name.className = "friend-name";
-            name.textContent = f.display || f.name;
-            if (f.display && f.display !== f.name) name.title = `@${f.name}`;
-            linkToProfile(name, f.name);
-            row.append(avatarEl(f, 26), dot, name);
-            const act = async (action: "request" | "accept" | "remove"): Promise<void> => {
-                const r = await friendAction(action, f.name);
-                if (r.msg) say(r.msg);
-                await refresh();
-            };
-            if (f.status === "incoming") {
-                row.append(button("Accept", () => void act("accept")), button("Decline", () => void act("remove"), true));
-            } else if (f.status === "outgoing") {
-                const tag = document.createElement("span");
-                tag.className = "friend-tag";
-                tag.textContent = "requested";
-                row.append(tag, button("Cancel", () => void act("remove"), true));
-            } else {
-                const pick = document.createElement("select");
-                pick.setAttribute("aria-label", `Game to play with ${f.name}`);
-                for (const [id, g] of Object.entries(ONLINE_GAMES)) pick.append(new Option(g.label, id));
-                const talk = button("💬", () => document.dispatchEvent(new CustomEvent("voidly-message", { detail: f.name })));
-                talk.title = `Message ${f.name}`;
-                talk.setAttribute("aria-label", `Message ${f.name}`);
-                row.append(talk, pick, button("Invite", async () => {
-                    say(`Inviting ${f.name}…`);
-                    const err = await inviteFriend(f.name, pick.value);
-                    say(err ?? "");
-                }), button("✕", () => {
-                    if (window.confirm(`Remove ${f.name} from your friends?`)) void act("remove");
-                }, true));
-            }
-            list.append(row);
-        }
+        const incoming = friends.filter((f) => f.status === "incoming");
+        const outgoing = friends.filter((f) => f.status === "outgoing");
+        const mine = friends.filter((f) => f.status !== "incoming" && f.status !== "outgoing").sort((a, b) => Number(b.online) - Number(a.online));
+        const online = mine.filter((f) => f.online).length;
+        const sections: [string, FriendView[]][] = [
+            ["Friend requests", incoming],
+            [`Friends${online ? ` · ${online} online` : ""}`, mine],
+            ["Waiting for an answer", outgoing],
+        ];
+        for (const [title, people] of sections) if (people.length) list.append(heading(title), ...people.map(friendRow));
     }
 
     async function refresh(): Promise<void> {
         if (!isSignedIn()) return;
         const got = await listFriends();
         if (got) {
+            // Leave the list alone when nothing changed, so an open menu isn't pulled away.
+            if (JSON.stringify(got) === JSON.stringify(friends)) return;
             friends = got;
             renderList();
         } else if (!friends.length) say("Can't reach the server right now. It may be waking up.");
@@ -203,6 +267,8 @@ export function initFriends(panel: HTMLElement, container: HTMLElement, isOpen: 
         const n = p.requests + p.invites.length;
         badge.textContent = n > 9 ? "9+" : String(n);
         badge.classList.toggle("menu-hidden", n === 0 || !isSignedIn());
+        tabBadge.textContent = badge.textContent;
+        tabBadge.classList.toggle("menu-hidden", n === 0);
     }
 
     onSocialChange(() => {
@@ -212,6 +278,7 @@ export function initFriends(panel: HTMLElement, container: HTMLElement, isOpen: 
     });
     onAuthChange(() => {
         friends = [];
+        opened = null;
         say("");
         renderList();
         renderBadge();

@@ -173,6 +173,11 @@
     border-color: var(--accent-purple);
 }
 
+/* The open account panel already lists the invite. */
+body.account-open .finish-toast:has(.toast-actions) {
+    display: none;
+}
+
 .finish-toast .toast-actions {
     display: flex;
     justify-content: center;
@@ -181,24 +186,28 @@
 }
 
 /* Friends, in the account panel */
-.account-panel.social {
-    width: min(92vw, 380px);
-    max-height: 86vh;
-    overflow-y: auto;
-}
-
 .friends-box {
     display: flex;
     flex-direction: column;
-    gap: 6px;
-    margin-top: var(--space-md);
-    padding-top: var(--space-sm);
-    border-top: 2px solid var(--border-soft);
+    gap: 8px;
 }
 
 .friends-box h3 {
-    margin: 0;
-    font-size: 1rem;
+    margin: 6px 0 0;
+    font-size: 0.8rem;
+    color: var(--text-secondary, #a5a3c4);
+}
+
+.invites-list,
+.friends-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.invites-list:empty,
+.friend-msg:empty {
+    display: none;
 }
 
 .friend-add {
@@ -236,9 +245,26 @@
     background: var(--bg-panel-alt);
 }
 
+.friend-new {
+    outline: 2px solid var(--accent-purple);
+    outline-offset: -2px;
+}
+
+.friend-picture {
+    position: relative;
+    flex: none;
+    line-height: 0;
+}
+
+.friend-names {
+    flex: 1 1 80px;
+    min-width: 0;
+    display: flex;
+}
+
 .friend-name {
-    flex: 1 1 90px;
-    min-width: 70px;
+    flex: 0 1 auto;
+    min-width: 0;
     text-align: left;
     font-weight: bold;
     overflow: hidden;
@@ -246,38 +272,56 @@
     white-space: nowrap;
 }
 
+.invites-list .friend-name {
+    flex: 1;
+}
+
 .friend-dot {
-    width: 8px;
-    height: 8px;
+    position: absolute;
+    right: -2px;
+    bottom: -1px;
+    width: 10px;
+    height: 10px;
+    border: 2px solid var(--bg-panel-alt);
     border-radius: 50%;
     background: #6b7280;
-    flex: none;
 }
 
 .friend-dot.on {
     background: #22c55e;
 }
 
+/* The line that opens under a friend: pick a game, or more choices. */
+.friend-drawer {
+    flex: 1 0 100%;
+    display: flex;
+    gap: 6px;
+}
+
+.friend-drawer select {
+    flex: 1;
+    min-width: 0;
+}
+
 .friend-row button,
 .friend-row select {
     width: auto;
     margin: 0;
-    padding: 3px 8px;
-    font-size: 0.75rem;
+    padding: 5px 10px;
+    font-size: 0.8rem;
     box-shadow: none;
 }
 
+.friend-row .friend-quiet {
+    background: var(--bg-panel);
+    color: var(--text-primary);
+}
+
 .friend-row select {
-    max-width: 150px;
     border-radius: 8px;
     background: var(--bg-panel);
     color: var(--text-primary);
     border: 1px solid var(--border-soft);
-}
-
-.friend-tag {
-    font-size: 0.72rem;
-    opacity: 0.7;
 }
 
 /* The bar shown above an online game */

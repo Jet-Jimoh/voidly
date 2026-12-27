@@ -64,6 +64,7 @@ export const GAMES: GameEntry[] = [
     { path: "/zoo-keeper", label: "Zoo Keeper", size: "lg", tags: "manage animals build career" },
     { path: "/world-guesser", label: "World Guesser", size: "md", tags: "quiz map geography word puzzle" },
     { path: "/globe-glow", label: "Globe Glow", size: "md", tags: "quiz map geography globe 3d puzzle" },
+    { path: "/border-hop", label: "Border Hop", size: "md", tags: "quiz map geography country countries neighbours globe travel word puzzle" },
     { path: "/harbour-master", label: "Harbour Master", size: "lg", tags: "manage boats strategy career" },
     { path: "/snowboard-down", label: "Snowboard Down", size: "md", tags: "winter sport skill score arcade" },
     { path: "/paper-plane", label: "Paper Plane", size: "md", tags: "flying physics skill score" },

@@ -69,6 +69,7 @@ const LOOKS: Record<string, Look> = {
     "zoo-keeper": ["cosy", "#d9f2c4", "#f2e2b8", "dots", "#fffbef", "#3f9a3a", "#e8a33a", "#7a5230"],
     "world-guesser": ["steel", "#1d4e6e", "#0d2236", "grid", "#13283a", "#5fc4f0", "#7ed98a", "#ef5a3c"],
     "globe-glow": ["neon", "#141a4a", "#05060f", "stars", "#0f1433", "#6fa8ff", "#ffb347", "#ff5a4f"],
+    "border-hop": ["steel", "#0f4c5c", "#071521", "grid", "#0f2a38", "#22d3ee", "#fbbf24", "#fb7185"],
     "flop-hoops": ["toy", "#ffcf8f", "#9fd3ff", "", "#fffaf2", "#2563eb", "#ea580c", "#7c2d12"],
     "ball-blast": ["toy", "#2f2a72", "#e8688f", "", "#201c52", "#ffcf3f", "#6be0ff", "#ff5470"],
 

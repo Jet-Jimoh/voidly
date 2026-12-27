@@ -36,6 +36,7 @@ const GAMES_WITH_PROGRESS: Record<string, string[]> = {
     "/pong": ["pong"],
     "/world-guesser": ["world-guesser"],
     "/globe-glow": ["globe-glow"],
+    "/border-hop": ["border-hop"],
     "/pool": ["pool"],
     "/jigsaw": ["jigsaw"],
     "/reversi": ["reversi"],
