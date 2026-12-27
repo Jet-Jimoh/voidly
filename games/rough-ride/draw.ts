@@ -19,6 +19,7 @@ const THEMES: Record<WorldId, Theme> = {
     canyon: { sky: ["#f97345", "#ffd9a0"], sun: "#fff0c2", far: "#d9794f", near: "#b4502f", soil: ["#c1653a", "#5e2417"], top: "#eda25a", edge: "#b96a33", decor: "#4d8a4a", decor2: "#3a6b3a" },
     frost: { sky: ["#4f74c9", "#d6ecff"], sun: "#ffffff", far: "#a9c4e8", near: "#7f9fcf", soil: ["#6f84a8", "#34435f"], top: "#f4faff", edge: "#b7cfe8", decor: "#2f6b62", decor2: "#59432f" },
     works: { sky: ["#2b2f45", "#8a6a5c"], sun: "#ffb26b", far: "#4a4658", near: "#35334a", soil: ["#555a6e", "#262a38"], top: "#f0b429", edge: "#3b3f50", decor: "#6b7188", decor2: "#f0b429" },
+    jungle: { sky: ["#1f9e7a", "#d9f7a8"], sun: "#fff7c2", far: "#3f8f5a", near: "#2b6b40", soil: ["#7a4e2d", "#3b2414"], top: "#4ade80", edge: "#15803d", decor: "#16a34a", decor2: "#7c4a1e" },
     void: { sky: ["#0b0724", "#4c1d95"], sun: "#f0abfc", far: "#2a1663", near: "#1d0f4a", soil: ["#34206e", "#120a30"], top: "#22d3ee", edge: "#8b5cf6", decor: "#ec4899", decor2: "#22d3ee" },
 };
 
@@ -419,6 +420,27 @@ function drawDecor(ctx: Ctx, world: WorldId, th: Theme, x: number, y: number, se
             ctx.globalAlpha = 0.14;
             poly(ctx, [[0.5, 2.4], [0.8, 2.4], [1.7, 0], [-0.4, 0]]);
             ctx.fill();
+            break;
+        case "jungle":
+            if (hash(seed + 3) > 0.4) {
+                // Palm: a leaning trunk and a crown of fronds.
+                ctx.strokeStyle = th.decor2;
+                ctx.lineWidth = 0.26;
+                ctx.lineCap = "round";
+                ctx.beginPath(); ctx.moveTo(0, 0); ctx.quadraticCurveTo(0.15, 1.4, 0.45, 2.6); ctx.stroke();
+                ctx.fillStyle = th.decor;
+                for (let k = 0; k < 5; k++) {
+                    const a = -0.4 + k * 0.85;
+                    ctx.beginPath();
+                    ctx.ellipse(0.45 + Math.cos(a) * 0.6, 2.6 + Math.sin(a) * 0.25 - 0.1, 0.75, 0.2, a * 0.6, 0, 7);
+                    ctx.fill();
+                }
+            } else {
+                // Big leafy fern.
+                for (const [a, c] of [[-0.9, "#15803d"], [-0.3, th.decor], [0.3, "#22c55e"], [0.9, th.decor]] as [number, string][]) {
+                    ctx.save(); ctx.rotate(a); ctx.beginPath(); ctx.ellipse(0, 0.6, 0.22, 0.7, 0, 0, 7); ctx.fillStyle = c; ctx.fill(); ctx.restore();
+                }
+            }
             break;
         case "void":
             ctx.globalAlpha = 0.8;

@@ -82,6 +82,7 @@ canvas#gameCanvas {
 .level-btn.world-frost { --tint: #60a5fa; }
 .level-btn.world-works { --tint: #94a3b8; }
 .level-btn.world-void { --tint: #c026d3; }
+.level-btn.world-jungle { --tint: #22c55e; }
 
 .level-btn.active {
     outline: 3px solid #fff;

@@ -1,9 +1,9 @@
 import type { CarId } from "./cars";
 import { Track } from "./track";
 
-export type WorldId = "meadow" | "canyon" | "frost" | "works" | "void";
+export type WorldId = "meadow" | "canyon" | "frost" | "works" | "void" | "jungle";
 export const WORLD_NAMES: Record<WorldId, string> = {
-    meadow: "Green Hills", canyon: "Red Canyon", frost: "Frost Peak", works: "Iron Works", void: "The Void",
+    meadow: "Green Hills", canyon: "Red Canyon", frost: "Frost Peak", works: "Iron Works", void: "The Void", jungle: "Jungle Run",
 };
 
 export interface Level {
@@ -252,6 +252,54 @@ export const LEVELS: Level[] = [
             ball(t, 1).flat(10).kick(7, 1.8).arc(8, 1.4).gap(8, -0.3).land(9, -1.8);
             logPit(t.flat(6), 7).flat(6).spring(11).arc(8, 4.4).gap(8, 0).flat(11).lift(12, 4, 7).flat(8);
             return mill(t, 1, 0.9).flat(8).boxes(1, 1, "tnt").flat(12).kick(7, 2).arc(10, 1.8).gap(10, -1).land(12, -4);
+        },
+    },
+    {
+        name: "Vine Valley", world: "jungle", par: 20, tip: "Welcome to the jungle. Rope bridges and fallen logs ahead.",
+        build: (t) => logPit(t.hills(2, 12, 1.6).flat(4).bridge(14).flat(6), 8).flat(5).curve(9, 2.6).flat(3).bridge(16, -1).flat(6).hills(2, 10, 1.4).kick(6, 1.5).arc(8, 1.3).gap(8, -0.6).land(9, -2).flat(4),
+    },
+    {
+        name: "Monkey Business", world: "jungle", par: 21, tip: "Seesaws over the swamp. Wait for each one to tip.",
+        build: (t) => t.flat(4).seesaw(9).flat(6).bridge(11).flat(4).seesaw(10, 0.5).flat(5).hills(1, 10, 1.6).seesaw(9).flat(3).seesaw(10, -0.5).flat(6).bumps(3, 4, 0.5).bridge(13).flat(4),
+    },
+    {
+        name: "Temple Steps", world: "jungle", par: 19, car: "tank", tip: "Special car: the tank. Up the temple steps and through the crates.",
+        build: (t) => t.flat(4).steps(5, 2.4, 0.55).flat(3).boxes(2, 3).flat(8).steps(4, 2.2, 0.6).flat(4).curve(10, -4).boxes(3, 2).flat(9),
+    },
+    {
+        name: "River Ferry", world: "jungle", par: 30, tip: "Stop on each raft and it carries you over the river.",
+        build: (t) => logPit(t.flat(5).lift(13, 0, 7, 3).flat(7), 8).flat(6).lift(16, 0.5, 7, 3.4).flat(8).hills(1, 10, 1.2).flat(6).lift(12, 0, 7, 3).flat(6),
+    },
+    {
+        name: "Idol Run", world: "jungle", par: 18, tip: "You took the idol. Now drive!",
+        build: (t) => {
+            t.add({ t: "ball", x: -7, y: 4, r: 2.2, kind: "boulder", trigger: 2.5 });
+            return t.curve(16, -5).bumps(3, 5, 0.4).curve(12, -4).flat(3).crumble(7).flat(4).curve(14, -5).kick(7, 1.6).arc(8, 1.3).gap(8, -0.8).land(9, -2.4).curve(12, -4).bridge(12, -0.5).flat(6).curve(10, -3);
+        },
+    },
+    {
+        name: "Bounce Jungle", world: "jungle", par: 21, tip: "Mushroom springs! Keep the nose level in the air.",
+        build: (t) => t.flat(5).spring(11).arc(8, 3).gap(8, 0.5).flat(12).hills(1, 10, 1.4).spring(12).arc(9, 3.6).gap(9, 1.5).flat(13).curve(9, -2.4).spring(11).arc(8, 3).gap(8, -0.5).flat(10).bridge(12).flat(4),
+    },
+    {
+        name: "Jungle Express", world: "jungle", par: 22, car: "bus", tip: "Special car: the bus. The bridges come down for you, so don't rush.",
+        build: (t) => t.hills(2, 14, 1.3).flat(6).drawbridge(10).flat(8).bridge(13).flat(6).curve(10, 2.2).flat(4).drawbridge(11, 0.4).flat(6).bumps(3, 5, 0.3).flat(4).curve(10, -2.6),
+    },
+    {
+        name: "Ruins Rumble", world: "jungle", par: 22, car: "monster", tip: "Special car: the monster truck. Old ruins, red crates. Smash on through.",
+        build: (t) => t.boxes(2, 3).flat(10).boxes(2, 1, "junk", 2.8, 1).flat(14).boxes(1, 1, "tnt").flat(12).curve(8, 2.5).steps(3, 3.4, 0.7).flat(3).boxes(3, 3, "crate", 0.8, 0.8, 3).flat(10).kick(6, 1.6).boxes(2, 1, "junk", 2.8, 1, 7).gap(5, -4).flat(18).boxes(1, 2, "tnt").flat(12),
+    },
+    {
+        name: "Canopy Jets", world: "jungle", par: 20, car: "rocket", tip: "Special car: the rocket. Fly over the treetops. Save some jet!",
+        build: (t) => t.flat(12).kick(9, 2.6).arc(20, 4, 5).gap(20, 0).land(10, -2).flat(10).boost(4).loop(4.4).flat(8).boost(4).flat(4).kick(9, 2.4).arc(15, 3.4, 5).gap(15, -0.5).land(18, -1.5).flat(12).kick(8, 2.2).arc(18, 4, 5, -2).gap(18, -2).land(12, -2.5),
+    },
+    {
+        name: "Lost Temple", world: "jungle", par: 40, tip: "The final run. Everything the jungle has.",
+        build: (t) => {
+            t.flat(4).bridge(12).flat(6).seesaw(9).flat(5).steps(3, 2.6, 0.5).flat(4).boxes(2, 3).flat(10);
+            logPit(t, 8).flat(6).spring(11).arc(8, 3).gap(8, 0.5).flat(12).lift(13, 0, 7, 3).flat(9);
+            ball(t, 1).flat(9).crumble(7).flat(5).boost(5).loop(4.2).flat(8).bridge(10).flat(6);
+            return t.flat(12).curve(14, -2.5).flat(4);
         },
     },
 ];

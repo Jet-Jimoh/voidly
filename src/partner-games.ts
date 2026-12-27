@@ -62,6 +62,7 @@ export const PARTNER_GAMES: PartnerGame[] = [
     { slug: "trench-tycoon", name: "Trench Tycoon", src: pg("trench-tycoon-toy-army-defense"), thumb: "https://static.playgama.com/p-img/pg/trench-tycoon-toy-army-defense/big_preview/10b62995aabb470294005875dfabd5ee?width=448", site: PLAYGAMA, portrait: false },
     { slug: "click-click-clicker", name: "Click Click Clicker", src: pg("click-click-clicker-playgama"), thumb: "https://static.playgama.com/p-img/pg/preview/4083c58da2634ef3b3527985a4f29c82?width=448", site: PLAYGAMA, portrait: false },
     { slug: "ragdoll-soccer", name: "Ragdoll Soccer", src: pg("ragdoll-soccer"), thumb: "https://static.playgama.com/p-img/pg/preview/2dd0a34fe0324e53b5448ad109d38e5b?width=448", site: PLAYGAMA, portrait: false },
+    { slug: "robby-escape-the-rooms", name: "Robby: Escape The Rooms", src: pg("robby-escape-the-rooms"), thumb: "https://static.playgama.com/p-img/pg/robby-escape-the-rooms/big-preview/72b8ee8a068b4ffbbc9311d12beaa239_og.jpg", site: PLAYGAMA, portrait: false },
 ];
 
 export const partnerPath = (g: PartnerGame): string => `/more/${g.slug}`;
