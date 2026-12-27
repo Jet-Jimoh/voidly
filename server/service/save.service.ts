@@ -3,7 +3,7 @@ import { BaseService, ApiResponse } from './base.service';
 import { AppService } from './app.service';
 import { SaveRepository } from '../repository/save.repository';
 import { GameDataRepository } from '../repository/game-data.repository';
-import { SaveEntries, SaveEntry, isSaveKey, pickEntry, SAVE_MAX_BYTES } from '../../model/save.model';
+import { SaveEntries, SaveEntry, isSaveKey, pickEntry, ACHIEVEMENT_KEY, SAVE_MAX_BYTES } from '../../model/save.model';
 import { authid } from '../../model/id.model';
 
 // Deleted items are remembered this long so a device that was offline
@@ -50,6 +50,17 @@ export class SaveService extends BaseService {
 
     async get(authOid: authid): Promise<ApiResponse<{ entries: SaveEntries; now: number }>> {
         return new ApiResponse(true, { entries: await this.load(authOid), now: Date.now() });
+    }
+
+    /** Ids of the achievements in someone's save, newest first (for their profile card). */
+    async achievements(authOid: authid): Promise<string[]> {
+        const entries = await this.load(authOid);
+        return Object.entries(entries)
+            .filter(([key, e]) => key.startsWith(ACHIEVEMENT_KEY) && e && typeof e.v === 'string')
+            .sort(([, a], [, b]) => (Number(b.v) || 0) - (Number(a.v) || 0))
+            .map(([key]) => key.slice(ACHIEVEMENT_KEY.length))
+            .filter((id) => /^[a-z0-9-]{1,40}$/.test(id))
+            .slice(0, 200);
     }
 
     /** Merges a device's changed items into the account, item by item. */

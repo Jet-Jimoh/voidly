@@ -7,6 +7,7 @@ import { isSignedIn } from "./auth";
 import { friendAction, openGame } from "./social";
 import { formatPlayTime } from "./completion";
 import { gameLabel } from "./leaderboards";
+import { ACHIEVEMENTS, achievementById, myAchievements } from "./achievements";
 import { AVATARS, AVATAR_COLORS, type PlayerProfile, type PlayerTag, type PublicProfile } from "../model/profile.model";
 
 export async function loadMyProfile(): Promise<PlayerProfile | null> {
@@ -120,6 +121,22 @@ export async function openProfile(username: string): Promise<void> {
         go.addEventListener("click", () => { close(); openGame(p.favorite); });
         fav.append("Favourite game: ", go);
         card.append(fav);
+    }
+    // Your own come from this device, so one you've just earned is there already.
+    const badges = (p.link === "you" ? myAchievements() : p.achievements ?? []).flatMap((id) => achievementById(id) ?? []);
+    if (badges.length) {
+        const SHOWN = 8;
+        card.append(el("h3", "profile-sub", `Achievements · ${badges.length} of ${ACHIEVEMENTS.length}`));
+        const row = el("div", "profile-badges");
+        for (const a of badges.slice(0, badges.length > SHOWN ? SHOWN - 1 : SHOWN)) {
+            const b = el("span", "profile-badge", a.icon);
+            b.title = `${a.name}: ${a.about}`;
+            b.setAttribute("role", "img");
+            b.setAttribute("aria-label", b.title);
+            row.append(b);
+        }
+        if (badges.length > SHOWN) row.append(el("span", "profile-badge more", `+${badges.length - SHOWN + 1}`));
+        card.append(row);
     }
     if (p.finishes.length) {
         card.append(el("h3", "profile-sub", "Fastest finishes"));

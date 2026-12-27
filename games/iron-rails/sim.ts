@@ -14,6 +14,8 @@ export interface Line {
     a: string;
     b: string;
     lvl: number;
+    /** A ship across the sea instead of track. */
+    ferry?: boolean;
 }
 
 export interface Save {
@@ -37,7 +39,22 @@ export const LEVELS = [
     { name: "Double track", cap: 16, speed: 120, perKm: 900, regions: 1 },
     { name: "Electric", cap: 40, speed: 180, perKm: 2600, regions: 15 },
     { name: "High-speed", cap: 100, speed: 300, perKm: 8000, regions: 40 },
+    { name: "Maglev", cap: 260, speed: 500, perKm: 26000, regions: 80 },
 ];
+/** Ferries: cheap over water and able to go far, but slow and small. */
+export const FERRIES = [
+    { name: "", cap: 0, speed: 0, perKm: 0, regions: 0 },
+    { name: "Ferry", cap: 5, speed: 40, perKm: 150, regions: 0 },
+    { name: "Big ferry", cap: 14, speed: 50, perKm: 500, regions: 3 },
+    { name: "Fast ferry", cap: 35, speed: 80, perKm: 1500, regions: 20 },
+];
+const FERRY_PORTS = 30_000;
+/** Reaches even the loneliest islands (Hawaii is 4,000 km out). */
+const MAX_FERRY_KM = 4300;
+/** How far a city can be from the water and still have a port. */
+const PORT_KM = 90;
+/** Hours lost getting on and off: at a station, and at a port. */
+const STOP_H = 0.15, PORT_H = 0.8;
 /** Bridges and tunnels cost this many times more per km. */
 const WATER_COST = 5;
 const MAX_LAND_KM = 750;
@@ -55,10 +72,16 @@ export function newSave(): Save {
     return { v: 2, cash: START_CASH, earned: 0, played: 0, last: Date.now(), rate: 0, open: [], lines: [], grow: {}, goals: [] };
 }
 
+/** What a line is now. */
+export const spec = (e: { lvl: number; ferry?: boolean }): (typeof LEVELS)[number] => (e.ferry ? FERRIES : LEVELS)[e.lvl];
+/** What it can be upgraded to, if anything. */
+export const nextSpec = (e: { lvl: number; ferry?: boolean }): (typeof LEVELS)[number] | undefined => (e.ferry ? FERRIES : LEVELS)[e.lvl + 1];
+
 interface Edge {
     a: number;
     b: number;
     lvl: number;
+    ferry: boolean;
     km: number;
     water: number;
     line: Line;
@@ -83,6 +106,34 @@ export interface Check {
     cost: number;
 }
 
+// A small heap: the soonest arrival is always on top.
+function pushTrip(q: [number, number][], v: [number, number]): void {
+    let k = q.length;
+    q.push(v);
+    while (k > 0) {
+        const up = (k - 1) >> 1;
+        if (q[up][0] <= v[0]) break;
+        q[k] = q[up];
+        k = up;
+    }
+    q[k] = v;
+}
+function popSoonest(q: [number, number][]): [number, number] {
+    const top = q[0], v = q.pop()!;
+    if (!q.length) return top;
+    let k = 0;
+    for (;;) {
+        let kid = k * 2 + 1;
+        if (kid >= q.length) break;
+        if (kid + 1 < q.length && q[kid + 1][0] < q[kid][0]) kid++;
+        if (q[kid][0] >= v[0]) break;
+        q[k] = q[kid];
+        k = kid;
+    }
+    q[k] = v;
+    return top;
+}
+
 export class Railway {
     edges: Edge[] = [];
     pairs: Pair[] = [];
@@ -93,6 +144,8 @@ export class Railway {
     cityServed: number[] = [];
     income = 0;
     private regrow = 0;
+    /** Length and water of lines already measured (they never change). */
+    private sizes = new Map<number, Check>();
 
     constructor(readonly world: World, readonly save: Save) {
         this.rebuild();
@@ -106,8 +159,10 @@ export class Railway {
         for (const line of this.save.lines) {
             const a = w.city.get(line.a), b = w.city.get(line.b);
             if (a === undefined || b === undefined) continue;
-            const c = this.check(a, b, true);
-            const e: Edge = { a, b, lvl: line.lvl, km: c.km, water: c.water, line, load: 0 };
+            const key = a * w.cities.length + b;
+            const c = this.sizes.get(key) ?? this.check(a, b, true);
+            this.sizes.set(key, c);
+            const e: Edge = { a, b, lvl: line.lvl, ferry: !!line.ferry, km: c.km, water: c.water, line, load: 0 };
             this.at[a].push(this.edges.length);
             this.at[b].push(this.edges.length);
             this.edges.push(e);
@@ -130,23 +185,28 @@ export class Railway {
             const reached: number[] = [];
             const queue: [number, number][] = [[0, s]];
             while (queue.length) {
-                let bi = 0;
-                for (let k = 1; k < queue.length; k++) if (queue[k][0] < queue[bi][0]) bi = k;
-                const [t, c] = queue[bi];
-                queue[bi] = queue[queue.length - 1];
-                queue.pop();
+                const [t, c] = popSoonest(queue);
                 if (t > time[c]) continue;
                 reached.push(c);
                 for (const ei of this.at[c]) {
                     const e = this.edges[ei];
                     const o = e.a === c ? e.b : e.a;
-                    const nt = t + e.km / LEVELS[e.lvl].speed + 0.15; // a stop at every station
-                    if (nt < time[o]) { time[o] = nt; via[o] = ei; queue.push([nt, o]); }
+                    const nt = t + e.km / spec(e).speed + (e.ferry ? PORT_H : STOP_H);
+                    if (nt < time[o]) { time[o] = nt; via[o] = ei; pushTrip(queue, [nt, o]); }
                 }
             }
-            const options = reached.filter((c) => c !== s).map((c) => ({ c, base: 1 / (1 + time[c] / 3), score: SIZE_WEIGHT[w.cities[c].size] / (1 + time[c] / 3) }));
-            options.sort((p, q) => q.score - p.score);
-            for (const o of options.slice(0, PAIRS_PER_CITY)) {
+            // The best few places to go from here, best first.
+            const options: { c: number; base: number; score: number }[] = [];
+            for (const c of reached) {
+                if (c === s) continue;
+                const base = 1 / (1 + time[c] / 3), score = SIZE_WEIGHT[w.cities[c].size] * base;
+                if (options.length === PAIRS_PER_CITY && score <= options[PAIRS_PER_CITY - 1].score) continue;
+                let k = options.length;
+                while (k > 0 && options[k - 1].score < score) k--;
+                options.splice(k, 0, { c, base, score });
+                if (options.length > PAIRS_PER_CITY) options.pop();
+            }
+            for (const o of options) {
                 const key = Math.min(s, o.c) * n + Math.max(s, o.c);
                 if (seen.has(key)) continue;
                 seen.add(key);
@@ -179,7 +239,7 @@ export class Railway {
             let served = 1;
             for (const ei of p.edges) {
                 const e = this.edges[ei];
-                served = Math.min(served, LEVELS[e.lvl].cap / Math.max(e.load, 1e-9));
+                served = Math.min(served, spec(e).cap / Math.max(e.load, 1e-9));
             }
             p.served = Math.min(1, served);
             income += p.d * p.served * p.fare;
@@ -229,11 +289,34 @@ export class Railway {
         const cost = Math.round(LEVELS[1].perKm * ((dist - water) + water * WATER_COST));
         if (existing) return { ok: true, why: "", km: dist, water, cost };
         if (!this.open.has(ca.region) || !this.open.has(cb.region)) return fail(`Unlock ${w.regions[this.open.has(ca.region) ? cb.region : ca.region].name} first.`, dist, water);
-        if (this.lineBetween(a, b) >= 0) return fail("There's already a line here.", dist, water);
+        // A bridge can take over from a ferry.
+        const had = this.lineBetween(a, b);
+        if (had >= 0 && !this.edges[had].ferry) return fail("There's already a line here.", dist, water);
         if (blocked >= 0) return fail(`It would cross ${w.regions[blocked].name}. Unlock it first.`, dist, water);
         if (dist - water > MAX_LAND_KM) return fail("Too far for one line. Go through a city on the way.", dist, water);
-        if (water > MAX_WATER_KM) return fail("Too much open sea for a bridge.", dist, water);
+        if (water > MAX_WATER_KM) return fail("Too much open sea for a bridge. Try a ferry between two ports.", dist, water);
         return { ok: true, why: "", km: dist, water, cost };
+    }
+
+    /** Can a ferry sail from a to b? Both need the sea close by, in each other's direction; ships go round any islands between. */
+    checkFerry(a: number, b: number): Check {
+        const w = this.world, ca = w.cities[a], cb = w.cities[b], dist = cityKm(w, a, b);
+        const fail = (why: string): Check => ({ ok: false, why, km: dist, water: 0, cost: 0 });
+        if (a === b) return fail("Pick a different city.");
+        const steps = Math.max(4, Math.ceil(Math.hypot(cb.x - ca.x, cb.y - ca.y) / 3));
+        let wet = 0, first = -1, last = -1;
+        for (let k = 0; k <= steps; k++) {
+            if (regionAt(w, ca.x + ((cb.x - ca.x) * k) / steps, ca.y + ((cb.y - ca.y) * k) / steps) >= 0) continue;
+            wet++;
+            if (first < 0) first = k;
+            last = k;
+        }
+        const kmPer = dist / steps, water = Math.round(Math.min(dist, wet * kmPer));
+        if (first < 0 || first * kmPer > PORT_KM || (steps - last) * kmPer > PORT_KM || wet < steps * 0.4) return fail("Ferries need open water between two cities by the sea.");
+        if (!this.open.has(ca.region) || !this.open.has(cb.region)) return fail(`Unlock ${w.regions[this.open.has(ca.region) ? cb.region : ca.region].name} first.`);
+        if (this.lineBetween(a, b) >= 0) return fail("There's already a line here.");
+        if (dist > MAX_FERRY_KM) return fail("Too far for a ferry.");
+        return { ok: true, why: "", km: dist, water, cost: Math.round(FERRY_PORTS + FERRIES[1].perKm * dist) };
     }
 
     lineBetween(a: number, b: number): number {
@@ -244,30 +327,33 @@ export class Railway {
         return -1;
     }
 
-    build(a: number, b: number): boolean {
-        const c = this.check(a, b);
+    build(a: number, b: number, ferry = false): boolean {
+        const c = ferry ? this.checkFerry(a, b) : this.check(a, b);
         if (!c.ok || this.save.cash < c.cost) return false;
         this.save.cash -= c.cost;
-        this.save.lines.push({ a: this.world.cities[a].id, b: this.world.cities[b].id, lvl: 1 });
+        const had = this.lineBetween(a, b); // a ferry the new bridge replaces
+        if (had >= 0) this.save.lines = this.save.lines.filter((l) => l !== this.edges[had].line);
+        this.save.lines.push({ a: this.world.cities[a].id, b: this.world.cities[b].id, lvl: 1, ...(ferry ? { ferry: true } : {}) });
         this.rebuild();
         return true;
     }
 
     upgradeCost(ei: number): number {
         const e = this.edges[ei];
-        const next = LEVELS[e.lvl + 1];
+        const next = nextSpec(e);
         if (!next) return Infinity;
+        if (e.ferry) return Math.round(FERRY_PORTS + next.perKm * e.km);
         return Math.round(next.perKm * ((e.km - e.water) + e.water * WATER_COST));
     }
 
-    /** Regions you need before a level can be built. */
-    levelLocked(lvl: number): boolean {
-        return this.save.open.length < (LEVELS[lvl]?.regions ?? Infinity);
+    /** Are there too few regions open for a line's next upgrade? */
+    nextLocked(ei: number): boolean {
+        return this.save.open.length < (nextSpec(this.edges[ei])?.regions ?? Infinity);
     }
 
     upgrade(ei: number): boolean {
         const e = this.edges[ei], cost = this.upgradeCost(ei);
-        if (!LEVELS[e.lvl + 1] || this.levelLocked(e.lvl + 1) || this.save.cash < cost) return false;
+        if (!nextSpec(e) || this.nextLocked(ei) || this.save.cash < cost) return false;
         this.save.cash -= cost;
         e.line.lvl++;
         this.rebuild();

@@ -36,6 +36,8 @@ export interface PublicProfile extends PlayerProfile {
     finishes: { game: string; secs: number }[];
     /** How many leaderboards they're on. */
     boards: number;
+    /** Ids of the achievements they've earned, newest first (missing from older servers). */
+    achievements?: string[];
     /** How you and they are linked. */
     link: "you" | "friends" | "incoming" | "outgoing" | "none" | "signed-out";
 }

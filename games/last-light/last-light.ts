@@ -9,13 +9,15 @@ import { loadGame } from "../../shared/saved-game";
 import { createPause } from "../../shared/pause";
 import { texture } from "../../shared/realism";
 import { markComplete } from "../../src/completion";
+import { HEROES, heroStats, updateHeroStats, type HeroDef, type HeroId, type WeaponId } from "./heroes";
 
 // Survive the night: a lantern-bearer in an endless dark field. You only
 // move; your weapons fire on their own. Monsters pour in from every side,
 // more and tougher each minute. Collect their crystals to level up and pick
 // one of three upgrades (new weapons or boosts). Elites drop chests, a boss
 // arrives at 3:20, and the Hollow King at 6:40; beat it to see the dawn.
-// Gold you pick up buys permanent upgrades between runs.
+// Gold you pick up buys permanent upgrades between runs, and there are six
+// heroes to earn (heroes.ts), each with their own starting weapon.
 
 // Flexible view: reshaped to fit the screen (see FlexShape).
 let CANVAS_W = 800;
@@ -31,7 +33,6 @@ const MAX_ENEMIES = 260;
 const GAME_ID = "last-light";
 const BEST_KEY = "last-light:best-seconds";
 
-type WeaponId = "bolt" | "orbit" | "nova" | "chain" | "frost" | "fire";
 type PassiveId = "boots" | "heart" | "magnet" | "haste" | "might" | "area";
 
 interface WeaponDef { id: WeaponId; name: string; icon: string; desc: (l: number) => string }
@@ -42,7 +43,11 @@ const WEAPONS: WeaponDef[] = [
     { id: "orbit", name: "Orbit Blades", icon: "◈", desc: (l) => `${1 + l} blades circle you` },
     { id: "nova", name: "Nova Pulse", icon: "◎", desc: (l) => `A blast around you every ${(2.5 - l * 0.25).toFixed(1)}s` },
     { id: "chain", name: "Chain Spark", icon: "ϟ", desc: (l) => `Lightning jumps between ${2 + l} foes` },
-    { id: "frost", name: "Frost Shards", icon: "❄", desc: (l) => `${2 + l} shards fanned ahead; they slow` },
+    { id: "frost", name: "Frost Shards", icon: "❄", desc: (l) => `${2 + l} shards fanned at the nearest foe; they slow` },
+    { id: "star", name: "Falling Stars", icon: "☄", desc: (l) => `${1 + Math.floor(l / 2)} star(s) crash down on nearby foes` },
+    { id: "glaive", name: "Moon Glaive", icon: "☾", desc: (l) => `${l >= 4 ? "Two blades fly" : "A blade flies"} out, cutting through all, and back` },
+    { id: "wisp", name: "Spirit Wisps", icon: "❂", desc: (l) => `${1 + Math.floor((l + 1) / 2)} wisp(s) chase foes down` },
+    { id: "rune", name: "Rune Traps", icon: "✧", desc: (l) => `Leave traps that blow up under foes, every ${((100 - l * 10) / 60).toFixed(1)}s` },
     { id: "fire", name: "Ember Trail", icon: "♨", desc: (l) => `You leave burning ground (${(1.2 + l * 0.4).toFixed(1)}s)` },
 ];
 const PASSIVES: PassiveDef[] = [
@@ -85,9 +90,15 @@ interface Enemy {
     orbitHit: number; // blades can't hit the same foe every frame
     burn: number;
 }
-interface Shot { x: number; y: number; vx: number; vy: number; life: number; dmg: number; pierce: number; r: number; kind: "bolt" | "frost" | "spit"; hit: Set<Enemy> | null }
+interface Shot { x: number; y: number; vx: number; vy: number; life: number; dmg: number; pierce: number; r: number; kind: "bolt" | "frost" | "spit" | "wisp"; hit: Set<Enemy> | null }
 interface Gem { x: number; y: number; value: number; kind: "xp" | "gold" | "chest" | "heal"; pulled: boolean }
 interface Ember { x: number; y: number; life: number; max: number }
+interface Star { x: number; y: number; t: number; r: number; dmg: number }
+interface Glaive { x: number; y: number; vx: number; vy: number; t: number; dmg: number; r: number; hit: Set<Enemy> }
+interface Rune { x: number; y: number; life: number; r: number; dmg: number }
+const STAR_FALL = 26; // steps from the warning to the crash
+const GLAIVE_OUT = 42; // steps flying out before it turns back
+const MAX_RUNES = 14;
 interface FloatText { x: number; y: number; text: string; t: number; color: string }
 interface Fx { x: number; y: number; r: number; t: number; max: number; color: string; kind: "ring" | "zap"; pts?: { x: number; y: number }[] }
 
@@ -105,6 +116,8 @@ const TEMPLATE = `
         <div class="game-popup" id="popup">
             <div class="game-popup-card">
                 <p id="popupMessage">The dark is coming. Keep your lantern lit until dawn.</p>
+                <div id="heroRow" class="hero-row" role="group" aria-label="Choose your hero"></div>
+                <p id="heroInfo" class="hero-info"></p>
                 <p id="highScore" class="high-score">Best: --</p>
                 <p id="walletLine" class="wallet-line"></p>
                 <div class="popup-buttons">
@@ -134,7 +147,12 @@ export function mount(shadow: ShadowRoot): () => void {
     const shop = createUpgradeShop(shadow, wrap, { game: GAME_ID, title: "Lantern Upgrades", upgrades: META, onBuy: () => showWalletIn(walletLineEl, GAME_ID) });
     const pause = createPause(shadow, wrap, { isActive: () => running && !choosing });
 
+    const heroRowEl = $<HTMLDivElement>(shadow, "#heroRow");
+    const heroInfoEl = $<HTMLParagraphElement>(shadow, "#heroInfo");
+
     // Run state
+    let who: HeroDef = HEROES[0];
+    let openAtStart = new Set<HeroId>(); // heroes earned before this night
     let running = false;
     let choosing = false;
     let frame = 0;
@@ -151,6 +169,9 @@ export function mount(shadow: ShadowRoot): () => void {
     let shots: Shot[] = [];
     let gems: Gem[] = [];
     let embers: Ember[] = [];
+    let stars: Star[] = [];
+    let glaives: Glaive[] = [];
+    let runes: Rune[] = [];
     let floats: FloatText[] = [];
     let fx: Fx[] = [];
     let spawnAcc = 0;
@@ -166,13 +187,13 @@ export function mount(shadow: ShadowRoot): () => void {
     let pendingLevelUps = 0;
     // "?demo" in the address: the hero wanders on its own and takes the first upgrade.
     const demo = typeof location !== "undefined" && location.search.includes("demo");
-    if (demo) (window as unknown as { __ll: () => unknown }).__ll = () => ({ frame, level, kills, hp: hero.hp, enemies: enemies.length, running, weapons: [...weapons] });
+    if (demo) (window as unknown as { __ll: () => unknown }).__ll = () => ({ frame, level, kills, hp: hero.hp, enemies: enemies.length, running, who: who.id, weapons: [...weapons], stars: stars.length, glaives: glaives.length, runes: runes.length, wisps: shots.filter((s) => s.kind === "wisp").length });
 
     const pLvl = (id: PassiveId): number => passives.get(id) ?? 0;
-    const dmgMul = (): number => meta.dmg * (1 + pLvl("might") * 0.12);
-    const cdMul = (): number => 1 - pLvl("haste") * 0.08;
-    const areaMul = (): number => 1 + pLvl("area") * 0.12;
-    const pickupR = (): number => 60 * meta.pull * (1 + pLvl("magnet") * 0.3);
+    const dmgMul = (): number => meta.dmg * who.damage * (1 + pLvl("might") * 0.12);
+    const cdMul = (): number => (1 - pLvl("haste") * 0.08) * who.cooldown;
+    const areaMul = (): number => (1 + pLvl("area") * 0.12) * who.area;
+    const pickupR = (): number => 60 * meta.pull * who.pull * (1 + pLvl("magnet") * 0.3);
     const minutes = (): number => frame / 3600;
 
     function showBest(): void {
@@ -180,6 +201,33 @@ export function mount(shadow: ShadowRoot): () => void {
         highScoreEl.textContent = best === null ? "Best: --" : best >= 600 ? "Best: survived until dawn!" : `Best: ${fmtTime(best * 60)}`; // best is in game seconds; ×60 = steps
         highScoreEl.classList.remove("is-new-record");
         showWalletIn(walletLineEl, GAME_ID);
+    }
+
+    /** The hero picker: who's earned, who's picked, and what the rest take. */
+    function showHeroes(look?: HeroId): void {
+        const stats = heroStats();
+        const picked = HEROES.find((h) => h.id === stats.pick && h.open(stats)) ?? HEROES[0];
+        const shown = HEROES.find((h) => h.id === look) ?? picked;
+        heroRowEl.replaceChildren(...HEROES.map((h) => {
+            const open = h.open(stats);
+            const b = document.createElement("button");
+            b.type = "button";
+            b.className = `hero-btn${h === picked ? " active" : ""}${open ? "" : " locked"}`;
+            b.textContent = h.icon;
+            b.title = h.name;
+            b.setAttribute("aria-label", open ? h.name : `${h.name}, locked: ${h.goal}`);
+            b.setAttribute("aria-pressed", String(h === picked));
+            b.addEventListener("click", () => {
+                if (open) updateHeroStats((s) => { s.pick = h.id; });
+                showHeroes(h.id);
+                heroRowEl.querySelectorAll("button")[HEROES.indexOf(h)]?.focus();
+            });
+            return b;
+        }));
+        const won = stats.wins[shown.id];
+        heroInfoEl.textContent = shown.open(stats)
+            ? `${shown.name}: ${shown.about}${won ? ` 🌅 ${won}` : ""}`
+            : `🔒 ${shown.name}: ${shown.goal}${/monsters/.test(shown.goal) ? ` (${stats.kills.toLocaleString()} so far)` : ""}`;
     }
 
     /** Simulation steps → real clock time (m:ss). */
@@ -192,13 +240,16 @@ export function mount(shadow: ShadowRoot): () => void {
 
     function newRun(): void {
         shop.close();
+        const stats = heroStats();
+        who = HEROES.find((h) => h.id === stats.pick && h.open(stats)) ?? HEROES[0];
+        openAtStart = new Set(HEROES.filter((h) => h.open(stats)).map((h) => h.id));
         const p = loadProgress(GAME_ID);
         meta = {
             dmg: 1 + levelOf(p, "power") * 0.08,
             speed: 1 + levelOf(p, "swift") * 0.06,
             pull: 1 + levelOf(p, "pull") * 0.25,
             greed: 1 + levelOf(p, "greed") * 0.2,
-            hp: 100 + levelOf(p, "vitality") * 15,
+            hp: 100 + levelOf(p, "vitality") * 15 + who.hp,
         };
         hero = { x: 0, y: 0, hp: meta.hp, maxHp: meta.hp, speed: 2.3, inv: 0, facing: { x: 1, y: 0 }, revives: levelOf(p, "revive") };
         level = 1;
@@ -206,13 +257,16 @@ export function mount(shadow: ShadowRoot): () => void {
         xpNext = 5;
         kills = 0;
         gold = 0;
-        weapons = new Map([["bolt", 1]]);
+        weapons = new Map([[who.weapon, 1]]);
         passives = new Map();
         cds = new Map();
         enemies = [];
         shots = [];
         gems = [];
         embers = [];
+        stars = [];
+        glaives = [];
+        runes = [];
         floats = [];
         fx = [];
         frame = 0;
@@ -235,11 +289,15 @@ export function mount(shadow: ShadowRoot): () => void {
         const earned = Math.round((gold + Math.floor(secs / 60) * 5 + (victory ? 60 : 0)) * meta.greed);
         addCoins(GAME_ID, earned);
         const { isNewRecord } = updateHighScore(BEST_KEY, Math.min(600, secs), "max");
+        const stats = updateHeroStats((s) => { s.kills += kills; });
+        const newHeroes = HEROES.filter((h) => h.open(stats) && !openAtStart.has(h.id));
         showBest();
+        showHeroes();
         highScoreEl.classList.toggle("is-new-record", isNewRecord);
         popupMessageEl.textContent = victory
             ? `Dawn breaks! You survived the night. Level ${level} · ${kills} defeated · +${earned} gold`
             : `Your light went out at ${fmtTime(frame)}. Level ${level} · ${kills} defeated · +${earned} gold`;
+        if (newHeroes.length) popupMessageEl.textContent += ` New hero${newHeroes.length > 1 ? "es" : ""}: ${newHeroes.map((h) => `${h.icon} ${h.name}`).join(", ")}!`;
         actionBtn.textContent = "Try Again";
         popupEl.classList.remove("hidden");
         if (victory) playSuccess();
@@ -366,12 +424,42 @@ export function mount(shadow: ShadowRoot): () => void {
                 cd = (95 - lvl * 8) * cdMul();
             } else if (id === "frost") {
                 const n = 2 + lvl;
-                const base = Math.atan2(hero.facing.y, hero.facing.x);
+                // At the nearest foe in reach (it can be your only weapon), or straight ahead.
+                const foe = nearest(hero.x, hero.y, 340);
+                const base = foe ? Math.atan2(foe.y - hero.y, foe.x - hero.x) : Math.atan2(hero.facing.y, hero.facing.x);
                 for (let i = 0; i < n; i++) {
                     const a = base + (i - (n - 1) / 2) * 0.22;
                     shots.push({ x: hero.x, y: hero.y, vx: Math.cos(a) * 6.5, vy: Math.sin(a) * 6.5, life: 55, dmg: 6 + lvl * 2, pierce: 1, r: 6 * areaMul(), kind: "frost", hit: new Set() });
                 }
                 cd = (70 - lvl * 5) * cdMul();
+            } else if (id === "star") {
+                const near = enemies.filter((e) => Math.hypot(e.x - hero.x, e.y - hero.y) < 330);
+                if (!near.length) continue; // hold it until something's close
+                for (let i = 0; i < 1 + Math.floor(lvl / 2); i++) {
+                    const e = near[Math.floor(Math.random() * near.length)];
+                    stars.push({ x: e.x, y: e.y, t: 0, r: (46 + lvl * 6) * areaMul(), dmg: 14 + lvl * 6 });
+                }
+                cd = (110 - lvl * 9) * cdMul();
+            } else if (id === "glaive") {
+                const t = nearest(hero.x, hero.y, 420);
+                if (!t) continue;
+                const a = Math.atan2(t.y - hero.y, t.x - hero.x);
+                for (const turn of lvl >= 4 ? [-0.35, 0.35] : [0]) {
+                    glaives.push({ x: hero.x, y: hero.y, vx: Math.cos(a + turn) * 6.5, vy: Math.sin(a + turn) * 6.5, t: 0, dmg: 9 + lvl * 4, r: 13 * areaMul(), hit: new Set() });
+                }
+                cd = (95 - lvl * 8) * cdMul();
+            } else if (id === "wisp") {
+                if (!enemies.length) continue;
+                const n = 1 + Math.floor((lvl + 1) / 2);
+                for (let i = 0; i < n; i++) {
+                    const a = frame * 0.05 + (i / n) * Math.PI * 2;
+                    shots.push({ x: hero.x, y: hero.y, vx: Math.cos(a) * 3.4, vy: Math.sin(a) * 3.4, life: 220, dmg: 10 + lvl * 3, pierce: 0, r: 6 * areaMul(), kind: "wisp", hit: new Set() });
+                }
+                cd = (80 - lvl * 6) * cdMul();
+            } else if (id === "rune") {
+                runes.push({ x: hero.x, y: hero.y, life: 60 * 14, r: (58 + lvl * 8) * areaMul(), dmg: 18 + lvl * 8 });
+                if (runes.length > MAX_RUNES) runes.shift();
+                cd = (100 - lvl * 10) * cdMul();
             } else if (id === "fire") {
                 const moving = keys.up || keys.down || keys.left || keys.right || stick.x !== 0 || stick.y !== 0;
                 if (moving) embers.push({ x: hero.x, y: hero.y, life: (1.2 + lvl * 0.4) * 60, max: (1.2 + lvl * 0.4) * 60 });
@@ -379,6 +467,43 @@ export function mount(shadow: ShadowRoot): () => void {
             }
             cds.set(id, cd);
         }
+    }
+
+    /** Hurts everything within `r`. */
+    function blast(x: number, y: number, r: number, dmg: number, color: string): void {
+        for (const e of enemies) if (Math.hypot(e.x - x, e.y - y) < r + e.r * 0.6) damage(e, dmg, color);
+        fx.push({ x, y, r, t: 0, max: 20, color, kind: "ring" });
+    }
+
+    function stepSpecials(): void {
+        for (const s of stars) if (++s.t >= STAR_FALL) blast(s.x, s.y, s.r, s.dmg, "#fdba74");
+        stars = stars.filter((s) => s.t < STAR_FALL);
+        for (const g of glaives) {
+            g.t++;
+            if (g.t === GLAIVE_OUT) g.hit.clear(); // the way back cuts again
+            if (g.t >= GLAIVE_OUT) {
+                const dx = hero.x - g.x, dy = hero.y - g.y, d = Math.hypot(dx, dy) || 1;
+                g.vx = (dx / d) * 8;
+                g.vy = (dy / d) * 8;
+                if (d < 14) g.t = Infinity; // caught
+            }
+            g.x += g.vx;
+            g.y += g.vy;
+            for (const e of enemies) {
+                if (g.hit.has(e) || Math.hypot(e.x - g.x, e.y - g.y) > e.r + g.r) continue;
+                damage(e, g.dmg, "#e2e8f0");
+                g.hit.add(e);
+            }
+        }
+        glaives = glaives.filter((g) => g.t < 400);
+        for (const r of runes) {
+            r.life--;
+            if (enemies.some((e) => Math.hypot(e.x - r.x, e.y - r.y) < e.r + 14)) {
+                blast(r.x, r.y, r.r, r.dmg, "#d8b4fe");
+                r.life = 0;
+            }
+        }
+        runes = runes.filter((r) => r.life > 0);
     }
 
     function orbitBlades(): { x: number; y: number }[] {
@@ -474,13 +599,14 @@ export function mount(shadow: ShadowRoot): () => void {
             my /= Math.max(1, ml);
             hero.facing = { x: mx / Math.max(0.01, Math.hypot(mx, my)), y: my / Math.max(0.01, Math.hypot(mx, my)) };
         }
-        const spd = hero.speed * meta.speed * (1 + pLvl("boots") * 0.1);
+        const spd = hero.speed * meta.speed * who.speed * (1 + pLvl("boots") * 0.1);
         hero.x += mx * spd;
         hero.y += my * spd;
         if (hero.inv > 0) hero.inv--;
         if (pLvl("heart") > 0 && frame % 60 === 0) hero.hp = Math.min(hero.maxHp, hero.hp + pLvl("heart") * 0.4);
 
         fireWeapons();
+        stepSpecials();
         const blades = orbitBlades();
         const bladeR = 10 * areaMul();
         const bladeDmg = 6 + (weapons.get("orbit") ?? 0) * 3;
@@ -584,6 +710,15 @@ export function mount(shadow: ShadowRoot): () => void {
         }
         // Projectiles
         for (const s of shots) {
+            if (s.kind === "wisp") {
+                const t = nearest(s.x, s.y, 500);
+                if (t) {
+                    // Turn towards the nearest foe, a little at a time.
+                    const d = Math.hypot(t.x - s.x, t.y - s.y) || 1;
+                    s.vx += (((t.x - s.x) / d) * 5 - s.vx) * 0.12;
+                    s.vy += (((t.y - s.y) / d) * 5 - s.vy) * 0.12;
+                }
+            }
             s.x += s.vx;
             s.y += s.vy;
             s.life--;
@@ -600,7 +735,7 @@ export function mount(shadow: ShadowRoot): () => void {
                 if (s.life <= 0) break;
                 if (s.hit!.has(e)) continue;
                 if (Math.hypot(e.x - s.x, e.y - s.y) < e.r + s.r) {
-                    damage(e, s.dmg, s.kind === "frost" ? "#a5f3fc" : "#fef3c7");
+                    damage(e, s.dmg, s.kind === "frost" ? "#a5f3fc" : s.kind === "wisp" ? "#86efac" : "#fef3c7");
                     s.hit!.add(e);
                     if (s.kind === "frost") e.slow = 60;
                     if (s.pierce-- <= 0) s.life = 0;
@@ -632,9 +767,10 @@ export function mount(shadow: ShadowRoot): () => void {
                 gems.push({ x: e.x, y: e.y, value: 1, kind: "chest", pulled: false });
                 if (frame >= RUN_FRAMES) {
                     won = true;
+                    updateHeroStats((s) => { s.wins[who.id] = (s.wins[who.id] ?? 0) + 1; });
                     markComplete();
                     floats.push({ x: hero.x, y: hero.y - 60, text: "The Hollow King falls!", t: 0, color: CANVAS_COLORS.warning });
-                }
+                } else updateHeroStats((s) => { s.boss = true; });
             }
             if (Math.random() < 0.006) gems.push({ x: e.x, y: e.y, value: 30, kind: "heal", pulled: false });
             fx.push({ x: e.x, y: e.y, r: e.r, t: 0, max: 14, color: "#fde68a", kind: "ring" });
@@ -956,8 +1092,8 @@ export function mount(shadow: ShadowRoot): () => void {
         if (hero.inv > 0 && Math.floor(hero.inv / 4) % 2 === 0) ctx.globalAlpha = 0.5;
         // Cloak
         const g = ctx.createLinearGradient(x, y - 16, x, y + 12);
-        g.addColorStop(0, "#475569");
-        g.addColorStop(1, "#1e293b");
+        g.addColorStop(0, who.cloak[0]);
+        g.addColorStop(1, who.cloak[1]);
         ctx.fillStyle = g;
         ctx.beginPath();
         ctx.moveTo(x, y - 16 + bob);
@@ -1007,6 +1143,34 @@ export function mount(shadow: ShadowRoot): () => void {
             ctx.beginPath();
             ctx.arc(sx(em.x), sy(em.y), 7 * areaMul(), 0, Math.PI * 2);
             ctx.fill();
+        }
+        // Rune traps glow on the ground
+        for (const r of runes) {
+            const x = sx(r.x), y = sy(r.y), a = Math.min(1, r.life / 60) * (0.7 + Math.sin(frame * 0.1 + r.x) * 0.2);
+            ctx.save();
+            ctx.globalAlpha = a;
+            ctx.translate(x, y);
+            ctx.rotate(frame * 0.01);
+            ctx.strokeStyle = "#d8b4fe";
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.arc(0, 0, 13, 0, Math.PI * 2);
+            for (let i = 0; i < 4; i++) {
+                const p = (i * 3 * Math.PI) / 4 + Math.PI / 4; // corner to corner: a four-point star
+                if (i === 0) ctx.moveTo(Math.cos(p) * 11, Math.sin(p) * 11);
+                else ctx.lineTo(Math.cos(p) * 11, Math.sin(p) * 11);
+            }
+            ctx.stroke();
+            ctx.restore();
+        }
+        // Where a star is about to land
+        for (const s of stars) {
+            const k = s.t / STAR_FALL;
+            ctx.strokeStyle = `rgba(253, 186, 116, ${0.25 + k * 0.5})`;
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.arc(sx(s.x), sy(s.y), s.r * k, 0, Math.PI * 2);
+            ctx.stroke();
         }
         // Pickups
         for (const g of gems) {
@@ -1071,6 +1235,19 @@ export function mount(shadow: ShadowRoot): () => void {
                 ctx.lineTo(-s.r, s.r * 0.6);
                 ctx.fill();
                 ctx.restore();
+            } else if (s.kind === "wisp") {
+                ctx.fillStyle = "rgba(134, 239, 172, 0.3)";
+                ctx.beginPath();
+                ctx.arc(x, y, s.r * 2.1, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.fillStyle = "#dcfce7";
+                ctx.beginPath();
+                ctx.arc(x, y, s.r * 0.8, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.fillStyle = "rgba(134, 239, 172, 0.5)";
+                ctx.beginPath();
+                ctx.arc(x - s.vx * 2, y - s.vy * 2, s.r * 0.6, 0, Math.PI * 2);
+                ctx.fill();
             } else {
                 ctx.fillStyle = "rgba(253, 230, 138, 0.35)";
                 ctx.beginPath();
@@ -1081,6 +1258,32 @@ export function mount(shadow: ShadowRoot): () => void {
                 ctx.arc(x, y, s.r, 0, Math.PI * 2);
                 ctx.fill();
             }
+        }
+        // Moon glaives: spinning crescents
+        for (const g of glaives) {
+            ctx.save();
+            ctx.translate(sx(g.x), sy(g.y));
+            ctx.rotate(g.t * 0.45);
+            ctx.fillStyle = "#f1f5f9";
+            ctx.beginPath();
+            ctx.arc(0, 0, g.r, -Math.PI * 0.6, Math.PI * 0.6);
+            ctx.arc(-g.r * 0.5, 0, g.r * 0.85, Math.PI * 0.45, -Math.PI * 0.45, true);
+            ctx.fill();
+            ctx.restore();
+        }
+        // Falling stars, streaking in from the top right
+        for (const s of stars) {
+            const up = (1 - s.t / STAR_FALL) * 260, x = sx(s.x) + up * 0.5, y = sy(s.y) - up;
+            ctx.strokeStyle = "rgba(251, 146, 60, 0.6)";
+            ctx.lineWidth = 6;
+            ctx.beginPath();
+            ctx.moveTo(x, y);
+            ctx.lineTo(x + 18, y - 36);
+            ctx.stroke();
+            ctx.fillStyle = "#fef3c7";
+            ctx.beginPath();
+            ctx.arc(x, y, 7, 0, Math.PI * 2);
+            ctx.fill();
         }
         // Orbit blades
         for (const b of orbitBlades()) {
@@ -1235,18 +1438,20 @@ export function mount(shadow: ShadowRoot): () => void {
     $<HTMLButtonElement>(shadow, "#shopBtn").addEventListener("click", () => shop.open());
 
     showBest();
+    showHeroes();
     render();
 
     // Survive a reload: the same night (hero, weapons, level, gold, enemies and gems), paused.
     interface Saved {
         hero: typeof hero; level: number; xp: number; xpNext: number; kills: number; gold: number;
         weapons: [WeaponId, number][]; passives: [PassiveId, number][]; enemies: Enemy[]; gems: Gem[];
-        frame: number; spawnAcc: number; boss1: boolean; boss2: boolean;
+        frame: number; spawnAcc: number; boss1: boolean; boss2: boolean; who?: HeroId;
     }
     const saved = loadGame<Saved>("last-light");
     if (saved && saved.hero && saved.hero.hp > 0 && Array.isArray(saved.weapons)) {
         newRun();
         ({ hero, level, xp, xpNext, kills, gold, enemies, gems, frame, spawnAcc, boss1, boss2 } = saved);
+        who = HEROES.find((h) => h.id === saved.who) ?? HEROES[0];
         weapons = new Map(saved.weapons);
         passives = new Map(saved.passives ?? []);
         pause.pause();
@@ -1254,7 +1459,7 @@ export function mount(shadow: ShadowRoot): () => void {
     const keeper = autoSave<Saved>("last-light", () => {
         if (!running || won || hero.hp <= 0) return null;
         if (choosing) return undefined; // picking an upgrade: keep the save from just before
-        return { hero, level, xp, xpNext, kills, gold, weapons: [...weapons], passives: [...passives], enemies, gems, frame, spawnAcc, boss1, boss2 };
+        return { hero, level, xp, xpNext, kills, gold, weapons: [...weapons], passives: [...passives], enemies, gems, frame, spawnAcc, boss1, boss2, who: who.id };
     });
 
     return () => {

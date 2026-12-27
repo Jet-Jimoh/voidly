@@ -85,3 +85,7 @@ canvas {
 .j-name {
     font-weight: bold;
 }
+
+.j-row + h3 {
+    margin-top: var(--space-md);
+}

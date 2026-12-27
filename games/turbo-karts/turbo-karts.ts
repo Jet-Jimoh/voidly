@@ -5,7 +5,8 @@ import { wireDifficultyButtons, type Difficulty } from "../../shared/difficulty"
 import { createTouchPad } from "../../shared/touch-pad";
 import { createPause } from "../../shared/pause";
 import { saveGame, loadGame, clearGame } from "../../shared/saved-game";
-import { generateTrack, type Sample } from "./track";
+import { getHighScore, updateHighScore } from "../../shared/highscore";
+import { generateTrack, medalFor, MEDAL_ICON, SCENERY, seeded, TRACKS, trialKey, type Sample, type Scenery, type TrackDef } from "./track";
 import { shadeColor, texture } from "../../shared/realism";
 import { markComplete } from "../../src/completion";
 
@@ -14,6 +15,9 @@ import { markComplete } from "../../src/completion";
 // charge a boost (blue, then orange). Item boxes give Nitro, Oil Slicks,
 // Bumper Balls, Homing Bolts and Shields (karts further back get better
 // ones). Points per finish build the cup standings, saved between races.
+// The Turbo and Storm Cups run on eight named tracks; the Mystery Cup makes
+// up four new ones. Time Trial is you alone on a named track, no items,
+// against the clock: medals, and a best time that goes on the leaderboards.
 
 const CANVAS_W = 800;
 const CANVAS_H = 500;
@@ -32,6 +36,8 @@ const PLAYER_TURN = 0.72; // your kart steers a bit lighter than the bots' full 
 const SPIN_FRAMES = 55;
 const SAVE_ID = "turbo-karts";
 const TALLY_KEY = "ai-games:turbo-karts:cups";
+/** Cups won, by cup (achievements read this). */
+const CUPS_KEY = "voidly-progress:turbo-karts:cups";
 
 const BOT_SKILL: Record<Difficulty, number> = { easy: 0.86, medium: 0.94, hard: 1.0 };
 
@@ -75,7 +81,21 @@ interface Hazard { kind: "oil"; x: number; y: number; life: number; owner: numbe
 interface Shot { kind: "bumper" | "bolt"; x: number; y: number; vx: number; vy: number; life: number; owner: number; target: number }
 interface Spark { x: number; y: number; vx: number; vy: number; life: number; color: string }
 
-interface Saved { race: number; points: number[]; difficulty: Difficulty }
+type CupId = "turbo" | "storm" | "mystery";
+type EventId = CupId | "trial";
+const EVENTS: { id: EventId; label: string; about: string }[] = [
+    { id: "turbo", label: "🏆 Turbo Cup", about: "4 races on the easier named tracks, 3 laps each." },
+    { id: "storm", label: "⛈️ Storm Cup", about: "4 races on the twistiest named tracks, 3 laps each." },
+    { id: "mystery", label: "❓ Mystery Cup", about: "4 races on brand-new tracks nobody has seen, 3 laps each." },
+    { id: "trial", label: "⏱️ Time Trial", about: "You against the clock: 3 laps, no items. Drift for boosts!" },
+];
+const cupName = (id: CupId): string => EVENTS.find((e) => e.id === id)!.label.replace(/^\S+ /, "");
+
+/** Saves from before the named cups have no `cup`: those were random tracks. */
+interface Saved { race: number; points: number[]; difficulty: Difficulty; cup?: CupId }
+
+/** 1:02.35 */
+const clockText = (secs: number): string => `${Math.floor(secs / 60)}:${(Math.floor((secs % 60) * 100) / 100).toFixed(2).padStart(5, "0")}`;
 
 export function nearestSample(track: Sample[], x: number, y: number, hint: number, window = 40): number {
     const N = track.length;
@@ -113,7 +133,7 @@ const TEMPLATE = `
         <canvas id="gameCanvas" width="${CANVAS_W}" height="${CANVAS_H}"></canvas>
         <div class="game-popup" id="popup">
             <div class="game-popup-card">
-                <p id="popupMessage">Turbo Cup: 4 races, 3 laps each.</p>
+                <p id="popupMessage"></p>
                 <div id="standings" class="standings"></div>
                 <p id="tally" class="high-score"></p>
                 <div class="popup-buttons">
@@ -122,6 +142,14 @@ const TEMPLATE = `
                 </div>
             </div>
         </div>
+    </div>
+    <div class="controls-row" id="eventRow">
+        ${EVENTS.map((e) => `<button type="button" class="mode-btn" data-event="${e.id}">${e.label}</button>`).join("")}
+    </div>
+    <div class="controls-row track-row hidden" id="trackRow">
+        <button type="button" class="mode-btn" id="prevTrack" aria-label="Previous track">‹</button>
+        <div class="track-card" aria-live="polite"><b id="trackName"></b><small id="trackBest"></small></div>
+        <button type="button" class="mode-btn" id="nextTrack" aria-label="Next track">›</button>
     </div>
     <div class="controls-row" id="difficultyRow">
         <button id="diffEasyBtn" class="mode-btn">Easy</button>
@@ -146,7 +174,21 @@ export function mount(shadow: ShadowRoot): () => void {
     const actionBtn = $<HTMLButtonElement>(shadow, "#actionBtn");
     const newCupBtn = $<HTMLButtonElement>(shadow, "#newCupBtn");
 
+    const eventRow = $<HTMLDivElement>(shadow, "#eventRow");
+    const trackRow = $<HTMLDivElement>(shadow, "#trackRow");
+    const difficultyRow = $<HTMLDivElement>(shadow, "#difficultyRow");
+    const trackNameEl = $<HTMLElement>(shadow, "#trackName");
+    const trackBestEl = $<HTMLElement>(shadow, "#trackBest");
+
     let difficulty: Difficulty = "medium";
+    let event: EventId = "turbo";
+    let trialIndex = 0;
+    /** The named track on screen (null on a made-up one). */
+    let def: TrackDef | null = null;
+    let scenery: Scenery = SCENERY.meadow;
+    let raceFrames = 0; // since GO
+    let lapStart = 0;
+    let bestLap = 0;
     let track: Sample[] = [];
     let trees: { x: number; y: number; r: number }[] = [];
     let boxes: Box[] = [];
@@ -163,7 +205,7 @@ export function mount(shadow: ShadowRoot): () => void {
     let afterBotsFinish = 0;
     // "?demo" in the address: your kart drives itself (handy for watching races).
     const demo = typeof location !== "undefined" && location.search.includes("demo");
-    if (demo) (window as unknown as { __karts: () => unknown }).__karts = () => ({ karts, N: track.length, countdown });
+    if (demo) (window as unknown as { __karts: () => unknown }).__karts = () => ({ karts, N: track.length, countdown, racing, secs: raceFrames / 60, event, track: def?.id });
     // Camera: follows your kart and turns with it, so your kart always faces up the screen.
     let cam = { x: 0, y: 0, a: -Math.PI / 2 };
     let frameNo = 0;
@@ -193,16 +235,65 @@ export function mount(shadow: ShadowRoot): () => void {
     }
     function showTally(): void {
         const t = loadTally();
-        tallyEl.textContent = `Cups won (${difficulty}): ${t[difficulty] ?? 0}`;
+        tallyEl.textContent = event === "trial" ? "" : `Cups won (${difficulty}): ${t[difficulty] ?? 0}`;
+    }
+
+    /** Which named track the next race is on (null: make one up). */
+    function nextDef(): TrackDef | null {
+        if (event === "trial") return TRACKS[trialIndex];
+        if (event === "mystery") return null;
+        return TRACKS[(event === "storm" ? RACES : 0) + race];
+    }
+
+    function showTrackCard(): void {
+        const d = TRACKS[trialIndex], best = getHighScore(trialKey(d)), medal = medalFor(d, best);
+        trackNameEl.textContent = `${d.icon} ${d.name}`;
+        const goal = medal === "gold" ? null : medal === "silver" ? "gold" : medal === "bronze" ? "silver" : "bronze";
+        trackBestEl.textContent = `${best === null ? "No time yet" : `Best ${clockText(best)}${medal ? " " + MEDAL_ICON[medal] : ""}`}${goal ? ` · ${MEDAL_ICON[goal]} at ${clockText(d.medals[goal])}` : ""}`;
+    }
+
+    /** The menu before a cup or a time trial, with the track behind it. */
+    function showMenu(): void {
+        const about = EVENTS.find((e) => e.id === event)!;
+        eventRow.querySelectorAll<HTMLElement>("[data-event]").forEach((b) => b.classList.toggle("active", b.dataset.event === event));
+        trackRow.classList.toggle("hidden", event !== "trial");
+        difficultyRow.classList.toggle("hidden", event === "trial");
+        popupMessageEl.textContent = `${about.label}: ${about.about}`;
+        standingsEl.innerHTML = event === "turbo" || event === "storm" ? `<div class="track-list">${TRACKS.slice(event === "storm" ? RACES : 0, event === "storm" ? RACES * 2 : RACES).map((d) => `<span>${d.icon} ${d.name}</span>`).join("")}</div>` : "";
+        actionBtn.textContent = event === "trial" ? "Start Trial" : "Start Cup";
+        newCupBtn.classList.add("hidden");
+        statusEl.textContent = event === "trial" ? "Time Trial" : `${cupName(event)}: race 1 of ${RACES}`;
+        showTrackCard();
+        showTally();
+        preview();
+    }
+
+    function preview(): void {
+        buildTrack();
+        karts = [];
+        hazards = [];
+        shots = [];
+        sparks = [];
+        cam = { x: track[0].x, y: track[0].y, a: Math.atan2(track[0].ty, track[0].tx) };
+        render();
+    }
+
+    /** Hides the pickers while driving, so a stray tap can't change anything. */
+    function lockRows(locked: boolean): void {
+        for (const row of [eventRow, trackRow, difficultyRow]) row.classList.toggle("locked", locked);
     }
 
     // --- Track ------------------------------------------------------------
 
     function buildTrack(): void {
-        track = generateTrack().map((s) => ({ x: s.x * SCALE, y: s.y * SCALE, tx: s.tx, ty: s.ty }));
+        def = nextDef();
+        const looks = Object.values(SCENERY);
+        scenery = def?.scenery ?? looks[Math.floor(Math.random() * looks.length)];
+        const rand = def ? seeded(def.seed + 1000) : Math.random; // trees stay put on named tracks
+        track = generateTrack(def ? seeded(def.seed) : Math.random).map((s) => ({ x: s.x * SCALE, y: s.y * SCALE, tx: s.tx, ty: s.ty }));
         const N = track.length;
         boxes = [];
-        for (const f of [0.22, 0.5, 0.78]) {
+        if (event !== "trial") for (const f of [0.22, 0.5, 0.78]) {
             const s = track[Math.floor(N * f)];
             const nx = -s.ty, ny = s.tx;
             for (const off of [-30, -10, 10, 30]) boxes.push({ x: s.x + nx * off, y: s.y + ny * off, respawn: 0 });
@@ -211,10 +302,10 @@ export function mount(shadow: ShadowRoot): () => void {
         trees = [];
         const W = 2200 * SCALE, H = 1400 * SCALE;
         for (let i = 0; i < 900 && trees.length < 160; i++) {
-            const x = Math.random() * W, y = Math.random() * H;
+            const x = rand() * W, y = rand() * H;
             const near = fullNearest(track, x, y);
             if (Math.hypot(track[near].x - x, track[near].y - y) < HW + 40) continue;
-            trees.push({ x, y, r: 10 + Math.random() * 12 });
+            trees.push({ x, y, r: 10 + rand() * 12 });
         }
     }
 
@@ -242,9 +333,10 @@ export function mount(shadow: ShadowRoot): () => void {
     function startRace(): void {
         buildTrack();
         const N = track.length;
-        // Grid: two columns behind the line, you start at the back.
-        karts = DRIVERS.map((_, i) => {
-            const slot = DRIVERS.length - 1 - i; // player (i=0) gets the last slot
+        // Grid: two columns behind the line, you start at the back (alone in a time trial).
+        const field = event === "trial" ? DRIVERS.slice(0, 1) : DRIVERS;
+        karts = field.map((_, i) => {
+            const slot = field.length - 1 - i; // player (i=0) gets the last slot
             const s = track[(N - 8 - Math.floor(slot / 2) * 9) % N];
             const off = slot % 2 === 0 ? -18 : 18;
             const heading = Math.atan2(s.ty, s.tx);
@@ -262,18 +354,40 @@ export function mount(shadow: ShadowRoot): () => void {
         afterPlayerFinish = 0;
         afterBotsFinish = 0;
         countdown = 200;
+        raceFrames = lapStart = bestLap = 0;
+        message = null;
+        input.item = false;
         racing = true;
+        lockRows(true);
         popupEl.classList.add("hidden");
         cam = { x: karts[0].x, y: karts[0].y, a: karts[0].heading };
-        statusEl.textContent = `Cup race ${race + 1} of ${RACES}`;
+        const where = def ? `${def.icon} ${def.name}` : "Mystery track";
+        statusEl.textContent = event === "trial" ? `Time Trial · ${where}` : `${cupName(event)}: race ${race + 1} of ${RACES} · ${where}`;
         lastTime = 0;
         accumulator = 0;
         if (rafId !== null) cancelAnimationFrame(rafId);
         rafId = requestAnimationFrame(frame);
     }
 
-    function finishRace(): void {
+    function finishTrial(): void {
         racing = false;
+        lockRows(false);
+        const d = TRACKS[trialIndex], secs = Math.round((karts[0].finishOrder / 60) * 100) / 100;
+        const before = getHighScore(trialKey(d));
+        const { isNewRecord } = updateHighScore(trialKey(d), secs, "min");
+        const medal = medalFor(d, secs);
+        popupMessageEl.textContent = `${medal ? MEDAL_ICON[medal] + " " : ""}${d.name}: ${clockText(secs)}${isNewRecord ? (before === null ? "" : ` · new best, ${(before - secs).toFixed(2)}s faster!`) : ` · best ${clockText(before!)}`}`;
+        standingsEl.innerHTML = `<div class="track-list"><span>Fastest lap ${clockText(bestLap / 60)}</span>${(["gold", "silver", "bronze"] as const).map((m) => `<span>${MEDAL_ICON[m]} ${clockText(d.medals[m])}</span>`).join("")}</div>`;
+        actionBtn.textContent = "Race Again";
+        statusEl.textContent = "Time Trial";
+        showTrackCard();
+        popupEl.classList.remove("hidden");
+    }
+
+    function finishRace(): void {
+        if (event === "trial") return finishTrial();
+        racing = false;
+        lockRows(false);
         const final = order();
         final.forEach((k, place) => { points[k.id] += POINTS[place]; });
         race++;
@@ -288,17 +402,23 @@ export function mount(shadow: ShadowRoot): () => void {
                 const t = loadTally();
                 t[difficulty] = (t[difficulty] ?? 0) + 1;
                 try { localStorage.setItem(TALLY_KEY, JSON.stringify(t)); } catch { /* ignore */ }
+                try {
+                    const won = JSON.parse(localStorage.getItem(CUPS_KEY) || "{}") as Record<string, number>;
+                    won[event] = (won[event] ?? 0) + 1;
+                    localStorage.setItem(CUPS_KEY, JSON.stringify(won));
+                } catch { /* storage unavailable */ }
                 playSuccess();
                 markComplete();
             } else playFail();
-            popupMessageEl.textContent = youRank === 1 ? "🏆 You won the Turbo Cup!" : `Cup over: you finished ${ordinal(youRank)} overall.`;
+            popupMessageEl.textContent = youRank === 1 ? `🏆 You won the ${cupName(event)}!` : `Cup over: you finished ${ordinal(youRank)} overall.`;
             actionBtn.textContent = "New Cup";
             newCupBtn.classList.add("hidden");
             race = 0;
             points = [0, 0, 0, 0, 0, 0];
         } else {
-            saveGame<Saved>(SAVE_ID, { race, points, difficulty });
-            popupMessageEl.textContent = `You finished ${ordinal(youPlace)}!`;
+            saveGame<Saved>(SAVE_ID, { race, points, difficulty, cup: event });
+            const next = nextDef();
+            popupMessageEl.textContent = `You finished ${ordinal(youPlace)}!${next ? ` Next: ${next.icon} ${next.name}` : ""}`;
             actionBtn.textContent = `Race ${race + 1}`;
             newCupBtn.classList.remove("hidden");
             if (youPlace <= 3) playSuccess();
@@ -430,12 +550,19 @@ export function mount(shadow: ShadowRoot): () => void {
             if (k.halfway || k.lap < 0) {
                 k.lap++;
                 k.halfway = false;
+                if (k.id === 0) {
+                    if (k.lap > 0 && !k.finished) {
+                        const lap = raceFrames - lapStart;
+                        bestLap = bestLap ? Math.min(bestLap, lap) : lap;
+                    }
+                    lapStart = k.lap <= 0 ? 0 : raceFrames; // the first lap counts from GO
+                }
                 if (k.lap >= LAPS && !k.finished) {
                     k.finished = true;
-                    k.finishOrder = ++finishCount;
+                    k.finishOrder = event === "trial" ? raceFrames : ++finishCount;
                     if (k.id === 0) {
                         afterPlayerFinish = 1;
-                        message = { text: `Finished ${ordinal(k.finishOrder)}!`, t: 0 };
+                        message = { text: event === "trial" ? clockText(raceFrames / 60) : `Finished ${ordinal(k.finishOrder)}!`, t: 0 };
                     }
                 } else if (k.id === 0 && k.lap === LAPS - 1) message = { text: "Final lap!", t: 0 };
             }
@@ -524,6 +651,7 @@ export function mount(shadow: ShadowRoot): () => void {
             if (countdown === 0) message = { text: "GO!", t: 60 };
             return;
         }
+        raceFrames++;
         const player = karts[0];
         const leaderProg = Math.max(...karts.map(progressOf));
         for (const k of karts) {
@@ -635,12 +763,17 @@ export function mount(shadow: ShadowRoot): () => void {
         sparks = sparks.filter((s) => s.life > 0);
         // Race end: everyone done, or a few seconds after you cross the line.
         if (afterPlayerFinish > 0) afterPlayerFinish++;
-        // If you're still out there long after every bot has finished, call it.
-        if (karts.slice(1).every((k) => k.finished)) afterBotsFinish++;
-        if (karts.every((k) => k.finished) || afterPlayerFinish > 60 * 6 || afterBotsFinish > 60 * 20) {
-            // Unfinished karts are placed by distance covered.
-            for (const k of order()) if (!k.finished) { k.finished = true; k.finishOrder = ++finishCount; }
-            finishRace();
+        if (event === "trial") {
+            // A time trial ends shortly after you cross the line, and only then.
+            if (afterPlayerFinish > 75) finishRace();
+        } else {
+            // If you're still out there long after every bot has finished, call it.
+            if (karts.slice(1).every((k) => k.finished)) afterBotsFinish++;
+            if (karts.every((k) => k.finished) || afterPlayerFinish > 60 * 6 || afterBotsFinish > 60 * 20) {
+                // Unfinished karts are placed by distance covered.
+                for (const k of order()) if (!k.finished) { k.finished = true; k.finishOrder = ++finishCount; }
+                finishRace();
+            }
         }
         // Camera: sits on your kart and turns with it (with the travel direction
         // while spun out, so the screen doesn't whirl around).
@@ -694,33 +827,33 @@ export function mount(shadow: ShadowRoot): () => void {
 
     function render(): void {
         // Countryside
-        ctx.fillStyle = "#2f6b2a";
+        ctx.fillStyle = scenery.tree[2];
         ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
         if (!track.length) return;
         ctx.save();
         ctx.translate(VIEW_X, VIEW_Y);
         ctx.rotate(viewRotation());
         // Grass, pinned to the world so it turns and scrolls with the view.
-        ctx.fillStyle = texture(ctx, "grass", { scale: 0.6, tint: "#9fd28f", dx: sx(0), dy: sy(0) });
+        ctx.fillStyle = texture(ctx, scenery.ground, { scale: 0.6, tint: scenery.tint, dx: sx(0), dy: sy(0) });
         ctx.fillRect(-VIEW_R, -VIEW_R, VIEW_R * 2, VIEW_R * 2);
         // Mowed stripes in world space (they turn with the view).
-        ctx.fillStyle = "rgba(255, 255, 255, 0.05)";
+        ctx.fillStyle = scenery.ground === "grass" ? "rgba(255, 255, 255, 0.05)" : "rgba(255, 255, 255, 0)";
         const stripe = 60;
         const x0 = Math.floor((cam.x - VIEW_R) / (stripe * 2)) * stripe * 2;
         for (let x = x0; x < cam.x + VIEW_R; x += stripe * 2) ctx.fillRect(sx(x), -VIEW_R, stripe, VIEW_R * 2);
         ctx.lineJoin = "round";
         ctx.lineCap = "round";
         // Gravel run-off, then the barrier wall (red/white blocks) at the road edge, curbs, asphalt, centre line.
-        strokeTrack(HW * 2 + 64, texture(ctx, "sand", { scale: 0.5, tint: "#e8d6b0", dx: sx(0), dy: sy(0) }));
+        strokeTrack(HW * 2 + 64, texture(ctx, "sand", { scale: 0.5, tint: scenery.runoff, dx: sx(0), dy: sy(0) }));
         strokeTrack(HW * 2 + 64, "rgba(120, 100, 60, 0.15)");
         strokeTrack(HW * 2 + 30, "rgba(0, 0, 0, 0.28)");
         strokeTrack(HW * 2 + 22, "rgba(0, 0, 0, 0.35)");
         strokeTrack(HW * 2 + 18, "#e5e7eb");
-        strokeTrack(HW * 2 + 18, "#dc2626", [18, 18]);
+        strokeTrack(HW * 2 + 18, scenery.kerb, [18, 18]);
         strokeTrack(HW * 2 + 6, "#1f2937");
         strokeTrack(HW * 2, "#f8fafc");
-        strokeTrack(HW * 2, "#dc2626", [14, 14]);
-        strokeTrack(HW * 2 - 10, texture(ctx, "asphalt", { scale: 0.5, tint: "#b8bec8", dx: sx(0), dy: sy(0) }));
+        strokeTrack(HW * 2, scenery.kerb, [14, 14]);
+        strokeTrack(HW * 2 - 10, texture(ctx, "asphalt", { scale: 0.5, tint: scenery.road, dx: sx(0), dy: sy(0) }));
         // Darker rubbered-in racing line down the middle, and a worn sheen either side
         strokeTrack(HW * 0.9, "rgba(10, 12, 18, 0.16)");
         strokeTrack(HW * 0.5, "rgba(10, 12, 18, 0.12)");
@@ -822,9 +955,9 @@ export function mount(shadow: ShadowRoot): () => void {
                 const [ox, oy, rr] = clumps[(c + seed) % clumps.length];
                 const cx = x + ox * t.r, cy = y + oy * t.r, r = rr * t.r;
                 const g = ctx.createRadialGradient(cx - r * 0.35, cy - r * 0.35, 1, cx, cy, r);
-                g.addColorStop(0, "#7cc35e");
-                g.addColorStop(0.6, "#3f8a36");
-                g.addColorStop(1, "#1d4f1f");
+                g.addColorStop(0, scenery.tree[0]);
+                g.addColorStop(0.6, scenery.tree[1]);
+                g.addColorStop(1, scenery.tree[2]);
                 ctx.fillStyle = g;
                 ctx.beginPath();
                 ctx.arc(cx, cy, r, 0, Math.PI * 2);
@@ -840,6 +973,14 @@ export function mount(shadow: ShadowRoot): () => void {
             ctx.restore();
         }
         ctx.restore();
+        if (scenery.night) {
+            // Night: dark away from your headlights.
+            const g = ctx.createRadialGradient(VIEW_X, VIEW_Y - 90, 60, VIEW_X, VIEW_Y - 90, 400);
+            g.addColorStop(0, "rgba(10, 6, 35, 0)");
+            g.addColorStop(1, `rgba(10, 6, 35, ${scenery.night})`);
+            ctx.fillStyle = g;
+            ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+        }
         drawHud();
     }
 
@@ -930,6 +1071,10 @@ export function mount(shadow: ShadowRoot): () => void {
     function drawHud(): void {
         const p = karts[0];
         if (!p) return;
+        if (event === "trial") {
+            drawTrialHud(p);
+            return;
+        }
         const ord = order();
         const place = ord.findIndex((k) => k.id === 0) + 1;
         // Position + lap
@@ -961,7 +1106,31 @@ export function mount(shadow: ShadowRoot): () => void {
             ctx.fillText(ITEM_LABEL[p.item], 202, 86);
             ctx.textAlign = "left";
         }
-        // Drift charge
+        drawDriftBar(p);
+        drawMinimap();
+        drawMessages();
+    }
+
+    /** Time trial: the clock, this lap, and the time to beat. */
+    function drawTrialHud(p: Kart): void {
+        const best = def ? getHighScore(trialKey(def)) : null;
+        ctx.fillStyle = "rgba(10, 8, 23, 0.65)";
+        ctx.beginPath();
+        ctx.roundRect(10, 10, 190, 82, 10);
+        ctx.fill();
+        ctx.fillStyle = CANVAS_COLORS.warning;
+        ctx.font = canvasFont(28, 700);
+        ctx.fillText(clockText((p.finished ? p.finishOrder : raceFrames) / 60), 20, 42);
+        ctx.fillStyle = CANVAS_COLORS.textPrimary;
+        ctx.font = canvasFont(13, 700);
+        ctx.fillText(`Lap ${Math.min(LAPS, Math.max(1, p.lap + 1))} / ${LAPS}${bestLap ? ` · fastest ${clockText(bestLap / 60)}` : ""}`, 20, 63);
+        ctx.fillText(best === null ? "No best time yet" : `Best ${clockText(best)}`, 20, 82);
+        drawDriftBar(p);
+        drawMinimap();
+        drawMessages();
+    }
+
+    function drawDriftBar(p: Kart): void {
         if (p.drift !== 0) {
             const c = p.driftCharge;
             ctx.fillStyle = "rgba(10, 8, 23, 0.65)";
@@ -969,8 +1138,9 @@ export function mount(shadow: ShadowRoot): () => void {
             ctx.fillStyle = c > 110 ? "#fb923c" : c > 55 ? "#60a5fa" : "#9ca3af";
             ctx.fillRect(CANVAS_W / 2 - 58, CANVAS_H - 28, Math.min(116, (c / 110) * 116), 10);
         }
-        drawMinimap();
-        // Countdown / messages
+    }
+
+    function drawMessages(): void {
         if (countdown > 0) {
             const n = Math.ceil(countdown / 60) - 0;
             const text = countdown > 180 ? "Ready…" : String(Math.max(1, n));
@@ -1051,6 +1221,24 @@ export function mount(shadow: ShadowRoot): () => void {
         },
     });
 
+    eventRow.querySelectorAll<HTMLButtonElement>("[data-event]").forEach((b) => b.addEventListener("click", () => {
+        const next = b.dataset.event as EventId;
+        if (racing || next === event) return;
+        if (race > 0 && !window.confirm("Leave the cup you're in the middle of?")) return;
+        clearGame(SAVE_ID);
+        race = 0;
+        points = [0, 0, 0, 0, 0, 0];
+        event = next;
+        showMenu();
+    }));
+    const stepTrack = (by: number): void => {
+        if (racing) return;
+        trialIndex = (trialIndex + by + TRACKS.length) % TRACKS.length;
+        showMenu();
+    };
+    $<HTMLButtonElement>(shadow, "#prevTrack").addEventListener("click", () => stepTrack(-1));
+    $<HTMLButtonElement>(shadow, "#nextTrack").addEventListener("click", () => stepTrack(1));
+
     actionBtn.addEventListener("click", () => {
         if (race === 0) points = [0, 0, 0, 0, 0, 0];
         startRace();
@@ -1066,20 +1254,18 @@ export function mount(shadow: ShadowRoot): () => void {
     highlightDifficulty(difficulty);
     const saved = loadGame<Saved>(SAVE_ID);
     if (saved && saved.race > 0 && saved.race < RACES) {
+        event = saved.cup ?? "mystery";
         race = saved.race;
         points = saved.points;
         difficulty = saved.difficulty;
         highlightDifficulty(difficulty);
-        popupMessageEl.textContent = `Cup in progress: race ${race + 1} of ${RACES} is next.`;
+        showMenu();
+        popupMessageEl.textContent = `${cupName(event as CupId)} in progress: race ${race + 1} of ${RACES} is next.`;
+        statusEl.textContent = `${cupName(event as CupId)}: race ${race + 1} of ${RACES}`;
         actionBtn.textContent = `Race ${race + 1}`;
         newCupBtn.classList.remove("hidden");
         renderStandings(null);
-    }
-    showTally();
-    buildTrack();
-    karts = [];
-    cam = { x: track[0].x, y: track[0].y, a: Math.atan2(track[0].ty, track[0].tx) };
-    render();
+    } else showMenu();
 
     return () => {
         racing = false;

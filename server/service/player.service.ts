@@ -6,6 +6,8 @@ import { PlayerProfileRepository, ProfileDoc } from '../repository/player-profil
 import { LeaderboardRepository } from '../repository/leaderboard.repository';
 import { FriendRepository } from '../repository/friend.repository';
 import { RUDE_PATTERN } from './chat.service';
+import { SaveService } from './save.service';
+import { AuthId } from '../../model/id.model';
 import { AVATARS, AVATAR_COLORS, BIO_MAX, DISPLAY_NAME_MAX, DISPLAY_NAME_MIN, NAME_CHARS, tidyName, type PlayerProfile, type PlayerTag, type PublicProfile } from '../../model/profile.model';
 
 interface Player { oid: string; username: string; since: number; profile: ProfileDoc | null }
@@ -54,7 +56,8 @@ function matchScore(q: string, name: string): number {
 @Bootstrap()
 export class PlayerService extends BaseService {
     constructor(protected appService: AppService, protected authRepository: AuthRepository, protected profileRepository: PlayerProfileRepository,
-        protected leaderboardRepository: LeaderboardRepository, protected friendRepository: FriendRepository) {
+        protected leaderboardRepository: LeaderboardRepository, protected friendRepository: FriendRepository,
+        protected saveService: SaveService) {
         super(appService);
     }
 
@@ -155,7 +158,10 @@ export class PlayerService extends BaseService {
         if (!oid) { await this.ready(true); oid = cache.byName.get(username.trim().toLowerCase()); }
         const p = oid && cache.byOid.get(oid);
         if (!p) return new ApiResponse(false, null, 'No player with that name.');
-        const [boards, links] = await Promise.all([this.leaderboardRepository.ofPlayer(p.oid), this.friendRepository.of(p.oid)]);
+        const [boards, links, achievements] = await Promise.all([
+            this.leaderboardRepository.ofPlayer(p.oid), this.friendRepository.of(p.oid),
+            this.saveService.achievements(AuthId(p.oid)).catch((): string[] => []), // the card still opens without them
+        ]);
         const finishes = boards.filter((b) => b.board.startsWith('done:')).map((b) => ({ game: b.board.slice(5), secs: b.value })).sort((a, b) => a.secs - b.secs);
         let link: PublicProfile['link'] = viewerOid ? 'none' : 'signed-out';
         if (viewerOid === p.oid) link = 'you';
@@ -163,7 +169,7 @@ export class PlayerService extends BaseService {
             const l = links.find((d) => d.from === viewerOid || d.to === viewerOid);
             if (l) link = l.accepted ? 'friends' : l.from === viewerOid ? 'outgoing' : 'incoming';
         }
-        return new ApiResponse(true, { ...this.full(p), friends: links.filter((d) => d.accepted).length, finishes, boards: boards.length, link });
+        return new ApiResponse(true, { ...this.full(p), friends: links.filter((d) => d.accepted).length, finishes, boards: boards.length, achievements, link });
     }
 
     /** Players whose username or display name matches `q` (typos allowed), best first. */

@@ -1,0 +1,165 @@
+/* Achievements: the panel (shares the chat panel's frame), the "earned!"
+   message, and the badges on profile cards. */
+
+.ach-panel .account-panel-header h2 {
+    flex: 1;
+}
+
+.ach-total {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.ach-bar {
+    height: 6px;
+    border-radius: 3px;
+    background: rgba(255, 255, 255, 0.14);
+    overflow: hidden;
+}
+
+.ach-bar i {
+    display: block;
+    height: 100%;
+    border-radius: 3px;
+    background: #facc15;
+}
+
+.ach-list {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.ach-list h3 {
+    margin: var(--space-sm) 0 0;
+    font-size: 1rem;
+}
+
+.ach-row {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 8px 12px;
+    border-radius: 10px;
+    background: var(--bg-panel-alt, #2a2650);
+    text-align: left;
+}
+
+.ach-icon {
+    flex: none;
+    width: 1.4em;
+    font-size: 1.6rem;
+    text-align: center;
+}
+
+.ach-row:not(.earned) .ach-icon {
+    filter: grayscale(1);
+    opacity: 0.45;
+}
+
+.ach-text {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.ach-text span {
+    font-size: 0.85rem;
+}
+
+.ach-text small,
+.ach-foot {
+    font-size: 0.75rem;
+    color: var(--text-secondary, #a5a3c4);
+}
+
+.ach-foot {
+    margin: 0;
+}
+
+.ach-mark {
+    flex: none;
+    width: 1em;
+    color: #facc15;
+    font-weight: bold;
+}
+
+/* ---- earned! ---- */
+
+.ach-toast {
+    position: fixed;
+    top: 16px;
+    left: 50%;
+    z-index: 3000;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: max-content;
+    max-width: min(92vw, 380px);
+    box-sizing: border-box;
+    padding: 10px 18px;
+    border-radius: 14px;
+    background: var(--bg-panel);
+    border: var(--border-width) solid #facc15;
+    box-shadow: 0 10px 24px rgba(0, 0, 0, 0.45);
+    color: var(--text-primary);
+    pointer-events: none;
+    opacity: 0;
+    transform: translate(-50%, -20px);
+    transition: transform 0.3s ease, opacity 0.3s ease;
+}
+
+.ach-toast.show {
+    opacity: 1;
+    transform: translate(-50%, 0);
+}
+
+.ach-toast-icon {
+    font-size: 1.9rem;
+}
+
+.ach-toast div {
+    display: flex;
+    flex-direction: column;
+}
+
+.ach-toast small {
+    color: #facc15;
+    font-size: 0.72rem;
+}
+
+.ach-toast div span {
+    font-size: 0.82rem;
+    opacity: 0.85;
+}
+
+/* ---- profile card ---- */
+
+.profile-badges {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.profile-badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 36px;
+    height: 36px;
+    border-radius: 10px;
+    background: var(--bg-panel-alt, #2a2650);
+    font-size: 1.25rem;
+}
+
+.profile-badge.more {
+    font-size: 0.8rem;
+    color: var(--text-secondary, #a5a3c4);
+}

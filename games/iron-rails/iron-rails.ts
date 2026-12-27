@@ -2,7 +2,7 @@ import { loadKeep, storeKeep } from "../../shared/keep-save";
 import { texture, vignette } from "../../shared/realism";
 import { playPop, playSuccess, playFail } from "../../shared/sound";
 import { buildWorld, regionAt, ringOf, simplifyArcs, type Box, type World, type WorldData } from "./world";
-import { Railway, newSave, money, LEVELS, AWAY_SHARE, AWAY_MAX_S, type Save, type Check } from "./sim";
+import { Railway, newSave, money, nextSpec, spec, AWAY_SHARE, AWAY_MAX_S, type Save, type Check } from "./sim";
 import { GOALS } from "./goals";
 
 // Iron Rails: start in one state, province or country and lay track between
@@ -145,12 +145,17 @@ const LINE_STYLE = [
     { w: 3.6, c: "#2f2a26" },
     { w: 4.4, c: "#2c79b5" },
     { w: 5.4, c: "#cf3b34" },
+    { w: 6, c: "#7c3fd1" },
+    // Ferries, whatever their size
+    { w: 2.4, c: "#eaf6fa" },
 ];
+const MAGLEV = 5, FERRY = 6;
+const styleOf = (e: { lvl: number; ferry: boolean }): number => (e.ferry ? FERRY : e.lvl);
 const SIZE_NAME = ["", "Town", "Small city", "City", "Big city", "Metropolis"];
 
 type Pick =
     | { kind: "city"; c: number }
-    | { kind: "pair"; a: number; b: number; check: Check }
+    | { kind: "pair"; a: number; b: number; check: Check; ferry: Check }
     | { kind: "line"; e: number; confirmRemove?: boolean }
     | { kind: "region"; r: number }
     | null;
@@ -314,6 +319,9 @@ function start(shadow: ShadowRoot, data: WorldData): () => void {
     };
     const regionAtScreen = (px: number, py: number): number => regionAt(w, wx(px), wy(py));
 
+    /** The two ways to join a pair of cities: track or ship. */
+    const checks = (a: number, b: number): { check: Check; ferry: Check } => ({ check: rw.check(a, b), ferry: rw.checkFerry(a, b) });
+
     // ---- the card at the bottom ---------------------------------------------
 
     const btn = (id: string, text: string, cls = "", off = false): string => `<button data-act="${id}" class="${cls}"${off ? " disabled" : ""}>${text}</button>`;
@@ -327,21 +335,21 @@ function start(shadow: ShadowRoot, data: WorldData): () => void {
             const g = save.grow[c.id] ?? 1;
             html = `<h3>${c.name}</h3><p class="sub">${w.regions[c.region].name} · ${SIZE_NAME[c.size]}${g > 1.005 ? ` · grown ×${g.toFixed(2)}` : ""}</p>
                 <p>${lines ? `${lines} line${lines > 1 ? "s" : ""} · ${Math.round(rw.cityServed[pick.c] * 100)}% of passengers get a seat` : "No station yet."}</p>
-                <p class="hint">Tap another city (or drag from this one) to lay track.</p>${btn("close", "Done", "plain")}`;
+                <p class="hint">Tap another city (or drag from this one) to lay track or start a ferry.</p>${btn("close", "Done", "plain")}`;
         } else if (pick.kind === "pair") {
-            const a = w.cities[pick.a], b = w.cities[pick.b], k = pick.check;
+            const a = w.cities[pick.a], b = w.cities[pick.b], k = pick.check, f = pick.ferry;
             html = `<h3>${a.name} → ${b.name}</h3><p class="sub">${Math.round(k.km)} km${k.water ? ` · ${k.water} km bridge or tunnel` : ""}</p>
-                ${k.ok ? `<p>Single track. Trains start running as soon as it's built.</p>` : `<p class="bad">${k.why}</p>`}
-                <div class="row">${k.ok ? btn("build", `Build · ${money(k.cost)}`, "main", save.cash < k.cost) : ""}${btn("close", "Cancel", "plain")}</div>`;
+                ${k.ok && f.ok ? `<p>Trains are faster and carry more. A ferry is slower${f.cost < k.cost ? " but cheaper" : ""}.</p>` : k.ok ? `<p>${rw.lineBetween(pick.a, pick.b) >= 0 ? "Replaces the ferry with single track." : "Single track. Trains start running as soon as it's built."}</p>` : f.ok ? `<p>Too far for track, but a ferry can sail it.</p>` : `<p class="bad">${k.why}</p>`}
+                <div class="row">${k.ok ? btn("build", `${f.ok ? "Track" : "Build"} · ${money(k.cost)}`, "main", save.cash < k.cost) : ""}${f.ok ? btn("ferry", `⛴️ Ferry · ${money(f.cost)}`, "main", save.cash < f.cost) : ""}${btn("close", "Cancel", "plain")}</div>`;
         } else if (pick.kind === "line") {
             const e = rw.edges[pick.e];
             if (!e) { pick = null; showCard(); return; }
-            const lv = LEVELS[e.lvl], next = LEVELS[e.lvl + 1], full = e.load / lv.cap;
+            const lv = spec(e), next = nextSpec(e), full = e.load / lv.cap;
             const cost = rw.upgradeCost(pick.e);
             html = `<h3>${w.cities[e.a].name} — ${w.cities[e.b].name}</h3><p class="sub">${lv.name} · ${Math.round(e.km)} km · ${lv.speed} km/h</p>
                 <div class="ir-load"><i style="width:${Math.min(100, full * 100)}%" class="${full > 1 ? "over" : full > 0.8 ? "busy" : ""}"></i></div>
                 <p>${full > 1 ? `<b class="bad">Full:</b> ${Math.round(full * 100)}% of seats wanted. Upgrade to carry more.` : `${Math.round(full * 100)}% full.`}</p>
-                <div class="row">${next ? (rw.levelLocked(e.lvl + 1) ? `<span class="lock">${next.name} unlocks at ${next.regions} regions</span>` : btn("upgrade", `${next.name} · ${money(cost)}`, "main", save.cash < cost)) : `<span class="lock">Fastest line there is</span>`}
+                <div class="row">${next ? (rw.nextLocked(pick.e) ? `<span class="lock">${next.name} unlocks at ${next.regions} regions</span>` : btn("upgrade", `${next.name} · ${money(cost)}`, "main", save.cash < cost)) : `<span class="lock">${e.ferry ? "Fastest ferry there is. A bridge could carry more, if it's close enough" : "Fastest line there is"}</span>`}
                 ${btn("remove", pick.confirmRemove ? "Really remove?" : "Remove", "danger")}${btn("close", "Done", "plain")}</div>`;
         } else {
             const r = w.regions[pick.r], open = rw.open.has(pick.r);
@@ -374,6 +382,9 @@ function start(shadow: ShadowRoot, data: WorldData): () => void {
         else if (act === "build" && pick.kind === "pair") {
             const b = pick.b;
             if (rw.build(pick.a, pick.b)) { playPop(); pick = { kind: "city", c: b }; } else playFail();
+        } else if (act === "ferry" && pick.kind === "pair") {
+            const b = pick.b;
+            if (rw.build(pick.a, b, true)) { playPop(); pick = { kind: "city", c: b }; } else playFail();
         } else if (act === "upgrade" && pick.kind === "line") {
             if (rw.upgrade(pick.e)) playSuccess(); else playFail();
         } else if (act === "remove" && pick.kind === "line") {
@@ -413,9 +424,10 @@ function start(shadow: ShadowRoot, data: WorldData): () => void {
                 <ul class="ir-help">
                 <li><b>Lay track:</b> tap a city, then another (or drag from one to the other). Lines go straight, so they can only cross regions you've unlocked. Water needs a pricey bridge or tunnel.</li>
                 <li><b>Earn:</b> every pair of connected cities sends passengers, more between big cities and fast lines. Money comes in by the second.</li>
-                <li><b>Upgrade:</b> a line can only carry so much. Red lines are full: tap one to double it, electrify it, and later make it high-speed.</li>
+                <li><b>Upgrade:</b> a line can only carry so much. Red lines are full: tap one to double it, electrify it, and later make it high-speed, then maglev.</li>
+                <li><b>Ferries:</b> join two cities by the sea. They cost far less than a long bridge and reach any island, but they are slow and carry few people. Build track between the same cities to replace one.</li>
                 <li><b>Grow:</b> cities where everyone gets a seat grow, which brings more passengers, so keep upgrading.</li>
-                <li><b>Expand:</b> tap a pale region next to yours to unlock it, or an island across a short stretch of sea. Each one costs more than the last. Crossing into a new country costs extra.</li>
+                <li><b>Expand:</b> tap a pale region next to yours to unlock it, or an island across the sea. Each one costs more than the last. Crossing into a new country costs extra.</li>
                 <li><b>The world:</b> start anywhere. The borders are real ones; big countries are split into their states or provinces.</li>
                 <li>Your railway is saved for good and keeps earning a little while the game is closed (up to 8 hours).</li>
                 <li>Drag to move the map, pinch or scroll to zoom.</li>
@@ -514,7 +526,7 @@ function start(shadow: ShadowRoot, data: WorldData): () => void {
         pinch = 0;
         if (dragLine) {
             const b = cityAt(p.x, p.y);
-            if (b >= 0 && b !== dragLine.a) pick = { kind: "pair", a: dragLine.a, b, check: rw.check(dragLine.a, b) };
+            if (b >= 0 && b !== dragLine.a) pick = { kind: "pair", a: dragLine.a, b, ...checks(dragLine.a, b) };
             else pick = { kind: "city", c: dragLine.a };
             dragLine = null;
             showCard();
@@ -533,8 +545,8 @@ function start(shadow: ShadowRoot, data: WorldData): () => void {
         if (sheetKind) showSheet(sheetKind);
         const c = cityAt(x, y);
         if (c >= 0) {
-            if (pick?.kind === "city" && pick.c !== c) pick = { kind: "pair", a: pick.c, b: c, check: rw.check(pick.c, c) };
-            else if (pick?.kind === "pair" && pick.b !== c) pick = { kind: "pair", a: pick.b, b: c, check: rw.check(pick.b, c) };
+            if (pick?.kind === "city" && pick.c !== c) pick = { kind: "pair", a: pick.c, b: c, ...checks(pick.c, c) };
+            else if (pick?.kind === "pair" && pick.b !== c) pick = { kind: "pair", a: pick.b, b: c, ...checks(pick.b, c) };
             else pick = { kind: "city", c };
         } else {
             const e = lineAt(x, y);
@@ -729,23 +741,23 @@ function start(shadow: ShadowRoot, data: WorldData): () => void {
         // Lines and trains, gathered into a few paths so a big railway still draws fast.
         const t = now / 1000;
         const halo = LINE_STYLE.map(() => new Path2D()), base = LINE_STYLE.map(() => new Path2D()), inner = LINE_STYLE.map(() => new Path2D());
-        const trains = [new Path2D(), new Path2D()];
+        const trains = [new Path2D(), new Path2D()], ships = new Path2D();
         let picked = null as [number, number, number, number, number] | null;
         const zoomedOut = s < 0.1;
         rw.edges.forEach((e, i) => {
             const a = w.cities[e.a], b = w.cities[e.b];
             const ax = sx(a.x), ay = sy(a.y), bx = sx(b.x), by = sy(b.y);
             if (Math.max(ax, bx) < -20 || Math.min(ax, bx) > cw + 20 || Math.max(ay, by) < -20 || Math.min(ay, by) > ch + 20) return;
-            const full = e.load / LEVELS[e.lvl].cap;
-            if (full > 1) { halo[e.lvl].moveTo(ax, ay); halo[e.lvl].lineTo(bx, by); }
-            base[e.lvl].moveTo(ax, ay); base[e.lvl].lineTo(bx, by);
-            inner[e.lvl].moveTo(ax, ay); inner[e.lvl].lineTo(bx, by);
-            if (pick?.kind === "line" && pick.e === i) picked = [ax, ay, bx, by, e.lvl];
+            const lv = spec(e), st = styleOf(e), full = e.load / lv.cap;
+            if (full > 1) { halo[st].moveTo(ax, ay); halo[st].lineTo(bx, by); }
+            base[st].moveTo(ax, ay); base[st].lineTo(bx, by);
+            inner[st].moveTo(ax, ay); inner[st].lineTo(bx, by);
+            if (pick?.kind === "line" && pick.e === i) picked = [ax, ay, bx, by, st];
             // Trains: more of them on busier lines, faster on better ones.
             const len = Math.hypot(bx - ax, by - ay);
             if (len < 14) return;
-            const n = Math.max(1, Math.min(6, Math.floor(len / 24), Math.round((Math.min(e.load, LEVELS[e.lvl].cap) / LEVELS[e.lvl].cap) * 5)));
-            const speed = (LEVELS[e.lvl].speed / 3600) * 60; // map km per real second, sped up
+            const n = Math.max(1, Math.min(6, Math.floor(len / 24), Math.round(Math.min(1, full) * 5)));
+            const speed = (lv.speed / 3600) * 60; // map km per real second, sped up
             const dx = (bx - ax) / len, dy = (by - ay) / len;
             const hl = zoomedOut ? 3 : 4.5, hw = zoomedOut ? 1.5 : 2;
             const path = trains[e.lvl >= 3 ? 1 : 0];
@@ -753,6 +765,16 @@ function start(shadow: ShadowRoot, data: WorldData): () => void {
                 let u = ((t * speed) / e.km + k / n) % 1;
                 if (k % 2) u = 1 - u;
                 const x = ax + (bx - ax) * u, y = ay + (by - ay) * u;
+                if (e.ferry) { // a hull with a pointed bow, facing the way it sails
+                    const f = k % 2 ? -1 : 1, fx = dx * f, fy = dy * f;
+                    ships.moveTo(x + fx * (hl + 3), y + fy * (hl + 3));
+                    ships.lineTo(x + fx * 1.5 - fy * (hw + 1), y + fy * 1.5 + fx * (hw + 1));
+                    ships.lineTo(x - fx * hl - fy * (hw + 1), y - fy * hl + fx * (hw + 1));
+                    ships.lineTo(x - fx * hl + fy * (hw + 1), y - fy * hl - fx * (hw + 1));
+                    ships.lineTo(x + fx * 1.5 + fy * (hw + 1), y + fy * 1.5 - fx * (hw + 1));
+                    ships.closePath();
+                    continue;
+                }
                 path.moveTo(x - dx * hl - dy * hw, y - dy * hl + dx * hw);
                 path.lineTo(x + dx * hl - dy * hw, y + dy * hl + dx * hw);
                 path.lineTo(x + dx * hl + dy * hw, y + dy * hl - dx * hw);
@@ -773,26 +795,41 @@ function start(shadow: ShadowRoot, data: WorldData): () => void {
             ctx.lineCap = "butt";
             ctx.strokeStyle = "rgba(70, 45, 25, 0.7)";
             ctx.setLineDash([1.4, 2.6]);
-            for (let l = 2; l < LINE_STYLE.length; l++) { ctx.lineWidth = LINE_STYLE[l].w + 6; ctx.stroke(base[l]); }
+            for (let l = 2; l < MAGLEV; l++) { ctx.lineWidth = LINE_STYLE[l].w + 6; ctx.stroke(base[l]); }
             ctx.setLineDash([]);
             ctx.lineCap = "round";
         }
+        // Ferry routes: a dashed wake on the water
+        ctx.strokeStyle = "rgba(36, 84, 104, 0.75)";
+        ctx.setLineDash([6, 6]);
+        ctx.lineWidth = LINE_STYLE[FERRY].w + 1.6;
+        ctx.stroke(base[FERRY]);
+        ctx.strokeStyle = LINE_STYLE[FERRY].c;
+        ctx.lineWidth = LINE_STYLE[FERRY].w;
+        ctx.stroke(inner[FERRY]);
+        ctx.setLineDash([]);
         ctx.strokeStyle = "#2a1d12";
-        for (let l = 1; l < LINE_STYLE.length; l++) { ctx.lineWidth = LINE_STYLE[l].w + 2; ctx.stroke(base[l]); }
-        for (let l = 1; l < LINE_STYLE.length; l++) {
+        for (let l = 1; l <= MAGLEV; l++) { ctx.lineWidth = LINE_STYLE[l].w + 2; ctx.stroke(base[l]); }
+        for (let l = 1; l <= MAGLEV; l++) {
             ctx.strokeStyle = l === 2 ? "#d9c9a8" : LINE_STYLE[l].c;
             ctx.lineWidth = l === 2 ? 1.2 : LINE_STYLE[l].w;
             if (l === 1) ctx.setLineDash([5, 3]);
             ctx.stroke(inner[l]);
             ctx.setLineDash([]);
         }
+        // Maglev: a glowing guideway down the middle
+        ctx.strokeStyle = "#b9f3ff";
+        ctx.lineWidth = 1.6;
+        ctx.stroke(inner[MAGLEV]);
         ctx.lineWidth = 1;
         ctx.strokeStyle = "#1a120b";
         ctx.fillStyle = "#fff3d6";
         ctx.fill(trains[0]);
         ctx.fillStyle = "#ffffff";
         ctx.fill(trains[1]);
-        if (!zoomedOut) { ctx.stroke(trains[0]); ctx.stroke(trains[1]); }
+        ctx.fillStyle = "#e4572e";
+        ctx.fill(ships);
+        if (!zoomedOut) { ctx.stroke(trains[0]); ctx.stroke(trains[1]); ctx.stroke(ships); }
 
         // A line being dragged or about to be built.
         const preview = (a: number, x: number, y: number, ok: boolean): void => {
@@ -804,9 +841,9 @@ function start(shadow: ShadowRoot, data: WorldData): () => void {
         };
         if (dragLine) {
             const b = cityAt(dragLine.x, dragLine.y);
-            preview(dragLine.a, b >= 0 ? sx(w.cities[b].x) : dragLine.x, b >= 0 ? sy(w.cities[b].y) : dragLine.y, b >= 0 && rw.check(dragLine.a, b).ok);
+            preview(dragLine.a, b >= 0 ? sx(w.cities[b].x) : dragLine.x, b >= 0 ? sy(w.cities[b].y) : dragLine.y, b >= 0 && (rw.check(dragLine.a, b).ok || rw.checkFerry(dragLine.a, b).ok));
         }
-        if (pick?.kind === "pair") preview(pick.a, sx(w.cities[pick.b].x), sy(w.cities[pick.b].y), pick.check.ok);
+        if (pick?.kind === "pair") preview(pick.a, sx(w.cities[pick.b].x), sy(w.cities[pick.b].y), pick.check.ok || pick.ferry.ok);
 
         // Cities: also gathered into a few paths.
         const faded = new Path2D(), rings = new Path2D(), dots = [new Path2D(), new Path2D(), new Path2D()];
@@ -874,7 +911,7 @@ function start(shadow: ShadowRoot, data: WorldData): () => void {
         if (now - goalAt > 1000) { goalAt = now; checkGoals(); }
         if (now - cardAt > 1000 && (pick?.kind === "line" || pick?.kind === "region" || pick?.kind === "pair")) {
             cardAt = now;
-            if (pick.kind === "pair") pick.check = rw.check(pick.a, pick.b);
+            if (pick.kind === "pair") Object.assign(pick, checks(pick.a, pick.b));
             if (!pressing) showCard();
         }
         if (now - saveAt > 5000) { saveAt = now; store(); }

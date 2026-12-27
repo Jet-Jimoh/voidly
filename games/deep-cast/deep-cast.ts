@@ -1,7 +1,7 @@
 import { $ } from "../../src/dom";
 import { canvasFont, setupResponsiveCanvas, CANVAS_COLORS } from "../../shared/canvas-theme";
 import { playSuccess, playFail, playPop } from "../../shared/sound";
-import { createUpgradeShop, loadProgress, levelOf, addCoins, showWalletIn, type UpgradeDef } from "../../shared/upgrades";
+import { createUpgradeShop, loadProgress, saveProgress, levelOf, addCoins, showWalletIn, type UpgradeDef } from "../../shared/upgrades";
 import { createPause } from "../../shared/pause";
 import { createTouchPad } from "../../shared/touch-pad";
 import { shadeColor, texture } from "../../shared/realism";
@@ -14,6 +14,9 @@ import { shadeColor, texture } from "../../shared/realism";
 // green catch bar up, let go and it sinks. Keep the fish inside the bar to
 // fill the catch meter and reel it in; let the meter empty and it escapes.
 // Every catch sells for coins; spend them on gear that carries over.
+// Two places to fish: the lake, and (once you've bought a boat) the ocean,
+// which is deeper, with its own fish. Now and then a legendary fish passes
+// through for a minute: a banner says how deep it is.
 
 const CANVAS_W = 800;
 const CANVAS_H = 500;
@@ -21,13 +24,24 @@ const STEP_MS = 1000 / 60;
 const DT = 1 / 60;
 const SURFACE_Y = 150; // screen y of the water surface when the camera is at the top
 const PX_PER_M = 8;
-const LAKE_DEPTH = 120; // m
+type Area = "lake" | "ocean";
+const BED: Record<Area, number> = { lake: 120, ocean: 180 }; // how deep the bottom is, m
+const FISH_COUNT: Record<Area, number> = { lake: 26, ocean: 36 };
+const LINE_REACH = [25, 45, 70, 95, 120]; // m, by Line level
+const OCEAN_REACH = 1.5; // the boat's rig lets the same line go deeper
+const OCEAN_PRICE = 800;
+// Legendary visits, in seconds: how long between them and how long one stays.
+const LEGEND_GAP: [number, number] = [60, 110];
+const LEGEND_STAY = 75;
+/** Deep ones wait longer: a hook takes 45 s to sink 140 m. */
+const LEGEND_STAY_PER_M = 0.7;
 const DOCK_X = 110;
 const LURE_STEER = 120; // px/s sideways when steering the lure underwater
 const ROD_TIP = { x: DOCK_X + 52, y: SURFACE_Y - 70 };
 const MAX_CAST_PX = 560;
 const GAME_ID = "deep-cast";
 const JOURNAL_KEY = "voidly-progress:deep-cast-journal";
+const AREA_KEY = "voidly-progress:deep-cast-area";
 // Catch meter tuning (meter runs 0 at the bottom to 1 at the top).
 const BAR_BASE = 0.32; // green bar height with the starter rod
 const BAR_PER_ROD = 0.022;
@@ -53,6 +67,13 @@ export interface Species {
     len: number; // body length px at max weight
     junk?: boolean;
     glow?: boolean;
+    /** Lives in the ocean (otherwise the lake). */
+    ocean?: boolean;
+    /** Never just around: visits now and then. */
+    legend?: boolean;
+    shape?: "long" | "slim" | "bill" | "squid" | "shark";
+    /** A light on a stalk. */
+    lamp?: boolean;
 }
 
 export const SPECIES: Species[] = [
@@ -60,18 +81,37 @@ export const SPECIES: Species[] = [
     { id: "perch", name: "Yellow Perch", minDepth: 2, maxDepth: 22, minKg: 0.2, maxKg: 1.1, pricePerKg: 5, basePrice: 3, strength: 0.5, speed: 45, rarity: 9, color: "#a3a32a", belly: "#fde68a", len: 32 },
     { id: "trout", name: "Rainbow Trout", minDepth: 5, maxDepth: 35, minKg: 0.5, maxKg: 5, pricePerKg: 5, basePrice: 6, strength: 0.95, speed: 70, rarity: 7, color: "#64748b", belly: "#f9a8d4", len: 50 },
     { id: "bass", name: "Largemouth Bass", minDepth: 4, maxDepth: 30, minKg: 0.5, maxKg: 4.5, pricePerKg: 5, basePrice: 6, strength: 0.95, speed: 55, rarity: 7, color: "#4d7c0f", belly: "#d9f99d", len: 48 },
-    { id: "pike", name: "Northern Pike", minDepth: 10, maxDepth: 45, minKg: 1, maxKg: 9, pricePerKg: 5, basePrice: 10, strength: 1.4, speed: 80, rarity: 5, color: "#3f6212", belly: "#ecfccb", len: 72 },
+    { id: "pike", name: "Northern Pike", minDepth: 10, maxDepth: 45, minKg: 1, maxKg: 9, pricePerKg: 5, basePrice: 10, strength: 1.4, speed: 80, rarity: 5, color: "#3f6212", belly: "#ecfccb", len: 72, shape: "slim" },
     { id: "catfish", name: "Channel Catfish", minDepth: 25, maxDepth: 70, minKg: 2, maxKg: 16, pricePerKg: 4, basePrice: 12, strength: 1.6, speed: 35, rarity: 5, color: "#57534e", belly: "#d6d3d1", len: 70 },
     { id: "sturgeon", name: "Lake Sturgeon", minDepth: 50, maxDepth: 110, minKg: 10, maxKg: 60, pricePerKg: 2.5, basePrice: 30, strength: 2.4, speed: 30, rarity: 2.5, color: "#44403c", belly: "#a8a29e", len: 110 },
-    { id: "eel", name: "Glowfin Eel", minDepth: 70, maxDepth: 120, minKg: 3, maxKg: 12, pricePerKg: 8, basePrice: 40, strength: 1.9, speed: 60, rarity: 2, color: "#0e7490", belly: "#67e8f9", len: 90, glow: true },
-    { id: "lantern", name: "Abyss Lanternfish", minDepth: 95, maxDepth: 120, minKg: 1, maxKg: 6, pricePerKg: 25, basePrice: 60, strength: 1.5, speed: 50, rarity: 1, color: "#312e81", belly: "#c4b5fd", len: 46, glow: true },
+    { id: "eel", name: "Glowfin Eel", minDepth: 70, maxDepth: 120, minKg: 3, maxKg: 12, pricePerKg: 8, basePrice: 40, strength: 1.9, speed: 60, rarity: 2, color: "#0e7490", belly: "#67e8f9", len: 90, glow: true, shape: "long" },
+    { id: "lantern", name: "Abyss Lanternfish", minDepth: 95, maxDepth: 120, minKg: 1, maxKg: 6, pricePerKg: 25, basePrice: 60, strength: 1.5, speed: 50, rarity: 1, color: "#312e81", belly: "#c4b5fd", len: 46, glow: true, lamp: true },
     { id: "boot", name: "Old Boot", minDepth: 0, maxDepth: 120, minKg: 0.8, maxKg: 1.2, pricePerKg: 0, basePrice: 0, strength: 0.15, speed: 0, rarity: 1.2, color: "#78350f", belly: "#78350f", len: 28, junk: true },
+    { id: "moonscale", name: "Moonscale Koi", minDepth: 6, maxDepth: 24, minKg: 8, maxKg: 14, pricePerKg: 3, basePrice: 80, strength: 1.8, speed: 45, rarity: 0, color: "#e2e8f0", belly: "#fb7185", len: 84, glow: true, legend: true },
+    { id: "whiskers", name: "Old Whiskers", minDepth: 28, maxDepth: 66, minKg: 40, maxKg: 70, pricePerKg: 1.5, basePrice: 90, strength: 2.3, speed: 35, rarity: 0, color: "#8a6f3a", belly: "#fde68a", len: 130, legend: true },
+    { id: "abyssking", name: "The Abyss King", minDepth: 92, maxDepth: 118, minKg: 60, maxKg: 95, pricePerKg: 1.2, basePrice: 140, strength: 2.6, speed: 45, rarity: 0, color: "#6d28d9", belly: "#f0abfc", len: 140, glow: true, lamp: true, legend: true },
+
+    { id: "mackerel", name: "Mackerel", ocean: true, minDepth: 0, maxDepth: 25, minKg: 0.3, maxKg: 1.6, pricePerKg: 6, basePrice: 5, strength: 0.6, speed: 85, rarity: 10, color: "#2f7f9e", belly: "#e2e8f0", len: 36 },
+    { id: "mahi", name: "Mahi-mahi", ocean: true, minDepth: 0, maxDepth: 35, minKg: 3, maxKg: 18, pricePerKg: 4, basePrice: 12, strength: 1.3, speed: 90, rarity: 5, color: "#16a34a", belly: "#fde047", len: 74 },
+    { id: "snapper", name: "Red Snapper", ocean: true, minDepth: 10, maxDepth: 60, minKg: 1, maxKg: 9, pricePerKg: 5, basePrice: 10, strength: 1.1, speed: 50, rarity: 7, color: "#dc4b4b", belly: "#fecaca", len: 54 },
+    { id: "barracuda", name: "Barracuda", ocean: true, minDepth: 3, maxDepth: 45, minKg: 2, maxKg: 16, pricePerKg: 3.5, basePrice: 14, strength: 1.5, speed: 110, rarity: 4, color: "#64748b", belly: "#f1f5f9", len: 88, shape: "slim" },
+    { id: "tuna", name: "Bluefin Tuna", ocean: true, minDepth: 30, maxDepth: 95, minKg: 20, maxKg: 180, pricePerKg: 0.8, basePrice: 35, strength: 2.2, speed: 95, rarity: 3, color: "#1e3a8a", belly: "#cbd5e1", len: 118 },
+    { id: "grouper", name: "Giant Grouper", ocean: true, minDepth: 40, maxDepth: 110, minKg: 8, maxKg: 60, pricePerKg: 1.8, basePrice: 25, strength: 1.9, speed: 30, rarity: 5, color: "#7c5a3c", belly: "#e7d3b8", len: 96 },
+    { id: "swordfish", name: "Swordfish", ocean: true, minDepth: 60, maxDepth: 145, minKg: 30, maxKg: 200, pricePerKg: 0.8, basePrice: 55, strength: 2.4, speed: 90, rarity: 2.2, color: "#334155", belly: "#e2e8f0", len: 120, shape: "bill" },
+    { id: "squid", name: "Giant Squid", ocean: true, minDepth: 95, maxDepth: 180, minKg: 10, maxKg: 80, pricePerKg: 1.8, basePrice: 65, strength: 2.1, speed: 55, rarity: 2.4, color: "#be3455", belly: "#fda4af", len: 112, shape: "squid" },
+    { id: "angler", name: "Anglerfish", ocean: true, minDepth: 115, maxDepth: 180, minKg: 2, maxKg: 22, pricePerKg: 6, basePrice: 70, strength: 1.6, speed: 30, rarity: 2.4, color: "#3f2d56", belly: "#a78bfa", len: 60, glow: true, lamp: true },
+    { id: "oarfish", name: "Oarfish", ocean: true, minDepth: 140, maxDepth: 180, minKg: 20, maxKg: 90, pricePerKg: 1.6, basePrice: 95, strength: 2.2, speed: 45, rarity: 1.6, color: "#94a3b8", belly: "#fb7185", len: 150, glow: true, shape: "long" },
+    { id: "bottle", name: "Message in a Bottle", ocean: true, minDepth: 0, maxDepth: 180, minKg: 0.4, maxKg: 0.6, pricePerKg: 0, basePrice: 15, strength: 0.15, speed: 0, rarity: 1, color: "#5eead4", belly: "#99f6e4", len: 24, junk: true },
+    { id: "goldmarlin", name: "Golden Marlin", ocean: true, minDepth: 12, maxDepth: 60, minKg: 150, maxKg: 320, pricePerKg: 0.4, basePrice: 150, strength: 2.4, speed: 100, rarity: 0, color: "#eab308", belly: "#fef9c3", len: 150, shape: "bill", glow: true, legend: true },
+    { id: "ghostshark", name: "Ghost Shark", ocean: true, minDepth: 66, maxDepth: 130, minKg: 200, maxKg: 500, pricePerKg: 0.3, basePrice: 180, strength: 2.6, speed: 70, rarity: 0, color: "#cbd5e1", belly: "#f8fafc", len: 165, shape: "shark", glow: true, legend: true },
+    { id: "leviathan", name: "The Leviathan", ocean: true, minDepth: 140, maxDepth: 178, minKg: 600, maxKg: 990, pricePerKg: 0.2, basePrice: 260, strength: 2.8, speed: 55, rarity: 0, color: "#0f766e", belly: "#5eead4", len: 210, shape: "long", glow: true, legend: true },
 ];
+const inArea = (sp: Species, area: Area): boolean => !!sp.ocean === (area === "ocean");
 
 export const UPGRADES: UpgradeDef[] = [
     { id: "rod", name: "Rod", maxLevel: 9, baseCost: 25, growth: 1.45, describe: (l) => `Catch bar ${Math.round((BAR_BASE + l * BAR_PER_ROD) * 100)}% of the meter` },
     { id: "reel", name: "Reel", maxLevel: 9, baseCost: 20, growth: 1.45, describe: (l) => `Reels in ${l * 10}% faster` },
-    { id: "line", name: "Line", maxLevel: 4, baseCost: 30, growth: 2.1, describe: (l) => `Reaches ${[25, 45, 70, 95, 120][l]} m deep` },
+    { id: "line", name: "Line", maxLevel: 4, baseCost: 30, growth: 2.1, describe: (l) => `Reaches ${LINE_REACH[l]} m (${Math.round(LINE_REACH[l] * OCEAN_REACH)} m in the ocean)` },
     { id: "bait", name: "Bait", maxLevel: 7, baseCost: 35, growth: 1.55, describe: (l) => (l ? `Bites +${l * 20}%, rarer fish more likely` : "Plain worm") },
     { id: "glow", name: "Glow Lure", maxLevel: 2, baseCost: 60, growth: 2.5, describe: (l) => ["Fish can't see it past 60 m", "Visible to 100 m", "Visible everywhere"][l] },
 ];
@@ -123,6 +163,7 @@ const TEMPLATE = `
     <div class="fish-controls">
         <button id="reelBtn" class="btn-danger reel-btn">Hold: Cast / Reel</button>
         <button id="shopBtn">🎣 Tackle Shop</button>
+        <button id="areaBtn"></button>
         <button id="journalBtn">📖 Journal</button>
     </div>
     <p id="walletLine" class="wallet-line"></p>
@@ -154,9 +195,21 @@ export function mount(shadow: ShadowRoot): () => void {
         barSize = BAR_BASE + levelOf(p, "rod") * BAR_PER_ROD;
         reelMul = 1 + levelOf(p, "reel") * 0.1;
         reelSpeed = 3 + levelOf(p, "reel") * 0.9;
-        maxDepth = [25, 45, 70, 95, 120][levelOf(p, "line")];
+        maxDepth = Math.round(LINE_REACH[levelOf(p, "line")] * (area === "ocean" ? OCEAN_REACH : 1));
         baitLevel = levelOf(p, "bait");
         glowLevel = levelOf(p, "glow");
+    }
+
+    // Where you're fishing. The boat (for the ocean) is bought once.
+    const areaBtn = $<HTMLButtonElement>(shadow, "#areaBtn");
+    const hasBoat = (): boolean => levelOf(loadProgress(GAME_ID), "boat") > 0;
+    let area: Area = "lake";
+    try {
+        if (localStorage.getItem(AREA_KEY) === "ocean" && hasBoat()) area = "ocean";
+    } catch { /* storage unavailable */ }
+    const bed = (): number => BED[area];
+    function showArea(): void {
+        areaBtn.textContent = area === "ocean" ? "🏞️ Back to the lake" : hasBoat() ? "🌊 Sail to the ocean" : `🌊 Buy a boat · ${OCEAN_PRICE} coins`;
     }
     applyGear();
 
@@ -167,6 +220,9 @@ export function mount(shadow: ShadowRoot): () => void {
     let lure = { x: ROD_TIP.x, y: ROD_TIP.y, depth: 0, vx: 0, vy: 0 };
     let fish: Fish[] = [];
     let hooked: Fish | null = null;
+    // The legendary fish passing through (if any), and seconds until it leaves or the next one comes.
+    let legend: Fish | null = null;
+    let legendTimer = LEGEND_GAP[0] * 0.6;
     // Fight: the green bar (bottom edge + velocity), the fish marker and where
     // it's heading, and the catch meter.
     let barPos = 0;
@@ -193,7 +249,7 @@ export function mount(shadow: ShadowRoot): () => void {
     }
 
     function pickSpecies(depth: number): Species {
-        const options = SPECIES.filter((s) => depth >= s.minDepth && depth <= s.maxDepth);
+        const options = SPECIES.filter((s) => inArea(s, area) && !s.legend && depth >= s.minDepth && depth <= s.maxDepth);
         // Better bait tilts the odds toward rarer fish (and away from boots).
         const weight = (s: Species): number => (s.junk ? s.rarity / (1 + baitLevel) : s.rarity * (1 + (baitLevel * 0.5) / s.rarity));
         const total = options.reduce((a, s) => a + weight(s), 0);
@@ -206,15 +262,57 @@ export function mount(shadow: ShadowRoot): () => void {
     }
 
     function spawnFish(): Fish {
-        const depth = 1 + Math.random() * (LAKE_DEPTH - 2);
-        const sp = pickSpecies(depth);
+        const depth = 1 + Math.random() * (bed() - 2);
+        return makeFish(pickSpecies(depth), depth);
+    }
+
+    function makeFish(sp: Species, depth: number): Fish {
         const kg = sp.minKg + Math.pow(Math.random(), 2.2) * (sp.maxKg - sp.minKg);
         const dir = Math.random() < 0.5 ? -1 : 1;
         return { sp, kg, x: 200 + Math.random() * 560, depth: Math.max(sp.minDepth + 0.5, Math.min(sp.maxDepth - 0.5, depth)), vx: dir * sp.speed * (0.4 + Math.random() * 0.4), phase: Math.random() * 6, state: "swim", timer: 0, ignore: 0 };
     }
 
     function fillLake(): void {
-        while (fish.length < 26) fish.push(spawnFish());
+        while (fish.length < FISH_COUNT[area]) fish.push(spawnFish());
+    }
+
+    /** Legendary fish come one at a time, only where your line and lure can reach them. */
+    function stepLegend(): void {
+        legendTimer -= DT;
+        if (legendTimer > 0 || (legend && (legend === hooked || legend.state === "nibble"))) return;
+        if (legend) {
+            fish = fish.filter((f) => f !== legend);
+            legend = null;
+            legendTimer = LEGEND_GAP[0] + Math.random() * (LEGEND_GAP[1] - LEGEND_GAP[0]);
+            return;
+        }
+        const reach = Math.min(maxDepth, glowLimit()) - 1;
+        const options = SPECIES.filter((s) => s.legend && inArea(s, area) && s.minDepth + 3 < reach);
+        if (!options.length) { legendTimer = 20; return; }
+        // One you haven't caught yet is more likely to show up.
+        const fresh = options.filter((s) => !journal[s.id]);
+        const pool = fresh.length && Math.random() < 0.7 ? fresh : options;
+        const sp = pool[Math.floor(Math.random() * pool.length)];
+        const top = sp.minDepth + 1, bottom = Math.min(sp.maxDepth, reach);
+        legend = makeFish(sp, top + Math.random() * (bottom - top));
+        fish.push(legend);
+        legendTimer = LEGEND_STAY + legend.depth * LEGEND_STAY_PER_M;
+        playPop();
+    }
+
+    function setArea(next: Area): void {
+        area = next;
+        try { localStorage.setItem(AREA_KEY, area); } catch { /* storage unavailable */ }
+        applyGear();
+        fish = [];
+        bubbles = [];
+        legend = null;
+        legendTimer = LEGEND_GAP[0] * 0.6;
+        popupEl.classList.add("hidden");
+        retrieve();
+        fillLake();
+        showArea();
+        setStatus(area === "ocean" ? "Out on the open ocean. Ready to cast" : "Back at the lake. Ready to cast");
     }
 
     function cast(power: number): void {
@@ -262,10 +360,14 @@ export function mount(shadow: ShadowRoot): () => void {
         journal[f.sp.id] = entry;
         try { localStorage.setItem(JOURNAL_KEY, JSON.stringify(journal)); } catch { /* ignore */ }
         fish = fish.filter((x) => x !== f);
+        if (f === legend) {
+            legend = null;
+            legendTimer = LEGEND_GAP[1];
+        }
         hooked = null;
         phase = "result";
-        popupMessageEl.textContent = f.sp.junk ? "You reeled in… an old boot." : `${entry.count === 1 ? "New species! " : ""}${f.sp.name} · ${f.kg.toFixed(2)} kg`;
-        popupSubEl.textContent = f.sp.junk ? "Worth nothing, but it's yours now." : `Sold for ${price} coins${record && entry.count > 1 ? " · personal best!" : ""}`;
+        popupMessageEl.textContent = f.sp.junk ? (f.sp.id === "boot" ? "You reeled in… an old boot." : "A message in a bottle! It says: “Fish deeper.”") : f.sp.legend ? `✨ Legendary! ${f.sp.name} · ${f.kg.toFixed(1)} kg` : `${entry.count === 1 ? "New species! " : ""}${f.sp.name} · ${f.kg.toFixed(2)} kg`;
+        popupSubEl.textContent = f.sp.id === "boot" ? "Worth nothing, but it's yours now." : `Sold for ${price} coins${record && entry.count > 1 ? " · personal best!" : ""}`;
         popupEl.classList.remove("hidden");
         playSuccess();
         renderJournal();
@@ -296,7 +398,8 @@ export function mount(shadow: ShadowRoot): () => void {
             f.x += f.vx * DT;
             if (f.x < 170 || f.x > CANVAS_W + 40) f.vx = -f.vx;
             f.depth += Math.sin(f.phase * 0.2) * 0.02;
-            const sight = 6 + baitLevel * 1.5;
+            // Other fish keep their distance while a legend is about, so your hook can get down to it.
+            const sight = legend && !f.sp.legend ? 2.5 : (6 + baitLevel * 1.5) * (f.sp.legend ? 1.6 : 1);
             if (lureIn && visible && f.ignore <= 0 && distM < sight && !f.sp.junk && Math.random() < 0.02 * (1 + baitLevel * 0.2)) f.state = "approach";
             // Junk just sits on the bottom-ish and gets snagged if the lure drags by.
             if (f.sp.junk && lureIn && distM < 1.5 && !hooked) startFight(f);
@@ -328,7 +431,8 @@ export function mount(shadow: ShadowRoot): () => void {
     function step(): void {
         t += DT;
         fillLake();
-        if (Math.random() < 0.05) bubbles.push({ x: 180 + Math.random() * 600, depth: 5 + Math.random() * LAKE_DEPTH, r: 1 + Math.random() * 3 });
+        if (phase !== "result") stepLegend();
+        if (Math.random() < 0.05) bubbles.push({ x: 180 + Math.random() * 600, depth: 5 + Math.random() * bed(), r: 1 + Math.random() * 3 });
         for (const b of bubbles) b.depth -= DT * 3;
         bubbles = bubbles.filter((b) => b.depth > 0);
 
@@ -355,7 +459,7 @@ export function mount(shadow: ShadowRoot): () => void {
                 lure.x -= reelSpeed * PX_PER_M * DT * 0.6; // reeling also brings it toward the dock
                 if (lure.depth <= 0.05 || lure.x <= DOCK_X + 70) return retrieve();
             } else {
-                lure.depth = Math.min(maxDepth, LAKE_DEPTH - 0.5, lure.depth + 3.2 * DT);
+                lure.depth = Math.min(maxDepth, bed() - 0.5, lure.depth + 3.2 * DT);
             }
             setStatus(`Depth ${lure.depth.toFixed(0)} m${lure.depth >= maxDepth - 0.1 ? " (end of your line)" : ""}`);
         } else if (phase === "fight" && hooked) {
@@ -398,7 +502,7 @@ export function mount(shadow: ShadowRoot): () => void {
         const ang = Math.sin(t * 1.3 + f.phase) * 0.5;
         const horiz = Math.max(2, lineOut * 0.75);
         f.x = Math.min(CANVAS_W - 20, ROD_TIP.x + horiz * PX_PER_M * (0.8 + Math.cos(ang) * 0.2));
-        f.depth = Math.max(0.5, Math.min(LAKE_DEPTH - 1, Math.sqrt(Math.max(0, lineOut * lineOut - horiz * horiz)) + 2 + (fishPos - 0.5) * 3));
+        f.depth = Math.max(0.5, Math.min(bed() - 1, Math.sqrt(Math.max(0, lineOut * lineOut - horiz * horiz)) + 2 + (fishPos - 0.5) * 3));
         f.vx = fishTarget > fishPos ? f.sp.speed : -f.sp.speed;
         lure.x = f.x;
         lure.depth = f.depth;
@@ -465,6 +569,8 @@ export function mount(shadow: ShadowRoot): () => void {
                 ctx.fillRect(cx - 70, cy - 70, 140, 140);
                 ctx.restore();
             }
+            if (area === "ocean") drawIslands(sY);
+            else {
             // Far shore: a hazy blue ridge, then the wooded hills and pines
             ctx.fillStyle = "#8fb3c4";
             ctx.beginPath();
@@ -496,22 +602,24 @@ export function mount(shadow: ShadowRoot): () => void {
                 ctx.lineTo(jx + 1, sY - 18);
                 ctx.fill();
             }
+            }
         }
         // Water, darkening with depth
-        const bottomY = dy(LAKE_DEPTH);
+        const bottomY = dy(bed());
+        const sea = area === "ocean";
         const water = ctx.createLinearGradient(0, sY, 0, bottomY);
-        water.addColorStop(0, "#2a8fb8");
-        water.addColorStop(0.2, "#1d6a92");
-        water.addColorStop(0.55, "#103e5e");
-        water.addColorStop(1, "#050f1f");
+        water.addColorStop(0, sea ? "#1593c4" : "#2a8fb8");
+        water.addColorStop(0.2, sea ? "#0f6aa8" : "#1d6a92");
+        water.addColorStop(0.55, sea ? "#0a3566" : "#103e5e");
+        water.addColorStop(1, sea ? "#020816" : "#050f1f");
         ctx.fillStyle = water;
         ctx.fillRect(0, Math.max(0, sY), CANVAS_W, Math.min(CANVAS_H, bottomY) - Math.max(0, sY));
         if (sY > -200) {
             // The shore and sky reflected just under the surface
             if (sY > 0) {
                 const refl = ctx.createLinearGradient(0, sY, 0, sY + 34);
-                refl.addColorStop(0, "rgba(40, 80, 55, 0.45)");
-                refl.addColorStop(1, "rgba(40, 80, 55, 0)");
+                refl.addColorStop(0, sea ? "rgba(190, 235, 255, 0.3)" : "rgba(40, 80, 55, 0.45)");
+                refl.addColorStop(1, sea ? "rgba(190, 235, 255, 0)" : "rgba(40, 80, 55, 0)");
                 ctx.fillStyle = refl;
                 ctx.fillRect(0, sY, CANVAS_W, 34);
             }
@@ -546,7 +654,7 @@ export function mount(shadow: ShadowRoot): () => void {
         // Specks drifting in the water, pinned to depth so they slide past as you go down
         ctx.fillStyle = "rgba(200, 225, 235, 0.25)";
         for (let i = 0; i < 70; i++) {
-            const d = (i * 17.3) % LAKE_DEPTH, y = dy(d);
+            const d = (i * 17.3) % bed(), y = dy(d);
             if (y < sY || y > CANVAS_H) continue;
             const x = (i * 113 + Math.sin(t * 0.3 + i) * 8) % CANVAS_W;
             ctx.fillRect(x, y, i % 3 ? 1.5 : 2.5, i % 3 ? 1.5 : 2.5);
@@ -554,7 +662,7 @@ export function mount(shadow: ShadowRoot): () => void {
         // Depth markers
         ctx.fillStyle = "rgba(255, 255, 255, 0.35)";
         ctx.font = canvasFont(11, 700);
-        for (let d = 10; d < LAKE_DEPTH; d += 10) {
+        for (let d = 10; d < bed(); d += 10) {
             const y = dy(d);
             if (y < 0 || y > CANVAS_H) continue;
             ctx.fillRect(CANVAS_W - 34, y, 10, 1);
@@ -591,8 +699,8 @@ export function mount(shadow: ShadowRoot): () => void {
             for (let i = 0; i < 26; i++) {
                 const x = 18 + i * 31 + ((i * 17) % 12), tall = 4 + (i % 4);
                 const g = ctx.createLinearGradient(0, bottomY, 0, bottomY - tall * 10);
-                g.addColorStop(0, "#143823");
-                g.addColorStop(1, i % 2 ? "#3c8a4c" : "#4f9b46");
+                g.addColorStop(0, sea ? "#4a1438" : "#143823");
+                g.addColorStop(1, sea ? ["#f472b6", "#fb923c", "#a78bfa"][i % 3] : i % 2 ? "#3c8a4c" : "#4f9b46"); // coral in the ocean
                 ctx.strokeStyle = g;
                 ctx.lineWidth = 3.2;
                 ctx.lineCap = "round";
@@ -635,6 +743,63 @@ export function mount(shadow: ShadowRoot): () => void {
         drawHud();
     }
 
+    /** Out at sea: a couple of palm islands on the horizon. */
+    function drawIslands(sY: number): void {
+        for (const [x, w, h] of [[330, 90, 16], [705, 60, 11]]) {
+            ctx.fillStyle = "#7fa9a0";
+            ctx.beginPath();
+            ctx.ellipse(x, sY, w, h, 0, Math.PI, 0);
+            ctx.fill();
+            ctx.strokeStyle = "#5c7f72";
+            ctx.lineWidth = 2;
+            for (const [ox, lean] of [[-w * 0.2, -5], [w * 0.15, 6]]) {
+                const tx = x + ox + lean, ty = sY - h - 20;
+                ctx.beginPath();
+                ctx.moveTo(x + ox, sY - h + 2);
+                ctx.quadraticCurveTo(x + ox, ty + 8, tx, ty);
+                for (const a of [-2.7, -2, -1.1, -0.4]) { ctx.moveTo(tx, ty); ctx.quadraticCurveTo(tx + Math.cos(a) * 9, ty + Math.sin(a) * 9, tx + Math.cos(a) * 13, ty + 3); }
+                ctx.stroke();
+            }
+        }
+    }
+
+    function drawSquid(sp: Species, len: number, phase: number, dim: number): void {
+        const col = shadeColor(sp.color, -dim), pale = shadeColor(sp.belly, -dim);
+        // Arms trail behind, two long ones with paddles
+        ctx.strokeStyle = col;
+        ctx.lineCap = "round";
+        for (let i = 0; i < 8; i++) {
+            const long = i === 1 || i === 6, reach = len * (long ? 0.62 : 0.4), y0 = (i - 3.5) * len * 0.025;
+            ctx.lineWidth = long ? 2 : 3.5;
+            ctx.beginPath();
+            ctx.moveTo(-len * 0.05, y0);
+            ctx.quadraticCurveTo(-reach * 0.6, y0 * 2 + Math.sin(phase + i) * 7, -reach, y0 * 3 + Math.sin(phase * 0.8 + i) * 8);
+            ctx.stroke();
+        }
+        const g = ctx.createLinearGradient(0, -len * 0.13, 0, len * 0.13);
+        g.addColorStop(0, col);
+        g.addColorStop(1, pale);
+        ctx.fillStyle = g;
+        ctx.beginPath(); // mantle and fins
+        ctx.moveTo(len * 0.5, 0);
+        ctx.quadraticCurveTo(len * 0.2, -len * 0.16, -len * 0.08, -len * 0.08);
+        ctx.lineTo(-len * 0.08, len * 0.08);
+        ctx.quadraticCurveTo(len * 0.2, len * 0.16, len * 0.5, 0);
+        ctx.moveTo(len * 0.46, 0);
+        ctx.lineTo(len * 0.26, -len * 0.19);
+        ctx.lineTo(len * 0.22, 0);
+        ctx.lineTo(len * 0.26, len * 0.19);
+        ctx.fill();
+        ctx.fillStyle = "#fef3c7";
+        ctx.beginPath();
+        ctx.arc(-len * 0.03, -len * 0.02, len * 0.035, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = "#0f172a";
+        ctx.beginPath();
+        ctx.arc(-len * 0.03, -len * 0.02, len * 0.018, 0, Math.PI * 2);
+        ctx.fill();
+    }
+
     function drawFish(f: Fish, y: number): void {
         const sp = f.sp;
         const len = sp.len * (0.6 + 0.4 * weightFactor(f));
@@ -643,13 +808,42 @@ export function mount(shadow: ShadowRoot): () => void {
         ctx.translate(f.x, y);
         ctx.scale(dir, 1);
         // Deep water dims everything except glowing fish.
-        const darkness = Math.min(0.75, f.depth / 140);
+        const darkness = Math.min(0.75, f.depth / (bed() + 20));
         if (sp.glow) {
             const g = ctx.createRadialGradient(0, 0, 2, 0, 0, len);
             g.addColorStop(0, "rgba(103, 232, 249, 0.45)");
             g.addColorStop(1, "rgba(103, 232, 249, 0)");
             ctx.fillStyle = g;
             ctx.fillRect(-len, -len, len * 2, len * 2);
+        }
+        if (sp.legend) {
+            // A golden shimmer with sparkles, so you know it when you see it.
+            const g = ctx.createRadialGradient(0, 0, 4, 0, 0, len * 0.8);
+            g.addColorStop(0, "rgba(253, 224, 71, 0.4)");
+            g.addColorStop(1, "rgba(253, 224, 71, 0)");
+            ctx.fillStyle = g;
+            ctx.fillRect(-len * 0.8, -len * 0.8, len * 1.6, len * 1.6);
+            ctx.fillStyle = "#fef9c3";
+            for (let i = 0; i < 6; i++) {
+                const a = t * 0.7 + i * 1.05, r = 1 + Math.abs(Math.sin(t * 3 + i * 2)) * 1.8;
+                ctx.beginPath();
+                ctx.arc(Math.cos(a) * len * 0.6, Math.sin(a) * len * 0.3, r, 0, Math.PI * 2);
+                ctx.fill();
+            }
+        }
+        if (sp.id === "bottle") {
+            ctx.rotate(0.35);
+            ctx.fillStyle = "rgba(94, 234, 212, 0.75)";
+            ctx.beginPath();
+            ctx.roundRect(-12, -6, 18, 12, 4);
+            ctx.fill();
+            ctx.fillRect(5, -3, 7, 6);
+            ctx.fillStyle = "#b45309";
+            ctx.fillRect(11, -3, 4, 6);
+            ctx.fillStyle = "#fef3c7";
+            ctx.fillRect(-9, -3, 11, 6);
+            ctx.restore();
+            return;
         }
         if (sp.junk) {
             ctx.fillStyle = sp.color;
@@ -667,9 +861,14 @@ export function mount(shadow: ShadowRoot): () => void {
         }
         // Deeper fish look darker (glowing ones don't).
         const dim = sp.glow ? 0 : darkness * 85;
+        if (sp.shape === "squid") {
+            drawSquid(sp, len, f.phase, dim);
+            ctx.restore();
+            return;
+        }
         const col = shadeColor(sp.color, -dim), back = shadeColor(sp.color, -Math.min(90, dim + 30)), belly = shadeColor(sp.belly, -dim);
         const wag = Math.sin(f.phase) * 0.35;
-        const h = len * (sp.id === "eel" ? 0.14 : sp.id === "pike" ? 0.2 : 0.32);
+        const h = len * (sp.shape === "long" ? 0.14 : sp.shape === "slim" ? 0.2 : sp.shape === "bill" || sp.shape === "shark" ? 0.25 : 0.32);
         // Tail, a little see-through at the edge
         const tg = ctx.createLinearGradient(-len * 0.45, 0, -len * 0.68, 0);
         tg.addColorStop(0, col);
@@ -721,6 +920,26 @@ export function mount(shadow: ShadowRoot): () => void {
         ctx.moveTo(-len * 0.15, -h * 0.4);
         ctx.quadraticCurveTo(0, -h * 0.95, len * 0.12, -h * 0.42);
         ctx.fill();
+        if (sp.shape === "bill") {
+            ctx.fillStyle = back;
+            ctx.beginPath();
+            ctx.moveTo(len * 0.45, -h * 0.16);
+            ctx.lineTo(len * 0.78, -h * 0.02);
+            ctx.lineTo(len * 0.45, h * 0.08);
+            ctx.fill();
+        }
+        if (sp.shape === "bill" || sp.shape === "shark") {
+            // A tall fin on top and one underneath
+            ctx.fillStyle = back;
+            ctx.beginPath();
+            ctx.moveTo(len * 0.02, -h * 0.42);
+            ctx.lineTo(-len * 0.06, -h * 1.25);
+            ctx.lineTo(-len * 0.14, -h * 0.4);
+            ctx.moveTo(len * 0.14, h * 0.35);
+            ctx.lineTo(-len * 0.02, h * 0.95);
+            ctx.lineTo(len * 0.02, h * 0.4);
+            ctx.fill();
+        }
         if (sp.id === "trout") {
             ctx.fillStyle = "rgba(244, 114, 182, 0.6)";
             ctx.fillRect(-len * 0.4, -h * 0.05, len * 0.8, h * 0.18);
@@ -734,7 +953,7 @@ export function mount(shadow: ShadowRoot): () => void {
         ctx.beginPath();
         ctx.arc(len * 0.34, -h * 0.1, Math.max(0.8, h * 0.06), 0, Math.PI * 2);
         ctx.fill();
-        if (sp.id === "lantern") {
+        if (sp.lamp) {
             ctx.strokeStyle = "#a5b4fc";
             ctx.lineWidth = 1.5;
             ctx.beginPath();
@@ -751,6 +970,8 @@ export function mount(shadow: ShadowRoot): () => void {
 
     function drawDock(sY: number): void {
         if (sY < -120) return;
+        if (area === "ocean") drawBoat(sY);
+        else {
         // Pilings: round posts, shaded, with a dark wet band and weed below the waterline
         for (const px of [20, 60, 100]) {
             const g = ctx.createLinearGradient(px, 0, px + 10, 0);
@@ -775,6 +996,7 @@ export function mount(shadow: ShadowRoot): () => void {
         // Its shadow on the water
         ctx.fillStyle = "rgba(10, 30, 50, 0.25)";
         ctx.fillRect(0, sY, DOCK_X + 26, 6);
+        }
         // Angler (simple, original): boots, coat, hat
         const ax = DOCK_X - 5, ay = sY - 34;
         ctx.fillStyle = "#1e3a8a";
@@ -799,6 +1021,37 @@ export function mount(shadow: ShadowRoot): () => void {
         ctx.moveTo(ax + 6, ay - 38);
         ctx.quadraticCurveTo(ROD_TIP.x - 10, sY - 80, ROD_TIP.x, tipY);
         ctx.stroke();
+    }
+
+    /** Your boat: the deck is where the dock would be, so the angler stands in the same spot. */
+    function drawBoat(sY: number): void {
+        const deck = sY - 34;
+        ctx.fillStyle = "rgba(10, 30, 50, 0.3)";
+        ctx.fillRect(0, sY + 8, DOCK_X + 10, 6);
+        // Wheelhouse
+        ctx.fillStyle = "#f8fafc";
+        ctx.fillRect(4, deck - 48, 56, 48);
+        ctx.fillStyle = "#dc2626";
+        ctx.fillRect(-2, deck - 54, 68, 7);
+        ctx.fillStyle = "#7dd3fc";
+        ctx.fillRect(12, deck - 38, 17, 16);
+        ctx.fillRect(35, deck - 38, 17, 16);
+        // Hull: white strake over blue, red below the waterline
+        const hull = (top: number, bottom: number, color: string): void => {
+            const edge = (y: number): number => DOCK_X + 34 - ((y - deck) / 48) * 34;
+            ctx.fillStyle = color;
+            ctx.beginPath();
+            ctx.moveTo(0, top);
+            ctx.lineTo(edge(top), top);
+            ctx.lineTo(edge(bottom), bottom);
+            ctx.lineTo(0, bottom);
+            ctx.fill();
+        };
+        hull(deck, deck + 48, "#7f1d1d");
+        hull(deck, sY + 2, "#1d4ed8");
+        hull(deck, deck + 8, "#f8fafc");
+        ctx.fillStyle = "rgba(0, 0, 0, 0.18)";
+        ctx.fillRect(0, sY - 6, DOCK_X + 8, 8);
     }
 
     function drawLine(sY: number): void {
@@ -840,6 +1093,23 @@ export function mount(shadow: ShadowRoot): () => void {
             ctx.fillText("Release to cast", x0, y0 - 8);
         }
         if (phase === "fight" && hooked) drawCatchMeter(hooked);
+        else if (legend) {
+            // Drawn low enough to clear the pause button.
+            const text = `✨ ${journal[legend.sp.id] ? legend.sp.name : "Something legendary"} is ${Math.round(legend.depth)} m down · ${Math.max(0, Math.ceil(legendTimer))}s`;
+            ctx.font = canvasFont(15, 700);
+            const w = ctx.measureText(text).width + 28;
+            ctx.fillStyle = "rgba(10, 8, 23, 0.8)";
+            ctx.beginPath();
+            ctx.roundRect(CANVAS_W / 2 - w / 2, 12, w, 30, 15);
+            ctx.fill();
+            ctx.strokeStyle = "#fde047";
+            ctx.lineWidth = 1.5;
+            ctx.stroke();
+            ctx.fillStyle = "#fde047";
+            ctx.textAlign = "center";
+            ctx.fillText(text, CANVAS_W / 2, 32);
+            ctx.textAlign = "left";
+        }
     }
 
     /** The fight meter: fish marker, your green bar, and the catch progress beside it. */
@@ -895,12 +1165,12 @@ export function mount(shadow: ShadowRoot): () => void {
     }
 
     function renderJournal(): void {
-        const rows = SPECIES.map((sp) => {
+        const row = (sp: Species): string => {
             const e = journal[sp.id];
-            return `<div class="j-row${e ? "" : " unknown"}"><span class="j-name">${e ? sp.name : "???"}</span><span>${e ? `${e.count} caught · best ${e.bestKg.toFixed(2)} kg` : `${sp.minDepth}–${sp.maxDepth} m`}</span></div>`;
-        }).join("");
-        const found = SPECIES.filter((sp) => journal[sp.id]).length;
-        journalEl.innerHTML = `<h3>Field Journal · ${found}/${SPECIES.length} species</h3>${rows}`;
+            return `<div class="j-row${e ? "" : " unknown"}"><span class="j-name">${sp.legend ? "✨ " : ""}${e ? sp.name : "???"}</span><span>${e ? `${e.count} caught · best ${e.bestKg.toFixed(2)} kg` : `${sp.minDepth}–${sp.maxDepth} m`}</span></div>`;
+        };
+        const section = (title: string, list: Species[]): string => `<h3>${title} · ${list.filter((sp) => journal[sp.id]).length}/${list.length} found</h3>${list.map(row).join("")}`;
+        journalEl.innerHTML = section("🏞️ Lake", SPECIES.filter((sp) => inArea(sp, "lake"))) + section("🌊 Ocean", SPECIES.filter((sp) => inArea(sp, "ocean")));
     }
 
     // --- Input ----------------------------------------------------------------
@@ -957,10 +1227,32 @@ export function mount(shadow: ShadowRoot): () => void {
         retrieve();
     });
     $<HTMLButtonElement>(shadow, "#shopBtn").addEventListener("click", () => { if (phase === "ready" || phase === "result") shop.open(); });
+    areaBtn.addEventListener("click", () => {
+        if (phase !== "ready" && phase !== "result") { setStatus("Reel in first, then you can move"); return; }
+        if (area === "lake" && !hasBoat()) {
+            const p = loadProgress(GAME_ID);
+            if (p.coins < OCEAN_PRICE) {
+                playFail();
+                setStatus(`A boat costs ${OCEAN_PRICE} coins. ${OCEAN_PRICE - p.coins} to go!`);
+                return;
+            }
+            p.coins -= OCEAN_PRICE;
+            p.levels.boat = 1;
+            saveProgress(GAME_ID, p);
+            showWalletIn(walletLineEl, GAME_ID);
+            playSuccess();
+        }
+        setArea(area === "lake" ? "ocean" : "lake");
+    });
     $<HTMLButtonElement>(shadow, "#journalBtn").addEventListener("click", () => journalEl.classList.toggle("hidden"));
 
     showWalletIn(walletLineEl, GAME_ID);
     renderJournal();
+    showArea();
+    // "?demo" in the address: lets a test watch what's going on.
+    if (typeof location !== "undefined" && location.search.includes("demo")) {
+        (window as unknown as { __dc: () => unknown }).__dc = () => ({ phase, area, maxDepth, lure: { x: lure.x, depth: lure.depth }, fishPos, barPos, barSize, barVel, progress, hooked: hooked?.sp.id, legend: legend && { id: legend.sp.id, x: legend.x, depth: legend.depth }, fish: fish.map((f) => f.sp.id) });
+    }
     fillLake();
     rafId = requestAnimationFrame(frame);
 

@@ -69,3 +69,43 @@ canvas {
 #newCupBtn.hidden {
     display: none;
 }
+
+#eventRow,
+#trackRow,
+#difficultyRow {
+    margin-top: var(--space-xs);
+}
+
+.controls-row.hidden {
+    display: none;
+}
+
+.controls-row.locked {
+    opacity: 0.4;
+    pointer-events: none;
+}
+
+.track-row {
+    flex-wrap: nowrap;
+}
+
+.track-card {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    min-width: min(260px, 60vw);
+    text-align: center;
+}
+
+.track-card small {
+    opacity: 0.85;
+    font-variant-numeric: tabular-nums;
+}
+
+.track-list {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 4px 14px;
+    font-size: 0.95rem;
+}

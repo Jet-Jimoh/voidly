@@ -66,4 +66,10 @@ Each new game also needs: an entry in `src/games-list.ts`, a route in `src/main.
 - [x] Accessibility (menu → Accessibility, saved with your account): text size A / A+ / A++, reduce motion (no CSS animation, no screen shake in Arrow Brawl, Crowd Rush, Knife Flip, Ring Out, Retro Soccer, Rough Ride, Airline Captain), more contrast, easy-read font, colour help for red–green or blue–yellow colour blindness (src/accessibility.ts). Starts from the device's own reduce-motion / more-contrast settings.
 - [x] Removed Café Tycoon.
 - [x] Phone pill: tapping either half (‹ or the controller) goes home; it no longer opens the big menu card.
+- [x] Lobby pictures (Game Night, Puzzlemania) load on GitHub Pages: they left out the site's base path.
+- [x] Achievements: 45 across the site (src/achievements.ts), read from what games already save, so past progress counts. Menu → Achievements, a message when you earn one, badges on profile cards. Each is saved as voidly-progress:ach:<id> and survives a game reset; the server sends them with GET /api/profile.
+- [x] Turbo Karts: 8 named tracks in two cups (Turbo, Storm), Mystery Cup keeps the random tracks, and Time Trial saves a best time per track with bronze/silver/gold medals (also on the leaderboards).
+- [x] Night Survivors: 4 new weapons (Falling Stars, Moon Glaive, Spirit Wisps, Rune Traps) and 6 heroes to unlock, each with a starting weapon and strengths. Frost Shards now aim at the nearest monster.
+- [x] Deep Cast: buy a boat (800 coins) to fish the ocean, 10 new kinds of fish and 6 legendary fish that visit for a short while; the journal is split into Lake and Ocean.
+- [x] Iron Rails: 370 more cities in the empty parts of the map (about 140 in Canada, also Russia, Australia, Mongolia, Alaska, Greenland and more; real places from Natural Earth). Ferry lines between ports in 3 sizes, so far-off islands can join up. Maglev (500 km/h) after high-speed, from 80 regions. 4 new goals. Laying track on a big railway is about twice as fast.
 - [ ] Gamepad support for action games (not started).

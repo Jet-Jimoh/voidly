@@ -12,6 +12,8 @@ import { initChatPanel } from "../components/chat/chat";
 import { initAppCardPill } from "../components/app-card/app-card";
 import { PARTNER_GAMES, PARTNER_GAMES_LIVE, partnerPath, mountPartnerGame } from "./partner-games";
 import { initLeaderboardPanel } from "../components/leaderboard/leaderboard";
+import { initAchievementsPanel } from "../components/achievements/achievements";
+import { initAchievements } from "./achievements";
 import { initFeedbackPanel } from "../components/feedback/feedback";
 import { initLeaderboards } from "./leaderboards";
 import { initSocial } from "./social";
@@ -357,11 +359,13 @@ initAppCardPill();
 initAccountPanel();
 initChatPanel();
 initLeaderboardPanel();
+initAchievementsPanel();
 initFeedbackPanel();
 initInstallBanner();
 initGlobalClickSound();
 initGameDataSync();
 initLeaderboards();
+initAchievements();
 initSocial();
 
 // Arrow keys control games, so they never scroll the page (typing in a text

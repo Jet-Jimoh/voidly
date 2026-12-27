@@ -41,7 +41,7 @@ function build(id: CollectionId, title: string, blurb: string, extra: () => stri
                 const note = !r.n ? "New" : foes ? `${beaten}/${BOTS.length} beaten` : `${r.w} solved${r.s > 1 ? ` · ${r.s} in a row` : ""}`;
                 const today = daily?.set.includes(key) ? `<em class="${daily.done.includes(key) ? "done" : ""}">${daily.done.includes(key) ? "✓ Today" : "Today"}</em>` : "";
                 return `<button type="button" class="lb-game" data-path="${g.path}">
-                    <img src="/thumbs${g.path}.svg" alt="" draggable="false">${today}
+                    <img src="${import.meta.env.BASE_URL}thumbs${g.path}.svg" alt="" draggable="false">${today}
                     <span class="lb-name">${g.label}</span>
                     <span class="lb-info">${shield(r.r, 15)}<b>${r.n ? r.r : "–"}</b><small>${note}</small></span>
                 </button>`;

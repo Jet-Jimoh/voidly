@@ -76,7 +76,7 @@ export const FINISH_GAMES = [
 export const FINISH_GOALS: Record<string, string> = {
     "/corsair-tides": "Sink the Dread Galleon", "/dig-build": "Beat all three bosses", "/red-colony": "Grow the colony to 50",
     "/creature-catcher": "Beat the Summit Council", "/night-survivors": "Defeat the Hollow King", "/tower-defense": "Hold every map",
-    "/turbo-karts": "Win the Turbo Cup", "/rough-ride": "Finish every level", "/domination-front": "Conquer the world (one match)",
+    "/turbo-karts": "Win any cup", "/rough-ride": "Finish every level", "/domination-front": "Conquer the world (one match)",
     "/pixel-peak": "Clear the last level", "/grapple-swing": "Clear every level", "/star-clicker": "Go Supernova",
     "/retro-soccer": "Win the top division", "/arrow-brawl": "Max out every upgrade", "/ball-blast": "Max out every upgrade",
     "/deep-cast": "Buy all the best tackle", "/void-runner": "Max out every upgrade", "/sky-ace": "Max out every upgrade", "/tank-duel": "Max out the garage",
@@ -109,7 +109,7 @@ export function boardTitle(board: string): string {
     if (board.startsWith("done:")) return "Fastest finish";
     if (board === "chess-rush") return "Puzzle rush";
     const [, kind = "", ...rest] = board.split(":");
-    const variant = rest.join(" ").replace(/^draw(\d)$/, "Draw $1").replace(/^(\d{1,2})$/, "$1×$1");
+    const variant = rest.join(" ").replace(/-/g, " ").replace(/^draw(\d)$/, "Draw $1").replace(/^(\d{1,2})$/, "$1×$1");
     return [KIND_NAMES[kind] ?? kind.replace(/-/g, " "), variant && variant[0].toUpperCase() + variant.slice(1)].filter(Boolean).join(" · ");
 }
 
@@ -117,6 +117,7 @@ export function boardTitle(board: string): string {
 export function formatValue(board: string, value: number): string {
     const kind = board.split(":")[1] ?? "";
     const time = (s: number): string => {
+        if (!Number.isInteger(s)) return `${Math.floor(s / 60)}:${(s % 60).toFixed(2).padStart(5, "0")}`; // timed to the hundredth (Turbo Karts)
         const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), r = Math.round(s % 60);
         return h ? `${h}h ${String(m).padStart(2, "0")}m` : `${m}:${String(r).padStart(2, "0")}`;
     };

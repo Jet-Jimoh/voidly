@@ -16,6 +16,8 @@ export interface SaveEntries {
 /** Which keys belong in an account save. Login, mute and play-count caches stay on the device. */
 export const SAVE_KEY = /^(voidly-progress:|ai-games:)[A-Za-z0-9:_.\-]{1,120}$/;
 export const SAVE_DEVICE_ONLY = /^ai-games:(auth-|game-views|muted$)/;
+/** Earned achievements: this plus the achievement's id, holding when it was earned. */
+export const ACHIEVEMENT_KEY = "voidly-progress:ach:";
 export const isSaveKey = (key: string): boolean => SAVE_KEY.test(key) && !SAVE_DEVICE_ONLY.test(key);
 
 /** High scores are plain numbers under "ai-games:"; these kinds are "lower is better". */

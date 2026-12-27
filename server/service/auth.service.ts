@@ -49,8 +49,13 @@ export class AuthService extends BaseService {
     async updateAuth(username: string, password: string, newPassword: string): Promise<ApiResponse<UserAuth>> {
         const existing = await this.authRepository.getByUsernameWithCredentials(username);
         if (existing) {
-            if(!(await this.authenticate(username, password))) {
+            const authenticated = await this.authenticate(username, password);
+            if(!authenticated.success) {
                 return new ApiResponse(false, null, 'unauthorized access');
+            }
+
+            if(!PasswordUtility.isPasswordSecure(newPassword)) {
+                return new ApiResponse(false, null, PasswordUtility.insecurePasswordMessage(newPassword));
             }
 
             return this.persistAuth(username, newPassword);
