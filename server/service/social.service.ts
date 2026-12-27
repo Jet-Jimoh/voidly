@@ -4,14 +4,16 @@ import { AppService } from './app.service';
 import { FriendRepository } from '../repository/friend.repository';
 import { RoomRepository, RoomDoc } from '../repository/room.repository';
 import { PlayerService } from './player.service';
+import { PrivateChatService } from './private-chat.service';
 import { AuthRepository } from '../repository/auth.repository';
+import { listen, stampOf, wake } from '../lib/wake';
 import { FriendView, RoomView, SocialPulse, ONLINE_GAMES } from '../../model/social.model';
 
 const ONLINE_MS = 75000; // seen this recently = online
 const HERE_MS = 12000; // polled the game this recently = has it open
 const MAX_FRIENDS = 200;
-const MAX_MOVES = 400;
-const MAX_MOVE_CHARS = 400;
+const MAX_MOVES = 1000; // some games send two per turn (the shot, then where everything ended up)
+const MAX_MOVE_CHARS = 4000;
 const MAX_SETUP_CHARS = 2000;
 const MAX_OPEN_INVITES = 10;
 const ROOM_KEEP_MS = 3 * 86400000;
@@ -20,12 +22,13 @@ export interface Me { oid: string; username: string }
 
 // Shared by every copy of the service (the server makes one per signed-in user).
 const seen = new Map<string, number>(); // last time each player checked in ("online now")
+const holding = new Map<string, number>(); // "room:player" → checks held open, so they count as having the game open
 let calls = 0;
 
 @Injectable()
 @Bootstrap()
 export class SocialService extends BaseService {
-    constructor(protected appService: AppService, protected friendRepository: FriendRepository, protected roomRepository: RoomRepository, protected authRepository: AuthRepository, protected playerService: PlayerService) {
+    constructor(protected appService: AppService, protected friendRepository: FriendRepository, protected roomRepository: RoomRepository, protected authRepository: AuthRepository, protected playerService: PlayerService, protected privateChatService: PrivateChatService) {
         super(appService);
     }
 
@@ -77,10 +80,12 @@ export class SocialService extends BaseService {
             if (existing.accepted) return new ApiResponse(false, false, `You and ${them.username} are already friends.`);
             if (existing.from === me.oid) return new ApiResponse(false, false, `Already asked. Waiting for ${them.username}.`);
             await this.friendRepository.accept(them.oid, me.oid);
+            wake('user:' + them.oid);
             return new ApiResponse(true, true, `You and ${them.username} are now friends.`);
         }
         if ((await this.friendRepository.of(me.oid)).length >= MAX_FRIENDS) return new ApiResponse(false, false, 'Your friends list is full.');
         await this.friendRepository.add({ from: me.oid, fromName: me.username, to: them.oid, toName: them.username, accepted: false, at: Date.now() });
+        wake('user:' + them.oid);
         return new ApiResponse(true, true, `Friend request sent to ${them.username}.`);
     }
 
@@ -89,13 +94,17 @@ export class SocialService extends BaseService {
         const existing = them && await this.friendRepository.between(me.oid, them.oid);
         if (!them || !existing || existing.from !== them.oid) return new ApiResponse(false, false, 'That request is gone.');
         await this.friendRepository.accept(them.oid, me.oid);
+        wake('user:' + them.oid);
         return new ApiResponse(true, true);
     }
 
     /** Unfriends, declines a request, or cancels one you sent. */
     async remove(me: Me, name: unknown): Promise<ApiResponse<boolean>> {
         const them = await this.findUser(name);
-        if (them) await this.friendRepository.removeBetween(me.oid, them.oid);
+        if (them) {
+            await this.friendRepository.removeBetween(me.oid, them.oid);
+            wake('user:' + them.oid);
+        }
         return new ApiResponse(true, true);
     }
 
@@ -107,7 +116,7 @@ export class SocialService extends BaseService {
         return {
             id: r.id || String((r as any)._id), game: r.game, host: r.hostName, guest: r.guestName, youHost, status: r.status, setup: r.setup,
             moves: (r.moves || []).slice(from), byHost: (r.byHost || []).slice(from), from, updatedAt: r.updatedAt,
-            otherHere: Date.now() - (otherSeen || 0) < HERE_MS,
+            otherHere: holding.has(`${r.id || String((r as any)._id)}:${youHost ? r.guest : r.host}`) || Date.now() - (otherSeen || 0) < HERE_MS,
         };
     }
 
@@ -132,6 +141,7 @@ export class SocialService extends BaseService {
             createdAt: now, updatedAt: now, hostSeen: now, guestSeen: 0,
         };
         const saved = await this.roomRepository.add(doc);
+        wake('user:' + them.oid);
         return new ApiResponse(true, this.view({ ...doc, id: saved.id }, me));
     }
 
@@ -141,18 +151,44 @@ export class SocialService extends BaseService {
         const now = Date.now();
         const changes: Partial<RoomDoc> = { status: join ? 'active' : 'declined', updatedAt: now, guestSeen: now };
         await this.roomRepository.set(r.id!, changes, { status: 'invited' });
+        wake('room:' + r.id);
+        wake('user:' + me.oid);
         return new ApiResponse(true, this.view({ ...r, ...changes }, me));
     }
 
-    /** The room, with only the moves after `from`. Also marks you as having the game open. */
-    async room(me: Me, id: unknown, from: number): Promise<ApiResponse<RoomView>> {
+    /**
+     * The room, with only the moves after `from`. Also marks you as having the
+     * game open. With `wait`, holds the answer until there's a move after `from`
+     * or the status is no longer `status` (or for a while).
+     */
+    async room(me: Me, id: unknown, from: number, wait = false, status = ''): Promise<ApiResponse<RoomView>> {
         this.touch(me.oid);
-        const r = await this.roomFor(me, id);
-        if (!r) return new ApiResponse(false, null, 'That game has ended.');
-        const now = Date.now();
-        const seen: Partial<RoomDoc> = r.host === me.oid ? { hostSeen: now } : { guestSeen: now };
-        this.roomRepository.set(r.id!, seen).catch(() => undefined);
-        return new ApiResponse(true, this.view({ ...r, ...seen }, me, Math.max(0, Math.min(from || 0, (r.moves || []).length))));
+        // Listen before looking, so a move made in between isn't missed.
+        const news = wait && typeof id === 'string' ? listen('room:' + id) : null;
+        try {
+            let r = await this.roomFor(me, id);
+            if (!r) return new ApiResponse(false, null, 'That game has ended.');
+            if (news && (r.moves || []).length <= from && r.status === status && (status === 'active' || status === 'invited')) {
+                const key = `${r.id}:${me.oid}`;
+                holding.set(key, (holding.get(key) || 0) + 1);
+                try {
+                    await news.done;
+                } finally {
+                    const left = holding.get(key)! - 1;
+                    if (left > 0) holding.set(key, left);
+                    else holding.delete(key);
+                }
+                this.touch(me.oid);
+                r = await this.roomFor(me, id);
+                if (!r) return new ApiResponse(false, null, 'That game has ended.');
+            }
+            const now = Date.now();
+            const seenNow: Partial<RoomDoc> = r.host === me.oid ? { hostSeen: now } : { guestSeen: now };
+            this.roomRepository.set(r.id!, seenNow).catch(() => undefined);
+            return new ApiResponse(true, this.view({ ...r, ...seenNow }, me, Math.max(0, Math.min(from || 0, (r.moves || []).length))));
+        } finally {
+            if (news) news.cancel();
+        }
     }
 
     /**
@@ -184,34 +220,49 @@ export class SocialService extends BaseService {
             const fresh = await this.roomRepository.get(r.id!);
             return new ApiResponse(false, fresh ? this.view(fresh, me, moves.length) : null, 'out-of-date');
         }
+        wake('room:' + r.id);
         return new ApiResponse(true, this.view({ ...r, ...changes, moves: [...moves, move], byHost: [...(r.byHost || []), isHost] }, me, moves.length));
     }
 
     /** Head-to-head turn order: the host starts; after each move the turn swaps unless that move said {"again":true}. */
     private hostToMove(r: RoomDoc): boolean {
-        let host = true;
-        (r.moves || []).forEach((m, i) => {
-            let again = false;
-            try { again = !!JSON.parse(m).again; } catch { /* plain move */ }
-            host = again ? (r.byHost || [])[i] : !(r.byHost || [])[i];
-        });
-        return host;
+        const i = (r.moves || []).length - 1;
+        if (i < 0) return true;
+        let again = false;
+        try { again = !!JSON.parse(r.moves[i]).again; } catch { /* plain move */ }
+        return again ? r.byHost[i] : !r.byHost[i];
     }
 
     /** Leaves a game (it ends for both). */
     async leave(me: Me, id: unknown): Promise<ApiResponse<boolean>> {
         const r = await this.roomFor(me, id);
-        if (r && (r.status === 'active' || r.status === 'invited')) await this.roomRepository.set(r.id!, { status: r.status === 'invited' && r.guest === me.oid ? 'declined' : 'over', updatedAt: Date.now() });
+        if (r && (r.status === 'active' || r.status === 'invited')) {
+            await this.roomRepository.set(r.id!, { status: r.status === 'invited' && r.guest === me.oid ? 'declined' : 'over', updatedAt: Date.now() });
+            wake('room:' + r.id);
+            wake('user:' + r.guest); // an invite they hadn't answered goes away
+        }
         return new ApiResponse(true, true);
     }
 
-    /** Friend requests waiting on you, and invites to games. Polled by the corner card. */
-    async pulse(me: Me): Promise<ApiResponse<SocialPulse>> {
+    /**
+     * Friend requests waiting on you, invites to games and unread private
+     * messages. Send back the `stamp` as `since` to have the answer held until
+     * something changes.
+     */
+    async pulse(me: Me, since = -1): Promise<ApiResponse<SocialPulse>> {
         this.touch(me.oid);
-        const [links, rooms] = await Promise.all([this.friendRepository.of(me.oid), this.roomRepository.openFor(me.oid)]);
+        const key = 'user:' + me.oid;
+        if (since >= 0 && stampOf(key) === since) {
+            await listen(key).done;
+            this.touch(me.oid);
+        }
+        const stamp = stampOf(key);
+        const [links, rooms, unread] = await Promise.all([this.friendRepository.of(me.oid), this.roomRepository.openFor(me.oid), this.privateChatService.unread(me.oid)]);
         return new ApiResponse(true, {
             requests: links.filter((d) => !d.accepted && d.to === me.oid).length,
             invites: rooms.filter((r) => r.status === 'invited' && r.guest === me.oid && Date.now() - r.createdAt < 3600000).map((r) => this.view(r, me, (r.moves || []).length)),
+            unread,
+            stamp,
         });
     }
 }

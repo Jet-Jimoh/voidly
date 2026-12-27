@@ -4,8 +4,10 @@ import { loadGame, saveGame } from "../../shared/saved-game";
 import { getRecord, rankOf, shield } from "../../shared/ranks";
 import { botAt } from "../../shared/bots";
 import { openBotLine } from "../ask-bot";
+import { takeOnlineRoom } from "../../shared/online";
 import { button, dailyStreak, learned, playedGames, today, type Ctx, type ScreenBuilder } from "./app";
 import { ALL_LESSONS } from "./lessons";
+import { onlineScreen } from "./online";
 import { OPENINGS } from "./openings";
 import { gameScreen, savedMatch, setupScreen } from "./play";
 import { puzzleScreen, puzzlesScreen, rushScreen } from "./puzzles";
@@ -35,6 +37,7 @@ function homeScreen(ctx: Ctx): void {
 const SCREENS: Record<string, ScreenBuilder> = {
     home: homeScreen, setup: setupScreen, game: gameScreen, learn: learnScreen, lesson: lessonScreen, openings: openingsScreen, opening: openingScreen,
     puzzles: puzzlesScreen, puzzle: puzzleScreen, rush: rushScreen, games: gamesScreen, review: reviewScreen,
+    online: onlineScreen,
 };
 
 // Where you were, so a reload brings you back to it.
@@ -63,15 +66,18 @@ export function mount(shadow: ShadowRoot): () => void {
             const name = SCREENS[screen] ? screen : "home";
             root.replaceChildren();
             shell.dataset.screen = name;
-            saveGame(PLACE, { screen: name, arg });
+            // An online game is remembered by its room, and only while it lasts.
+            saveGame(PLACE, name === "online" ? { screen: "home" } : { screen: name, arg });
             SCREENS[name](ctx, arg as never);
         },
         later(fn, ms) { const t = window.setTimeout(fn, ms); cleanups.push(() => window.clearTimeout(t)); },
         every(fn, ms) { const t = window.setInterval(fn, ms); cleanups.push(() => window.clearInterval(t)); },
         onLeave(fn) { cleanups.push(fn); },
     };
+    const room = takeOnlineRoom("chess");
     const place = loadGame<{ screen: string; arg: unknown }>(PLACE);
-    ctx.go(place?.screen ?? (savedMatch() ? "game" : "home"), place?.arg);
+    if (room) ctx.go("online", room);
+    else ctx.go(place?.screen ?? (savedMatch() ? "game" : "home"), place?.arg);
 
     return () => {
         leave();

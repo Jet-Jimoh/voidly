@@ -9,6 +9,8 @@ import { softShadow, sphereGradient, texture } from "../../shared/realism";
 import { getHighScore, updateHighScore } from "../../shared/highscore";
 import { playSuccess, playFail, playPop } from "../../shared/sound";
 import { saveGame, loadGame, clearGame } from "../../shared/saved-game";
+import { takeOnlineRoom } from "../../shared/online";
+import { OnlineMatch } from "../../shared/online-match";
 
 // Top-down mini golf: 36 hand-built holes, 9 drawn at random per round. Pull back from the ball to aim
 // (like a slingshot) — the farther you pull, the harder the putt.
@@ -285,10 +287,10 @@ export const HOLES: Hole[] = [
 export const ROUND_HOLES = 9;
 
 /** A round: ROUND_HOLES holes drawn at random from the full set, in random order. */
-export function drawRound(): Hole[] {
+export function drawRound(rand: () => number = Math.random): Hole[] {
     const pool = [...HOLES];
     for (let i = pool.length - 1; i > 0; i--) {
-        const j = Math.floor(Math.random() * (i + 1));
+        const j = Math.floor(rand() * (i + 1));
         [pool[i], pool[j]] = [pool[j], pool[i]];
     }
     return pool.slice(0, ROUND_HOLES);
@@ -444,6 +446,11 @@ export function shotVelocity(pullX: number, pullY: number): { vx: number; vy: nu
 }
 
 type Mode = "1p" | "2p";
+
+// Online with a friend (played as the 2-player game): a putt, and the round after it.
+interface OnlineShot { x: number; y: number; vx: number; vy: number }
+interface OnlineRound { s: number[][]; c: number; h: number; x: number; y: number }
+
 type Phase = "idle" | "aiming" | "rolling" | "between";
 
 interface Golfer {
@@ -501,6 +508,7 @@ export function mount(shadow: ShadowRoot): () => void {
         return n === 0 ? "E (par)" : n > 0 ? `+${n}` : String(n);
     }
 
+    let match: OnlineMatch<OnlineShot, OnlineRound> | null = null;
     let mode: Mode = "1p";
     let golfers: Golfer[] = [];
     let current = 0;
@@ -570,6 +578,7 @@ export function mount(shadow: ShadowRoot): () => void {
         const who = mode === "2p" ? `${golfer().name} · ` : "";
         statusEl.textContent = `${who}Hole ${holeIndex + 1}/${course.length} · Par ${h.par} · Stroke ${strokesNow + (phase === "between" ? 0 : 1)}`;
         statusEl.style.color = golfer().color;
+        match?.status(current);
         cardEl.textContent = golfers
             .map((g) => `${g.name}: ${total(g)} (${relToPar(g)})`)
             .join("   |   ");
@@ -581,6 +590,10 @@ export function mount(shadow: ShadowRoot): () => void {
     interface Saved { mode: Mode; holes: number[]; golfers: Golfer[]; current: number; holeIndex: number; ball: { x: number; y: number } }
     function persist(): void {
         if (!playing || phase !== "idle") return;
+        if (match) {
+            match.settled(roundNow(), current);
+            return;
+        }
         saveGame<Saved>(SAVE_ID, { mode, holes: course.map((h) => HOLES.indexOf(h)), golfers, current, holeIndex, ball: { x: ball.x, y: ball.y } });
     }
 
@@ -667,6 +680,11 @@ export function mount(shadow: ShadowRoot): () => void {
             render();
             return;
         }
+        match?.shoot({ x: ball.x, y: ball.y, ...v });
+        putt(v);
+    }
+
+    function putt(v: { vx: number; vy: number }): void {
         lastRest = { x: ball.x, y: ball.y };
         ball.vx = v.vx;
         ball.vy = v.vy;
@@ -733,7 +751,80 @@ export function mount(shadow: ShadowRoot): () => void {
         return true;
     }
 
+    // --- Online with a friend ---
+
+    const roundNow = (): OnlineRound => ({ s: golfers.map((g) => [...g.strokes]), c: current, h: Math.min(holeIndex, course.length - 1), x: Math.round(ball.x * 100) / 100, y: Math.round(ball.y * 100) / 100 });
+
+    function showOnlineEnd(): void {
+        stopAll();
+        phase = "idle";
+        updateStatus();
+        statusEl.textContent = "Round complete";
+        statusEl.style.color = "";
+        const [a, b] = golfers.map(total);
+        const winner = a < b ? 0 : 1;
+        popupMessageEl.textContent = a === b ? `Tie at ${a} strokes!` : `${match!.wins(winner)} ${Math.min(a, b)} strokes to ${Math.max(a, b)}`;
+        highScoreEl.textContent = "";
+        actionBtn.textContent = "Rematch";
+        popupEl.classList.remove("hidden");
+        if (a !== b && match!.you !== winner) playFail();
+        else playSuccess();
+        render();
+    }
+
+    function startOnline(id: string): void {
+        setMode("2p");
+        match = new OnlineMatch<OnlineShot, OnlineRound>(shadow, id, "mini-golf", {
+            start: (rand) => {
+                beginRound(rand);
+                quitBtn.classList.add("hidden");
+            },
+            shot: (shot) => {
+                ball.x = shot.x;
+                ball.y = shot.y;
+                banner = "";
+                putt(shot);
+            },
+            state: (r, over) => {
+                stopAll();
+                r.s.forEach((strokes, i) => { golfers[i].strokes = [...strokes]; });
+                current = r.c;
+                holeIndex = r.h;
+                ball.x = r.x;
+                ball.y = r.y;
+                ball.vx = ball.vy = 0;
+                lastRest = { x: r.x, y: r.y };
+                banner = "";
+                if (over) return showOnlineEnd();
+                popupEl.classList.add("hidden");
+                playing = true;
+                phase = "idle";
+                updateStatus();
+                render();
+            },
+            changed: () => { if (playing) updateStatus(); },
+            stopped: (text) => {
+                stopAll();
+                phase = "idle";
+                popupMessageEl.textContent = text;
+                highScoreEl.textContent = "";
+                actionBtn.textContent = "Rematch";
+                popupEl.classList.remove("hidden");
+                render();
+            },
+            left: () => {
+                match = null;
+                setMode("1p");
+            },
+        }, [mode1pBtn.parentElement!]);
+    }
+
     function endRound(): void {
+        if (match) {
+            holeIndex = course.length - 1;
+            if (match.settled(roundNow(), current, true)) showOnlineEnd();
+            return;
+        }
         playing = false;
         clearGame(SAVE_ID);
         phase = "idle";
@@ -771,17 +862,17 @@ export function mount(shadow: ShadowRoot): () => void {
         playSuccess();
     }
 
-    function beginRound(): void {
+    function beginRound(rand?: () => number): void {
         stopAll();
         golfers = mode === "1p"
             ? [{ name: "You", color: "var(--accent-blue-light)", strokes: [] }]
             : [
-                { name: "Player 1", color: "var(--accent-blue-light)", strokes: [] },
-                { name: "Player 2", color: "var(--accent-purple-light)", strokes: [] },
+                { name: match?.nameOf(0) ?? "Player 1", color: "var(--accent-blue-light)", strokes: [] },
+                { name: match?.nameOf(1) ?? "Player 2", color: "var(--accent-purple-light)", strokes: [] },
             ];
         current = 0;
         holeIndex = 0;
-        course = drawRound();
+        course = drawRound(rand);
         playing = true;
         popupEl.classList.add("hidden");
         quitBtn.classList.remove("hidden");
@@ -1104,7 +1195,7 @@ export function mount(shadow: ShadowRoot): () => void {
     let dragStart: { x: number; y: number } | null = null;
 
     function onPointerDown(event: PointerEvent): void {
-        if (!playing || phase !== "idle") return;
+        if (!playing || phase !== "idle" || (match && !match.yours(current))) return;
         canvas.setPointerCapture(event.pointerId);
         dragStart = toLogical(event);
         pull = { x: 0, y: 0 };
@@ -1143,14 +1234,17 @@ export function mount(shadow: ShadowRoot): () => void {
     canvas.addEventListener("pointermove", onPointerMove);
     canvas.addEventListener("pointerup", onPointerUp);
     canvas.addEventListener("pointercancel", onPointerCancel);
-    actionBtn.addEventListener("click", beginRound);
+    actionBtn.addEventListener("click", () => (match ? void match.rematch() : beginRound()));
     quitBtn.addEventListener("click", quit);
     mode1pBtn.addEventListener("click", () => setMode("1p"));
     mode2pBtn.addEventListener("click", () => setMode("2p"));
-    const saved = loadGame<Saved>(SAVE_ID);
-    if (!(saved && resume(saved))) setMode("1p");
+    const room = takeOnlineRoom("mini-golf");
+    const saved = room ? null : loadGame<Saved>(SAVE_ID);
+    if (room) startOnline(room);
+    else if (!(saved && resume(saved))) setMode("1p");
 
     return () => {
+        match?.quit();
         stopAll();
         destroyCanvas();
     };

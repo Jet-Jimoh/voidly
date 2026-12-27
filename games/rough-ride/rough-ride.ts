@@ -6,10 +6,14 @@ import { autoSave } from "../../shared/auto-save";
 import { loadGame } from "../../shared/saved-game";
 import { createPause } from "../../shared/pause";
 import { carById } from "./cars";
-import { LEVELS, WORLD_NAMES } from "./levels";
+import { LEVELS, WORLD_NAMES, type Level } from "./levels";
 import { drawCarIcon, drawScene, Particles, type Camera } from "./draw";
 import { Sim, type Input, type Status } from "./sim";
 import { markComplete } from "../../src/completion";
+import { createLevelHub, linkedLevel } from "../../components/level-hub/level-hub";
+import type { RideLevel } from "../../model/level.model";
+import { blankRide, editRide, rideThumb } from "./builder";
+import { customLevel } from "./custom";
 
 // Physics driving: wobble, flip and fly a car to the finish. → is gas, ← is
 // reverse, and in the air they tilt the car. Land on your head and the car
@@ -63,6 +67,7 @@ const TEMPLATE = `
                 <div class="start-row">
                     <canvas id="carIcon" width="280" height="160"></canvas>
                     <button id="actionBtn" class="btn-danger">Start</button>
+                    <button id="hubBtn" class="btn-secondary">🛠️ Level builder</button>
                 </div>
                 <div class="level-grid" id="levelGrid"></div>
                 <p id="levelInfo"></p>
@@ -82,18 +87,20 @@ export function mount(shadow: ShadowRoot): () => void {
         isActive: () => running,
         levels: {
             count: () => LEVELS.length,
-            current: () => index,
+            current: () => (custom ? -1 : index),
             open: (i) => i <= unlocked(),
             mark: (i) => { const st = results[LEVELS[i].name]?.stars ?? 0; return "★".repeat([STAR.finish, STAR.coins, STAR.time].filter((f) => st & f).length); },
-            pick: (i) => { stop(); index = i; nextLevel = false; start(); },
+            pick: (i) => { stop(); custom = null; index = i; nextLevel = false; start(); },
             grid: () => { drawGrid(); return gridEl; },
         },
+        menu: { label: "🛠️ Level builder", open: () => openHub() },
     });
     const popupEl = $<HTMLDivElement>(shadow, "#popup");
     const messageEl = $<HTMLParagraphElement>(shadow, "#popupMessage");
     const subEl = $<HTMLParagraphElement>(shadow, "#popupSub");
     const actionBtn = $<HTMLButtonElement>(shadow, "#actionBtn");
     const gridEl = $<HTMLDivElement>(shadow, "#levelGrid");
+    const hubBtn = $<HTMLButtonElement>(shadow, "#hubBtn");
     const infoEl = $<HTMLParagraphElement>(shadow, "#levelInfo");
     const iconCtx = $<HTMLCanvasElement>(shadow, "#carIcon").getContext("2d")!;
 
@@ -107,6 +114,8 @@ export function mount(shadow: ShadowRoot): () => void {
     let wreckFrames = 0;
     let lastThud = 0;
     let nextLevel = false;
+    /** The player-made level being played, instead of one of the game's own. */
+    let custom: { level: Level; by: string } | null = null;
     const input: Input = { gas: false, reverse: false, boost: false };
     const camera: Camera = { x: 0, y: 0, zoom: 30, shake: 0 };
     const particles = new Particles();
@@ -126,8 +135,11 @@ export function mount(shadow: ShadowRoot): () => void {
         }
     }
 
+    /** The level being played. */
+    const level = (): Level => custom?.level ?? LEVELS[index];
+
     function reset(): void {
-        sim = new Sim(LEVELS[index]);
+        sim = new Sim(level());
         wreckFrames = 0;
         particles.clear();
         const p = sim.pos;
@@ -141,7 +153,7 @@ export function mount(shadow: ShadowRoot): () => void {
 
     /** Level tip, worded for the controls on this device. */
     function tip(): string {
-        const s = LEVELS[index].tip;
+        const s = level().tip;
         return matchMedia("(pointer: coarse)").matches ? s.replace("SPACE", "JET").replace("→", "GAS").replace("←", "◀") : s;
     }
 
@@ -165,8 +177,8 @@ export function mount(shadow: ShadowRoot): () => void {
             btn.addEventListener("click", () => select(i));
             gridEl.appendChild(btn);
         });
-        const lv = LEVELS[index], best = results[lv.name]?.best;
-        infoEl.textContent = `★ finish · ★ every coin · ★ under ${lv.par}s${best ? ` (best ${(best / 60).toFixed(1)}s)` : ""} · yellow number = special car`;
+        const lv = level(), best = results[lv.name]?.best;
+        infoEl.textContent = custom ? `Made by ${custom.by} · ★ finish · ★ every coin${lv.par ? ` · ★ under ${lv.par}s` : ""}` : `★ finish · ★ every coin · ★ under ${lv.par}s${best ? ` (best ${(best / 60).toFixed(1)}s)` : ""} · yellow number = special car`;
         drawCarIcon(iconCtx, carById(lv.car ?? "pickup"), 280, 160);
     }
 
@@ -174,6 +186,8 @@ export function mount(shadow: ShadowRoot): () => void {
         messageEl.textContent = message;
         subEl.textContent = sub;
         actionBtn.textContent = action;
+        hubBtn.textContent = custom ? "← Back to the level builder" : "🛠️ Level builder";
+        popupEl.classList.toggle("custom", !!custom);
         drawGrid();
         popupEl.classList.remove("hidden");
         // Keep the chosen level in view without scrolling the rest of the card.
@@ -183,6 +197,7 @@ export function mount(shadow: ShadowRoot): () => void {
 
     function select(i: number): void {
         stop();
+        custom = null;
         index = i;
         nextLevel = false;
         reset();
@@ -228,8 +243,15 @@ export function mount(shadow: ShadowRoot): () => void {
     function won(): void {
         stop();
         playSuccess();
-        const seconds = sim.frames / 60, lv = LEVELS[index], before = results[lv.name];
+        const seconds = sim.frames / 60, lv = level();
         const earned = STAR.finish | (sim.coinsTaken === sim.coins.length ? STAR.coins : 0) | (seconds <= lv.par ? STAR.time : 0);
+        const summary = `${seconds.toFixed(1)}s · ${sim.coinsTaken}/${sim.coins.length} coins`;
+        if (custom) {
+            hub.won(seconds);
+            showMenu(`You beat ${lv.name}!${lv.par ? ` ${starText(earned)}` : ""}`, summary, "Play Again");
+            return;
+        }
+        const before = results[lv.name];
         results[lv.name] = { best: Math.min(sim.frames, before?.best ?? Infinity), stars: (before?.stars ?? 0) | earned };
         const last = index === LEVELS.length - 1;
         saveResults();
@@ -237,7 +259,7 @@ export function mount(shadow: ShadowRoot): () => void {
         if (last) markComplete();
         showMenu(
             `${last ? "You finished every level!" : "Level complete!"} ${starText(earned)}`,
-            `${seconds.toFixed(1)}s · ${sim.coinsTaken}/${sim.coins.length} coins`,
+            summary,
             last ? "Play Again" : "Next Level",
         );
     }
@@ -377,6 +399,7 @@ export function mount(shadow: ShadowRoot): () => void {
     // --- Input --------------------------------------------------------------
 
     function onKey(event: KeyboardEvent, down: boolean): void {
+        if (hub.isOpen) return;
         switch (event.code) {
             case "ArrowRight": case "KeyD": case "ArrowUp": case "KeyW": input.gas = down; break;
             case "ArrowLeft": case "KeyA": case "ArrowDown": case "KeyS": input.reverse = down; break;
@@ -417,21 +440,39 @@ export function mount(shadow: ShadowRoot): () => void {
 
     select(index);
 
+    // Player-made levels: nothing here touches your results in the game's own.
+    const hub = createLevelHub(shadow, {
+        game: "rough-ride",
+        blank: blankRide,
+        thumb: (el, data) => rideThumb(el, data as RideLevel),
+        edit: (box, data, changed) => editRide(box, data as RideLevel, changed),
+        play: (name, data, by) => { stop(); custom = { level: customLevel(name, data as RideLevel), by }; nextLevel = false; start(); },
+        leave: () => select(index),
+    });
+    function openHub(): void {
+        stop();
+        onBlur();
+        popupEl.classList.remove("hidden");
+        hub.open();
+    }
+    hubBtn.addEventListener("click", openHub);
+
     if (new URLSearchParams(location.search).has("demo")) {
         Object.assign(window, { __rr: { get sim() { return sim; }, input, select, start, step, render, get running() { return running; } } });
     }
 
     // Survive a reload: back into the level you were driving, paused.
     const saved = loadGame<{ level: number }>("rough-ride");
-    if (saved && Number.isInteger(saved.level) && saved.level >= 0 && saved.level <= unlocked()) {
+    if (saved && !linkedLevel() && Number.isInteger(saved.level) && saved.level >= 0 && saved.level <= unlocked()) {
         index = saved.level; nextLevel = false;
         start();
         pause.pause();
     }
-    const keeper = autoSave("rough-ride", () => (popupEl.classList.contains("hidden") ? { level: index } : null));
+    const keeper = autoSave("rough-ride", () => (popupEl.classList.contains("hidden") && !custom ? { level: index } : null));
 
     return () => {
         keeper.stop();
+        hub.destroy();
         stop();
         pause.destroy();
         pad.destroy();

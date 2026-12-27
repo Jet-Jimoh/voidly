@@ -51,6 +51,16 @@ export interface FriendView {
 export const ONLINE_GAMES: Record<string, { label: string; path: string; coop: boolean }> = {
     "connect-four": { label: "Connect Four", path: "/connect-four", coop: false },
     reversi: { label: "Reversi", path: "/reversi", coop: false },
+    chess: { label: "Chess", path: "/chess", coop: false },
+    battleship: { label: "Battleship", path: "/battleship", coop: false },
+    uno: { label: "Uno", path: "/uno", coop: false },
+    pool: { label: "Pool", path: "/pool", coop: false },
+    bowling: { label: "Bowling", path: "/bowling", coop: false },
+    bullseye: { label: "Bullseye", path: "/bullseye", coop: false },
+    "shuffle-soccer": { label: "Shuffle Soccer", path: "/shuffle-soccer", coop: false },
+    "tank-duel": { label: "Tank Duel", path: "/tank-duel", coop: false },
+    "mini-golf": { label: "Mini Golf", path: "/mini-golf", coop: false },
+    fairway: { label: "Fairway", path: "/fairway", coop: false },
     sudoku: { label: "Sudoku (together)", path: "/sudoku", coop: true },
 };
 
@@ -79,4 +89,8 @@ export interface RoomView {
 export interface SocialPulse {
     requests: number;
     invites: RoomView[];
+    /** Private messages you haven't read (missing from an older server). */
+    unread?: number;
+    /** Send this back as `since` to be told as soon as something changes. */
+    stamp?: number;
 }

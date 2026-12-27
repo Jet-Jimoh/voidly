@@ -59,6 +59,7 @@
 .jg-size { margin: 0; min-width: 64px; padding: 6px 10px; display: flex; flex-direction: column; align-items: center; line-height: 1.1; }
 .jg-size small { font-size: 0.68rem; opacity: 0.75; }
 .jg-size.on { outline: 3px solid var(--accent-cyan, #22d3ee); outline-offset: 1px; }
+.jg-resume { width: 100%; margin: 0 0 10px; padding: 12px 16px; font-size: 1rem; white-space: normal; }
 .jg-best { margin: 10px 0 4px; color: var(--text-secondary); font-size: 0.9rem; }
 .jg-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-top: 8px; }
 .jg-photo { display: inline-flex; align-items: center; padding: 8px 14px; border-radius: 12px; background: rgba(255, 255, 255, 0.12); cursor: pointer; font-weight: 600; }

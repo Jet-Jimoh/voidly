@@ -1,6 +1,6 @@
 import { $ } from "../../src/dom";
 import {
-    bubblyCircle,
+    bubblyPath,
     bubblyRect,
     radialGradient,
     canvasFont,
@@ -29,7 +29,10 @@ const DROP_Y = 75;
 const GRAVITY = 0.32;
 const SUBSTEPS = 4;
 const ITERATIONS = 6;
-const FRICTION = 0.08;
+// How much sliding speed two touching orbs lose per substep. Orbs are round and
+// roll off each other, so this is tiny: more makes them cling to the side of a
+// neighbour and creep down it instead of falling.
+const FRICTION = 0.008;
 // Bounciness: impacts faster than BOUNCE_MIN (px per substep) spring back by
 // this fraction; slower, resting contacts stay dead so piles don't jitter.
 const RESTITUTION = 0.55;
@@ -153,7 +156,9 @@ export function stepWorld(world: World): void {
                     a.y -= ny * overlap * fa;
                     b.x += nx * overlap * fb;
                     b.y += ny * overlap * fb;
-                    // Contact friction: bleed off some sliding motion along the contact.
+                    // Contact friction: bleed off some sliding motion along the contact
+                    // (once per substep, or it adds up and orbs stick together).
+                    if (it > 0) continue;
                     const tx = -ny, ty = nx;
                     const slide = ((b.x - b.px!) - (a.x - a.px!)) * tx + ((b.y - b.py!) - (a.y - a.py!)) * ty;
                     const f = slide * FRICTION;
@@ -192,8 +197,83 @@ function keepInJar(o: Orb): void {
         o.y = JAR_FLOOR - r;
         o.py = vy > BOUNCE_MIN ? o.y + vy * WALL_RESTITUTION : o.y;
         // Floor friction
-        o.px = o.x - (o.x - o.px!) * 0.9;
+        o.px = o.x - (o.x - o.px!) * 0.96;
     }
+}
+
+// --- Squish (looks only; the physics stays with plain circles) -------------
+// Each orb is drawn a touch bigger than it is, and flattened wherever it
+// presses on a neighbour or the jar, so touching orbs share a flat side. On
+// top of that an impact squashes it along the hit and it wobbles back.
+
+const PUFF = 1.05; // drawn size against real size
+const SQUASH_MAX = 0.13;
+const WOBBLE_SPRING = 0.16;
+const WOBBLE_DAMPING = 0.84;
+
+interface Wobble { e: number; f: number; ve: number; vf: number; pop: number; vpop: number; vx: number; vy: number }
+export type Wobbles = Map<number, Wobble>;
+
+/** Move every orb's wobble on a frame, kicked by how suddenly it changed speed. */
+export function stepWobbles(orbs: Orb[], wobbles: Wobbles): void {
+    const alive = new Set<number>();
+    for (const o of orbs) {
+        alive.add(o.id);
+        let w = wobbles.get(o.id);
+        if (!w) {
+            // A merged orb swells into place; a dropped one starts calm.
+            w = { e: 0, f: 0, ve: 0, vf: 0, pop: o.y > DROP_Y + 20 ? -0.16 : 0, vpop: 0, vx: o.vx, vy: o.vy };
+            wobbles.set(o.id, w);
+        }
+        const dx = o.vx - w.vx, dy = o.vy - w.vy - GRAVITY;
+        const hit = Math.hypot(dx, dy);
+        if (hit > 1) {
+            const k = Math.min(hit, 10) * 0.011, a = 2 * Math.atan2(dy, dx);
+            w.ve -= k * Math.cos(a);
+            w.vf -= k * Math.sin(a);
+        }
+        w.vx = o.vx;
+        w.vy = o.vy;
+        w.ve = (w.ve - w.e * WOBBLE_SPRING) * WOBBLE_DAMPING;
+        w.vf = (w.vf - w.f * WOBBLE_SPRING) * WOBBLE_DAMPING;
+        w.vpop = (w.vpop - w.pop * WOBBLE_SPRING) * WOBBLE_DAMPING;
+        w.e += w.ve;
+        w.f += w.vf;
+        w.pop += w.vpop;
+        const size = Math.hypot(w.e, w.f);
+        if (size > SQUASH_MAX) { w.e *= SQUASH_MAX / size; w.f *= SQUASH_MAX / size; }
+    }
+    for (const id of wobbles.keys()) if (!alive.has(id)) wobbles.delete(id);
+}
+
+/** The outline of an orb as distances from its middle, evenly spaced round it. */
+export function orbShape(o: Orb, orbs: Orb[], w: Wobble | undefined): number[] {
+    const r = TIERS[o.tier].r, R = r * PUFF;
+    // Flat sides: direction to the contact and how far away it is.
+    const flats: [number, number, number][] = [];
+    for (const b of orbs) {
+        if (b === o) continue;
+        const rb = TIERS[b.tier].r, dx = b.x - o.x, dy = b.y - o.y;
+        const d = Math.hypot(dx, dy);
+        if (d < 0.01 || d >= (r + rb) * PUFF) continue;
+        flats.push([dx / d, dy / d, Math.max(r * 0.8, (d * r) / (r + rb))]);
+    }
+    if (o.x - R < JAR_LEFT) flats.push([-1, 0, o.x - JAR_LEFT]);
+    if (o.x + R > JAR_RIGHT) flats.push([1, 0, JAR_RIGHT - o.x]);
+    if (o.y + R > JAR_FLOOR) flats.push([0, 1, JAR_FLOOR - o.y]);
+    const n = r < 25 ? 28 : 44;
+    const out: number[] = [];
+    for (let i = 0; i < n; i++) {
+        const a = (i / n) * Math.PI * 2, cx = Math.cos(a), cy = Math.sin(a);
+        let d = R;
+        if (w) d *= 1 + w.pop + w.e * Math.cos(2 * a) + w.f * Math.sin(2 * a);
+        for (const [nx, ny, at] of flats) {
+            const along = cx * nx + cy * ny;
+            if (along > 0.2 && d * along > at) d = at / along;
+        }
+        out.push(d);
+    }
+    return out;
 }
 
 const pendingSpawns = new WeakMap<World, Orb[]>();
@@ -281,6 +361,7 @@ export function mount(shadow: ShadowRoot): () => void {
     let frameCount = 0;
     let bursts: { x: number; y: number; r: number; t: number; color: string }[] = [];
     let biggest = 0;
+    const wobbles: Wobbles = new Map();
     const keys = { left: false, right: false };
 
     chainEl.textContent = TIERS.map((t) => t.name).join(" → ");
@@ -298,6 +379,7 @@ export function mount(shadow: ShadowRoot): () => void {
         cooldown = 0;
         dangerFrames = 0;
         bursts = [];
+        wobbles.clear();
         biggest = 0;
         scoreLineEl.textContent = "Score: 0";
         popupEl.classList.add("hidden");
@@ -340,6 +422,7 @@ export function mount(shadow: ShadowRoot): () => void {
         if (keys.right) dropX = clampDropX(dropX + 4);
 
         stepWorld(world);
+        stepWobbles(world.orbs, wobbles);
 
         for (const e of world.events) {
             biggest = Math.max(biggest, e.tier);
@@ -375,7 +458,26 @@ export function mount(shadow: ShadowRoot): () => void {
 
     // --- Rendering --------------------------------------------------------
 
-    function drawOrb(x: number, y: number, tier: number, alpha = 1): void {
+    function tracePath(x: number, y: number, shape: number[], inset = 0): void {
+        const n = shape.length;
+        const at = (i: number): [number, number] => {
+            const k = (i + n) % n, a = (k / n) * Math.PI * 2, d = shape[k] - inset;
+            return [x + Math.cos(a) * d, y + Math.sin(a) * d];
+        };
+        // Curves through the midpoints keep the outline soft.
+        ctx.beginPath();
+        let [px, py] = at(0);
+        const [lx, ly] = at(-1);
+        ctx.moveTo((px + lx) / 2, (py + ly) / 2);
+        for (let i = 1; i <= n; i++) {
+            const [qx, qy] = at(i);
+            ctx.quadraticCurveTo(px, py, (px + qx) / 2, (py + qy) / 2);
+            [px, py] = [qx, qy];
+        }
+        ctx.closePath();
+    }
+
+    function drawOrb(x: number, y: number, tier: number, alpha = 1, shape: number[] = new Array<number>(36).fill(TIERS[tier].r)): void {
         const t = TIERS[tier];
         ctx.globalAlpha = alpha;
         if (tier === 9 || tier === 10) {
@@ -387,11 +489,11 @@ export function mount(shadow: ShadowRoot): () => void {
             ctx.arc(x, y, t.r * 1.35, 0, Math.PI * 2);
             ctx.fill();
         }
-        bubblyCircle(ctx, x, y, t.r, { fill: radialGradient(ctx, x - t.r * 0.35, y - t.r * 0.35, t.r * 1.5, t.light, t.dark), lineWidth: Math.max(2, t.r * 0.08) });
+        tracePath(x, y, shape);
+        bubblyPath(ctx, { fill: radialGradient(ctx, x - t.r * 0.35, y - t.r * 0.35, t.r * 1.5, t.light, t.dark), lineWidth: Math.max(2, t.r * 0.08) });
         // Per-kind detail so tiers are easy to tell apart.
         ctx.save();
-        ctx.beginPath();
-        ctx.arc(x, y, t.r - 1, 0, Math.PI * 2);
+        tracePath(x, y, shape, 1);
         ctx.clip();
         if (tier === 3) { // moon craters
             ctx.fillStyle = "rgba(76, 29, 149, 0.25)";
@@ -458,7 +560,7 @@ export function mount(shadow: ShadowRoot): () => void {
         ctx.stroke();
         ctx.setLineDash([]);
 
-        for (const o of world.orbs) drawOrb(o.x, o.y, o.tier);
+        for (const o of world.orbs) drawOrb(o.x, o.y, o.tier, 1, orbShape(o, world.orbs, wobbles.get(o.id)));
 
         for (const b of bursts) {
             ctx.strokeStyle = b.color;

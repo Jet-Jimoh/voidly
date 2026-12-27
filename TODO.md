@@ -72,4 +72,10 @@ Each new game also needs: an entry in `src/games-list.ts`, a route in `src/main.
 - [x] Night Survivors: 4 new weapons (Falling Stars, Moon Glaive, Spirit Wisps, Rune Traps) and 6 heroes to unlock, each with a starting weapon and strengths. Frost Shards now aim at the nearest monster.
 - [x] Deep Cast: buy a boat (800 coins) to fish the ocean, 10 new kinds of fish and 6 legendary fish that visit for a short while; the journal is split into Lake and Ocean.
 - [x] Iron Rails: 370 more cities in the empty parts of the map (about 140 in Canada, also Russia, Australia, Mongolia, Alaska, Greenland and more; real places from Natural Earth). Ferry lines between ports in 3 sizes, so far-off islands can join up. Maglev (500 km/h) after high-speed, from 80 regions. 4 new goals. Laying track on a big railway is about twice as fast.
+- [x] Level builders for Rough Ride and Pixel Peak: private levels (saved with your account) or public ones (list, likes, reports, share links)
+- [x] Online with friends: Chess, Battleship, Uno, Pool, Bowling, Bullseye, Shuffle Soccer, Tank Duel, Mini Golf and Fairway as well as Connect Four, Reversi and Sudoku. Moves, invites and messages arrive as they happen (the server holds the question open) instead of on a timer
+- [x] Private chats: a Private tab in the chat for people with accounts; add people by username, take out, leave, delete, report; 💬 beside each friend
+- [x] Orb Merge: squishy orbs that roll off each other instead of sticking. Jigsaw: an unfinished puzzle is kept until you finish it
+- [x] Iron Rails: vacuum train after maglev (1,000 km/h, from 140 regions) and hydrofoil after the fast ferry (130 km/h, from 60 regions), with a goal for each
+- [x] Iron Rails: the map goes round and round sideways, so Alaska and Russia are next to each other and lines can cross between them
 - [ ] Gamepad support for action games (not started).

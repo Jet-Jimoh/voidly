@@ -7,11 +7,13 @@ import { S3Service } from '../service/s3.service';
 import { UserProfileService } from '../service/user-profile.service';
 import { GameDataService } from '../service/game-data.service';
 import { ChatService, ChatViewer } from '../service/chat.service';
+import { PrivateChatService } from '../service/private-chat.service';
 import { SaveService } from '../service/save.service';
 import { LeaderboardService } from '../service/leaderboard.service';
 import { SocialService, Me } from '../service/social.service';
 import { FeedbackService } from '../service/feedback.service';
 import { PlayerService } from '../service/player.service';
+import { LevelService, LevelViewer } from '../service/level.service';
 
 import { ApiResponse } from '../../model/shared.model';
 import { UserAuth } from '../../model/auth.model';
@@ -22,7 +24,7 @@ import { Config } from '../config/config';
 @Bootstrap()
 @AllowAnonymous()
 export class APIController extends BaseController {
-	constructor(private authService: AuthService, private userProfileService: UserProfileService, private s3Service: S3Service, private gameDataService: GameDataService, private chatService: ChatService, private saveService: SaveService, private leaderboardService: LeaderboardService, private socialService: SocialService, private feedbackService: FeedbackService, private playerService: PlayerService) {
+	constructor(private authService: AuthService, private userProfileService: UserProfileService, private s3Service: S3Service, private gameDataService: GameDataService, private chatService: ChatService, private privateChatService: PrivateChatService, private saveService: SaveService, private leaderboardService: LeaderboardService, private socialService: SocialService, private feedbackService: FeedbackService, private playerService: PlayerService, private levelService: LevelService) {
 		super();
 	}
 
@@ -239,7 +241,7 @@ export class APIController extends BaseController {
 	// Friends and online games.
 	@Get('social/pulse')
 	async socialPulse(req: Request, res: Response) {
-		res.send(await this.socialService.pulse(this.me(req)));
+		res.send(await this.socialService.pulse(this.me(req), req.query.since === undefined ? -1 : Number(req.query.since) || 0));
 	}
 
 	@Get('friends')
@@ -276,7 +278,7 @@ export class APIController extends BaseController {
 
 	@Get('rooms/room')
 	async getRoom(req: Request, res: Response) {
-		res.send(await this.socialService.room(this.me(req), req.query.id, Number(req.query.from) || 0));
+		res.send(await this.socialService.room(this.me(req), req.query.id, Number(req.query.from) || 0, req.query.wait === '1', String(req.query.st || '')));
 	}
 
 	@Post('rooms/move')
@@ -320,6 +322,48 @@ export class APIController extends BaseController {
 	@Post('chat/mute')
 	async muteChatPoster(req: Request, res: Response) {
 		res.send(await this.chatService.mute(req.body && req.body.id, req.body && req.body.hours, this.chatViewer(req)));
+	}
+
+	// Private chats. All need an account (no @NoAuth), and the service only
+	// lets the people in a chat see it.
+	@Get('private/chats')
+	async privateChats(req: Request, res: Response) {
+		res.send(await this.privateChatService.list(this.me(req)));
+	}
+
+	@Post('private/create')
+	async createPrivateChat(req: Request, res: Response) {
+		res.send(await this.privateChatService.create(this.me(req), req.body && req.body.names, req.body && req.body.title));
+	}
+
+	@Get('private/thread')
+	async privateThread(req: Request, res: Response) {
+		res.send(await this.privateChatService.thread(this.me(req), req.query.id, Number(req.query.before) || 0));
+	}
+
+	@Post('private/send')
+	async sendPrivateMessage(req: Request, res: Response) {
+		res.send(await this.privateChatService.send(this.me(req), req.body && req.body.id, req.body && req.body.text));
+	}
+
+	@Post('private/add')
+	async addToPrivateChat(req: Request, res: Response) {
+		res.send(await this.privateChatService.add(this.me(req), req.body && req.body.id, req.body && req.body.name));
+	}
+
+	@Post('private/leave')
+	async leavePrivateChat(req: Request, res: Response) {
+		res.send(await this.privateChatService.part(this.me(req), req.body && req.body.id, req.body && req.body.name));
+	}
+
+	@Post('private/delete')
+	async deletePrivateMessage(req: Request, res: Response) {
+		res.send(await this.privateChatService.remove(this.me(req), req.body && req.body.id));
+	}
+
+	@Post('private/report')
+	async reportPrivateMessage(req: Request, res: Response) {
+		res.send(await this.privateChatService.report(this.me(req), req.body && req.body.id));
 	}
 
 	// Profiles: your own (to edit), anyone's card, and finding players by name.
@@ -368,6 +412,56 @@ export class APIController extends BaseController {
 	@Post('feedback/delete')
 	async deleteFeedback(req: Request, res: Response) {
 		res.send(await this.feedbackService.remove(req.body && req.body.id, this.chatViewer(req)));
+	}
+
+	// Levels players built and made public. Anyone can look and play; sharing,
+	// liking and reporting need an account.
+	@NoAuth()
+	@Get('levels')
+	async getLevels(req: Request, res: Response) {
+		res.send(await this.levelService.list(req.query.game, req.query.sort, req.query.page, this.levelViewer(req)));
+	}
+
+	@NoAuth()
+	@Get('levels/one')
+	async getLevel(req: Request, res: Response) {
+		res.send(await this.levelService.one(req.query.id, this.levelViewer(req)));
+	}
+
+	@Get('levels/mine')
+	async getMyLevels(req: Request, res: Response) {
+		res.send(await this.levelService.mine(req.query.game, this.levelViewer(req)));
+	}
+
+	@Post('levels/publish')
+	async publishLevel(req: Request, res: Response) {
+		res.send(await this.levelService.publish(req.body, this.levelViewer(req)));
+	}
+
+	@Post('levels/unpublish')
+	async unpublishLevel(req: Request, res: Response) {
+		res.send(await this.levelService.unpublish(req.body && req.body.id, this.levelViewer(req)));
+	}
+
+	@NoAuth()
+	@Post('levels/played')
+	async playedLevel(req: Request, res: Response) {
+		res.send(await this.levelService.play(req.body && req.body.id, this.levelViewer(req)));
+	}
+
+	@Post('levels/like')
+	async likeLevel(req: Request, res: Response) {
+		res.send(await this.levelService.like(req.body && req.body.id, req.body && req.body.on, this.levelViewer(req)));
+	}
+
+	@Post('levels/report')
+	async reportLevel(req: Request, res: Response) {
+		res.send(await this.levelService.report(req.body && req.body.id, this.levelViewer(req)));
+	}
+
+	private levelViewer(req: Request): LevelViewer {
+		const user = this.signedInUser(req);
+		return { ...this.chatViewer(req), oid: user ? String(user.oid) : null };
 	}
 
 	private signedInUser(req: Request): any {

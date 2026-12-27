@@ -5,6 +5,8 @@ import { texture } from "../../shared/realism";
 import { getHighScore, updateHighScore } from "../../shared/highscore";
 import { playSuccess, playFail, playPop } from "../../shared/sound";
 import { saveGame, loadGame, clearGame } from "../../shared/saved-game";
+import { takeOnlineRoom } from "../../shared/online";
+import { OnlineMatch, seeded } from "../../shared/online-match";
 
 // First-person archery. You look downrange from behind the bow: move the
 // crosshair to aim, hold to draw, release to loose. Arrows fly in 3D with
@@ -132,6 +134,10 @@ export function stepArrow(a: Arrow, round: Round, t: number): number | null {
 }
 
 type Mode = "1p" | "2p";
+
+// Online with a friend (played as the 2-player game): an arrow, and the range after it.
+interface OnlineShot { v: { vx: number; vy: number; vz: number }; t: number }
+interface OnlineRange { s: number[]; n: number; i: number; a: Arrow[] }
 interface Tally { p1: number; p2: number }
 
 const TEMPLATE = `
@@ -161,7 +167,7 @@ export function mount(shadow: ShadowRoot): () => void {
 
     const canvas = $<HTMLCanvasElement>(shadow, "#gameCanvas");
     const { ctx, destroy: destroyCanvas } = setupResponsiveCanvas(canvas, CANVAS_W, CANVAS_H, () => render());
-    const pause = createPause(shadow, $<HTMLDivElement>(shadow, ".canvas-wrap"), { isActive: () => playing });
+    const pause = createPause(shadow, $<HTMLDivElement>(shadow, ".canvas-wrap"), { isActive: () => playing && !match });
     const scoreLineEl = $<HTMLParagraphElement>(shadow, "#scoreLine");
     const popupEl = $<HTMLDivElement>(shadow, "#popup");
     const popupMessageEl = $<HTMLParagraphElement>(shadow, "#popupMessage");
@@ -170,6 +176,9 @@ export function mount(shadow: ShadowRoot): () => void {
     const mode1pBtn = $<HTMLButtonElement>(shadow, "#mode1pBtn");
     const mode2pBtn = $<HTMLButtonElement>(shadow, "#mode2pBtn");
 
+    let match: OnlineMatch<OnlineShot, OnlineRange> | null = null;
+    let targets = ""; // online, both players get the targets this picks
+    const newTarget = (i: number): Round => (match ? makeRound(i, seeded(`${targets}:${i}`)) : makeRound(i));
     let mode: Mode = "1p";
     let scores = [0, 0];
     let shotsTaken = 0; // total arrows shot this game (both players)
@@ -226,13 +235,20 @@ export function mount(shadow: ShadowRoot): () => void {
     function updateScoreLine(): void {
         const left = totalShots() - shotsTaken;
         if (mode === "1p") scoreLineEl.textContent = `Score: ${scores[0]}  ·  Arrows left: ${left}`;
-        else scoreLineEl.textContent = `P1: ${scores[0]}  ·  P2: ${scores[1]}  ·  ${playing ? `Player ${currentPlayer() + 1} to shoot` : ""}`;
+        else if (match) {
+            match.status(currentPlayer());
+            scoreLineEl.textContent = `You: ${scores[match.you]}  ·  ${match.other}: ${scores[1 - match.you]}  ·  ${playing ? (currentPlayer() === match.you ? "Your shot" : `${match.other} to shoot`) : ""}`;
+        } else scoreLineEl.textContent = `P1: ${scores[0]}  ·  P2: ${scores[1]}  ·  ${playing ? `Player ${currentPlayer() + 1} to shoot` : ""}`;
     }
 
     // A game in progress survives a reload (saved between shots).
     const SAVE_ID = "bullseye";
     interface Saved { mode: Mode; scores: number[]; shotsTaken: number; roundIndex: number; round: Round; arrows: Arrow[] }
     function persist(): void {
+        if (match) {
+            match.settled(rangeNow(), currentPlayer());
+            return;
+        }
         saveGame<Saved>(SAVE_ID, { mode, scores, shotsTaken, roundIndex, round, arrows: arrows.filter((a) => a.stuck) });
     }
 
@@ -240,7 +256,7 @@ export function mount(shadow: ShadowRoot): () => void {
         scores = [0, 0];
         shotsTaken = 0;
         roundIndex = 0;
-        round = makeRound(0);
+        round = newTarget(0);
         arrows = [];
         flying = null;
         drawing = false;
@@ -260,6 +276,10 @@ export function mount(shadow: ShadowRoot): () => void {
     function endGame(): void {
         playing = false;
         drawing = false;
+        if (match) {
+            if (match.settled(rangeNow(), currentPlayer(), true)) showOnlineEnd();
+            return;
+        }
         clearGame(SAVE_ID);
         if (rafId !== null) cancelAnimationFrame(rafId);
         rafId = null;
@@ -288,7 +308,75 @@ export function mount(shadow: ShadowRoot): () => void {
         render();
     }
 
-    const canShoot = (): boolean => playing && !flying && waitFrames === 0;
+    const canShoot = (): boolean => playing && !flying && waitFrames === 0 && (!match || match.yours(currentPlayer()));
+
+    // --- Online with a friend ---
+
+    const rangeNow = (): OnlineRange => ({ s: [...scores], n: shotsTaken, i: roundIndex, a: arrows.filter((a) => a.stuck) });
+
+    function showOnlineEnd(): void {
+        playing = false;
+        if (rafId !== null) cancelAnimationFrame(rafId);
+        rafId = null;
+        const [a, b] = scores;
+        popupMessageEl.textContent = a === b ? `Tie, ${a}-${b}!` : `${match!.wins(a > b ? 0 : 1)} ${Math.max(a, b)} to ${Math.min(a, b)}`;
+        highScoreEl.textContent = "";
+        actionBtn.textContent = "Rematch";
+        popupEl.classList.remove("hidden");
+        if (a !== b && match!.you !== (a > b ? 0 : 1)) playFail();
+        else playSuccess();
+        updateScoreLine();
+        render();
+    }
+
+    function startOnline(id: string): void {
+        setMode("2p");
+        match = new OnlineMatch<OnlineShot, OnlineRange>(shadow, id, "bullseye", {
+            start: (rand) => {
+                targets = String(rand());
+                newGame();
+            },
+            shot: (shot) => {
+                t = shot.t; // a sliding target is where they saw it
+                waitFrames = 0;
+                flying = newArrow(shot.v);
+                arrows.push(flying);
+                playPop();
+            },
+            state: (range, over) => {
+                scores = [...range.s];
+                shotsTaken = range.n;
+                roundIndex = range.i;
+                round = newTarget(roundIndex);
+                arrows = range.a.map((a) => ({ ...a }));
+                flying = null;
+                drawing = false;
+                waitFrames = 0;
+                if (over) return showOnlineEnd();
+                popupEl.classList.add("hidden");
+                if (!playing) {
+                    playing = true;
+                    lastTime = 0;
+                    rafId = requestAnimationFrame(frame);
+                }
+                updateScoreLine();
+            },
+            changed: updateScoreLine,
+            stopped: (text) => {
+                playing = false;
+                drawing = false;
+                popupMessageEl.textContent = text;
+                highScoreEl.textContent = "";
+                actionBtn.textContent = "Rematch";
+                popupEl.classList.remove("hidden");
+                render();
+            },
+            left: () => {
+                match = null;
+                setMode("1p");
+            },
+        }, [mode1pBtn.parentElement!]);
+    }
 
     function shoot(): void {
         const a = swayedAim();
@@ -296,6 +384,7 @@ export function mount(shadow: ShadowRoot): () => void {
         drawing = false;
         drawFrames = 0;
         if (!v || !canShoot()) return;
+        match?.shoot({ v, t });
         const arrow = newArrow(v);
         flying = arrow;
         arrows.push(arrow);
@@ -349,7 +438,7 @@ export function mount(shadow: ShadowRoot): () => void {
             const roundDone = mode === "1p" || shotsTaken % 2 === 0;
             if (roundDone) {
                 roundIndex++;
-                round = makeRound(roundIndex);
+                round = newTarget(roundIndex);
                 arrows = [];
             }
             persist();
@@ -383,7 +472,7 @@ export function mount(shadow: ShadowRoot): () => void {
         for (const a of arrows) if (a.z <= round.z + 0.01) drawArrow(a);
 
         drawBow();
-        if (playing && !flying && waitFrames === 0) drawCrosshair();
+        if (canShoot()) drawCrosshair();
         drawHud();
 
         if (floatText) {
@@ -736,12 +825,14 @@ export function mount(shadow: ShadowRoot): () => void {
         render();
     }
 
-    actionBtn.addEventListener("click", newGame);
+    actionBtn.addEventListener("click", () => (match ? void match.rematch() : newGame()));
     mode1pBtn.addEventListener("click", () => setMode("1p"));
     mode2pBtn.addEventListener("click", () => setMode("2p"));
 
-    const saved = loadGame<Saved>(SAVE_ID);
-    if (saved && saved.round && saved.shotsTaken < ARROWS_PER_GAME * (saved.mode === "2p" ? 2 : 1)) {
+    const room = takeOnlineRoom("bullseye");
+    const saved = room ? null : loadGame<Saved>(SAVE_ID);
+    if (room) startOnline(room);
+    else if (saved && saved.round && saved.shotsTaken < ARROWS_PER_GAME * (saved.mode === "2p" ? 2 : 1)) {
         setMode(saved.mode);
         newGame();
         scores = saved.scores;
@@ -754,6 +845,7 @@ export function mount(shadow: ShadowRoot): () => void {
     } else setMode("1p");
 
     return () => {
+        match?.quit();
         pause.destroy();
         playing = false;
         if (rafId !== null) cancelAnimationFrame(rafId);

@@ -60,7 +60,7 @@ export function setupScreen(ctx: Ctx): void {
         box.classList.toggle("friend", friend);
         box.querySelectorAll<HTMLElement>(".ch-bot").forEach((b) => b.classList.toggle("on", Number(b.dataset.level) === level));
         const t = tallyOf(friend ? 0 : level), b = botAt(level);
-        about.textContent = friend ? `Take turns on this screen. White has won ${t.p1}, Black ${t.p2}. Doesn't count for rank.`
+        about.textContent = friend ? `Take turns on this screen, or play someone on their own device from your friends list. White has won ${t.p1}, Black ${t.p2}. Doesn't count for rank.`
             : `${b.about}${level === best ? " A good match for you." : ""}${t.p1 + t.p2 ? ` You ${t.p1}, ${b.name} ${t.p2}.` : ""}`;
     };
     box.addEventListener("click", (e) => {
@@ -87,7 +87,7 @@ const VALUE: Record<PieceType, number> = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 0 };
 const FULL: [PieceType, number][] = [["q", 1], ["r", 2], ["b", 2], ["n", 2], ["p", 8]];
 
 /** What `color` has taken, and how many points ahead they are. */
-function taken(s: GameState, color: Color): string {
+export function taken(s: GameState, color: Color): string {
     const count = (c: Color, t: PieceType): number => s.board.flat().filter((p) => p?.color === c && p.type === t).length;
     const icons = FULL.map(([t, n]) => GLYPH[t].repeat(Math.max(0, n - count(opposite(color), t)))).join("");
     const lead = s.board.flat().reduce((a, p) => a + (p ? VALUE[p.type] * (p.color === color ? 1 : -1) : 0), 0);

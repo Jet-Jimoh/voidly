@@ -35,6 +35,8 @@ interface ApiFetchOptions {
     body?: unknown;
     /** Let the request finish even if the page is closing (small bodies only). */
     keepalive?: boolean;
+    /** Aborting gives up on the request (the result is then `null`). */
+    signal?: AbortSignal;
 }
 
 /**
@@ -56,6 +58,14 @@ export async function apiFetch<T>(path: string, options: ApiFetchOptions = {}): 
     const headers: Record<string, string> = { "Content-Type": "application/json" };
     if (token) headers[UserHeaderKey.Authorization] = `Bearer ${token}`;
 
+    // Give up eventually rather than leave a button waiting forever. Long
+    // enough for the free hosted server to wake up (about a minute).
+    const stop = new AbortController();
+    const giveUp = (): void => stop.abort();
+    const timer = window.setTimeout(giveUp, 90000);
+    if (options.signal?.aborted) giveUp();
+    options.signal?.addEventListener("abort", giveUp);
+
     const body = options.body !== undefined ? JSON.stringify(options.body) : undefined;
     let res: Response;
     try {
@@ -65,11 +75,10 @@ export async function apiFetch<T>(path: string, options: ApiFetchOptions = {}): 
             body,
             // Browsers cap keepalive bodies at 64 KB; bigger ones go as a normal request.
             keepalive: options.keepalive && (body?.length ?? 0) < 60000,
-            // Give up eventually rather than leave a button waiting forever. Long
-            // enough for the free hosted server to wake up (about a minute).
-            signal: AbortSignal.timeout(90000),
+            signal: stop.signal,
         });
     } catch {
+        window.clearTimeout(timer);
         return null;
     }
 
@@ -84,5 +93,8 @@ export async function apiFetch<T>(path: string, options: ApiFetchOptions = {}): 
         return (await res.json()) as ApiResponse<T>;
     } catch {
         return null;
+    } finally {
+        window.clearTimeout(timer);
+        options.signal?.removeEventListener("abort", giveUp);
     }
 }

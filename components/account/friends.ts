@@ -24,7 +24,7 @@ export function initFriends(panel: HTMLElement, container: HTMLElement, isOpen: 
         </form>
         <p class="friend-msg"></p>
         <div class="friends-list"></div>
-        <p class="friend-msg friends-tip">Invite a friend to play Connect Four or Reversi against you, or Sudoku together.</p>`;
+        <p class="friend-msg friends-tip">Pick a game and invite a friend. Your moves show up on their screen straight away. 💬 starts a private chat.</p>`;
     container.appendChild(box);
     panel.classList.add("social");
     const form = $<HTMLFormElement>(box, ".friend-add");
@@ -162,7 +162,10 @@ export function initFriends(panel: HTMLElement, container: HTMLElement, isOpen: 
                 const pick = document.createElement("select");
                 pick.setAttribute("aria-label", `Game to play with ${f.name}`);
                 for (const [id, g] of Object.entries(ONLINE_GAMES)) pick.append(new Option(g.label, id));
-                row.append(pick, button("Invite", async () => {
+                const talk = button("💬", () => document.dispatchEvent(new CustomEvent("voidly-message", { detail: f.name })));
+                talk.title = `Message ${f.name}`;
+                talk.setAttribute("aria-label", `Message ${f.name}`);
+                row.append(talk, pick, button("Invite", async () => {
                     say(`Inviting ${f.name}…`);
                     const err = await inviteFriend(f.name, pick.value);
                     say(err ?? "");

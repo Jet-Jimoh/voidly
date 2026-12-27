@@ -1,7 +1,9 @@
 // Playing a game online with a friend. The server only passes moves along:
 // each move is a small piece of JSON appended to the room in order, and both
-// players' games apply the same moves to stay in step. Moves are checked for
-// every few seconds (cheap enough for the free server); nothing streams.
+// players' games apply the same moves to stay in step. While the page is on
+// screen we ask the server for news and it holds the question open until the
+// other player moves, so moves arrive straight away. (A server that answers at
+// once with nothing new is just asked again a moment later.)
 //
 // A game that supports this:
 //   1. on mount, checks takeOnlineRoom("<game>"), and if there is one,
@@ -14,7 +16,9 @@ import { ONLINE_GAMES, type RoomView } from "../model/social.model";
 
 const ROOM_KEY = "voidly-online-room";
 const POLL_MS = 1500;
-const WAIT_POLL_MS = 2500;
+const RETRY_MS = 2500;
+/** An answer this quick with no news means the server doesn't hold questions open. */
+const HELD_MS = 1000;
 
 /** Remembers which room to open when the game loads (kept through a reload, not between tabs). */
 export function setOnlineRoom(id: string, game: string): void {
@@ -76,6 +80,13 @@ export class OnlineGame<T> {
     private queue: { data: T; over: boolean; done: (ok: boolean) => void }[] = [];
     private sending = false;
     private stopped = false;
+    /** Counts questions, so the answer to one we've given up on is ignored. */
+    private asked = 0;
+    /** The question being held open, if any. Browsers only allow a few requests at once, so old ones mustn't pile up. */
+    private holding: AbortController | null = null;
+    private readonly onVisible = (): void => {
+        if (!document.hidden && !this.sending) void this.poll();
+    };
     private bar: HTMLDivElement;
     private text: HTMLSpanElement;
     private dot: HTMLSpanElement;
@@ -106,6 +117,7 @@ export class OnlineGame<T> {
         const h1 = shell?.querySelector("h1");
         if (h1) h1.after(this.bar);
         else (shell ?? shadow).prepend(this.bar);
+        document.addEventListener("visibilitychange", this.onVisible);
         void this.poll();
     }
 
@@ -145,24 +157,41 @@ export class OnlineGame<T> {
 
     private async poll(): Promise<void> {
         window.clearTimeout(this.timer);
-        if (this.stopped) return;
-        if (!document.hidden && !this.sending) {
-            const r = await apiFetch<RoomView>(`/rooms/room?id=${this.id}&from=${this.applied}`);
-            if (this.stopped) return;
-            if (r?.success && r.data) this.take(r.data);
-            else if (r && !r.success) {
-                this.text.textContent = r.msg ?? "This game has ended.";
-                this.stopped = true;
-                forgetRoom(this.id);
-                return;
-            }
-        }
-        const status = this.room?.status;
-        if (status === "over" || status === "declined") {
-            forgetRoom(this.id);
+        // Hidden pages wait for onVisible; sending ends with a fresh question.
+        if (this.stopped || document.hidden || this.sending) return;
+        const mine = ++this.asked;
+        const before = this.room?.status ?? "";
+        const from = this.applied;
+        const asked = performance.now();
+        this.holding?.abort();
+        this.holding = new AbortController();
+        const r = await apiFetch<RoomView>(`/rooms/room?id=${this.id}&from=${from}&wait=1&st=${before}`, { signal: this.holding.signal });
+        if (this.stopped || mine !== this.asked) return;
+        if (r?.success && r.data) this.take(r.data);
+        else if (r && !r.success) {
+            this.text.textContent = r.msg ?? "This game has ended.";
+            this.end();
             return;
         }
-        this.timer = window.setTimeout(() => void this.poll(), status === "invited" ? WAIT_POLL_MS : POLL_MS);
+        // Applying a move can start one of our own, or close the game.
+        if (this.stopped || mine !== this.asked) return;
+        const status = this.room?.status;
+        if (status === "over" || status === "declined") {
+            this.end();
+            return;
+        }
+        const news = this.applied > from || status !== before;
+        const wait = !r ? RETRY_MS : news || performance.now() - asked > HELD_MS ? 0 : POLL_MS;
+        this.timer = window.setTimeout(() => void this.poll(), wait);
+    }
+
+    /** Nothing more will happen in this room. */
+    private end(): void {
+        this.stopped = true;
+        this.holding?.abort();
+        window.clearTimeout(this.timer);
+        document.removeEventListener("visibilitychange", this.onVisible);
+        forgetRoom(this.id);
     }
 
     /** Applies whatever moves in `view` we haven't got yet. */
@@ -196,6 +225,8 @@ export class OnlineGame<T> {
     private async flush(): Promise<void> {
         if (this.sending) return;
         this.sending = true;
+        this.asked++; // an answer already on its way could contain the move we're about to send
+        this.holding?.abort();
         try {
             while (this.queue.length && !this.stopped) {
                 const job = this.queue[0];
@@ -226,6 +257,9 @@ export class OnlineGame<T> {
         } finally {
             this.sending = false;
         }
+        if (this.stopped) return;
+        if (this.queue.length) void this.flush();
+        else void this.poll();
     }
 
     /** Ends the game for both of you. */
@@ -243,9 +277,13 @@ export class OnlineGame<T> {
 
     /** Stops checking for moves (the game page is closing). Leaving the page ends the game; a reload doesn't. */
     stop(): void {
-        this.stopped = true;
-        window.clearTimeout(this.timer);
-        forgetRoom(this.id);
+        this.end();
+    }
+
+    /** Takes its bar off the page (a rematch puts up its own). */
+    discard(): void {
+        this.stop();
+        this.bar.remove();
     }
 
     /** Invites the same friend again; resolves to the new room id. */

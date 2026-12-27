@@ -4,6 +4,8 @@ import { sphereGradient, texture } from "../../shared/realism";
 import { getHighScore, updateHighScore } from "../../shared/highscore";
 import { playSuccess, playFail, playPop } from "../../shared/sound";
 import { saveGame, loadGame, clearGame } from "../../shared/saved-game";
+import { takeOnlineRoom } from "../../shared/online";
+import { OnlineMatch } from "../../shared/online-match";
 
 // Top-down 18-hole golf. Each hole runs left to right: tee, fairway (with
 // doglegs), rough, bunkers, ponds, trees, and a sloped green. Pick a club,
@@ -360,6 +362,10 @@ interface Saved {
     cur?: number;
 }
 
+// Online with a friend (played as the 2-player game): a swing, and the round after it.
+interface OnlineShot { x: number; y: number; c: number; a: number; d: number; p: number; k: number }
+interface OnlineRound { h: number; c: number[][]; b: Pt2[]; l: Pt2[]; d: boolean[]; t: number; w: Pt2 }
+
 const PLAYER_COLORS = ["#ffffff", "#fde047"];
 
 const TEMPLATE = `
@@ -418,7 +424,11 @@ export function mount(shadow: ShadowRoot): () => void {
     let done: boolean[] = []; // holed out (or picked up) this hole
     let mode: "1p" | "2p" = "1p";
     const twoPlayer = (): boolean => cards.length > 1;
-    const pname = (i: number): string => `Player ${i + 1}`;
+    let match: OnlineMatch<OnlineShot, OnlineRound> | null = null;
+    let luck: () => number = Math.random;
+    const pname = (i: number): string => (match ? match.nameOf(i) : `Player ${i + 1}`);
+    /** You can line up and swing now (online, only on your turn). */
+    const yourGo = (): boolean => !match || match.yours(cur);
     let ball: Ball = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, spin: 0, rolling: false };
     let last = { x: 0, y: 0 }; // where the current shot was played from
     let wind = { x: 0, y: 0 };
@@ -454,8 +464,8 @@ export function mount(shadow: ShadowRoot): () => void {
     }
 
     function newWind(): void {
-        const mph = Math.round(Math.random() * 15);
-        const a = Math.random() * Math.PI * 2;
+        const mph = Math.round(luck() * 15);
+        const a = luck() * Math.PI * 2;
         wind = { x: Math.cos(a) * mph, y: Math.sin(a) * mph };
     }
 
@@ -528,6 +538,7 @@ export function mount(shadow: ShadowRoot): () => void {
 
     function updateStatus(): void {
         const s = strokes[holeIndex] ?? 0;
+        match?.status(cur);
         statusEl.textContent = `${twoPlayer() ? `${pname(cur)} · ` : ""}Hole ${holeIndex + 1} · Par ${hole.par} · ${hole.yards} yd · Stroke ${s + 1} · ${Math.round(distToPin())} yd to pin · Round ${fmtVs(vsParDone())}`;
         renderScorecard();
     }
@@ -536,7 +547,7 @@ export function mount(shadow: ShadowRoot): () => void {
         const cells = (fn: (i: number) => string): string => PARS.map((_, i) => `<td class="${i === holeIndex && playing ? "cur" : ""}">${fn(i)}</td>`).join("");
         const rows = cards.map((card, pi) => {
             const tot = card.reduce((a, b) => a + b, 0);
-            const label = twoPlayer() ? `<span style="color:${PLAYER_COLORS[pi] === "#ffffff" ? "inherit" : PLAYER_COLORS[pi]}">P${pi + 1}</span>` : "You";
+            const label = twoPlayer() ? `<span style="color:${PLAYER_COLORS[pi] === "#ffffff" ? "inherit" : PLAYER_COLORS[pi]}">${match ? (match.you === pi ? "You" : "Them") : `P${pi + 1}`}</span>` : "You";
             return `<tr><th>${label}</th>${cells((i) => {
                 const v = card[i];
                 if (v === undefined) return "";
@@ -554,6 +565,11 @@ export function mount(shadow: ShadowRoot): () => void {
         if (!playing) return;
         balls[cur] = { x: ball.x, y: ball.y };
         lasts[cur] = { ...last };
+        if (match) {
+            // Only once the next player is lined up, so it's clear whose turn it is.
+            if (phase === "aim") match.settled(roundNow(), cur);
+            return;
+        }
         saveGame<Saved>(SAVE_ID, { hole: holeIndex, strokes: cards[0], ball: { x: ball.x, y: ball.y }, last, wind, cards, balls, lasts, done, cur });
     }
 
@@ -658,7 +674,100 @@ export function mount(shadow: ShadowRoot): () => void {
         betweenTimer = null;
     }
 
+    // --- Online with a friend ---
+
+    const flat = (p: Pt2): Pt2 => ({ x: Math.round(p.x * 100) / 100, y: Math.round(p.y * 100) / 100 });
+    const roundNow = (): OnlineRound => ({ h: holeIndex, c: cards.map((c) => [...c]), b: balls.map(flat), l: lasts.map(flat), d: [...done], t: cur, w: wind });
+
+    function showOnlineEnd(): void {
+        playing = false;
+        phase = "done";
+        const [a, b] = cards.map((c) => c.reduce((x, y) => x + y, 0));
+        const winner = a < b ? 0 : 1;
+        popupMessageEl.textContent = a === b ? `All square at ${a} strokes!` : `${match!.wins(winner)} ${Math.min(a, b)} strokes to ${Math.max(a, b)}`;
+        highScoreEl.textContent = "";
+        actionBtn.textContent = "Rematch";
+        popupEl.classList.remove("hidden");
+        renderScorecard();
+        if (a !== b && match!.you !== winner) playFail();
+        else playSuccess();
+    }
+
+    function startOnline(id: string): void {
+        match = new OnlineMatch<OnlineShot, OnlineRound>(shadow, id, "fairway", {
+            start: (rand) => {
+                luck = rand;
+                mode = "2p";
+                newRound();
+            },
+            shot: (shot) => {
+                ball = { ...ball, x: shot.x, y: shot.y };
+                club = shot.c;
+                aim = shot.a;
+                aimDist = shot.d;
+                hit(shot.p, shot.k, true);
+            },
+            state: (r, over) => {
+                if (betweenTimer) clearTimeout(betweenTimer);
+                betweenTimer = null;
+                const moved = r.h !== holeIndex, turned = r.t !== cur;
+                holeIndex = r.h;
+                hole = makeHole(r.h);
+                cards = r.c.map((c) => [...c]);
+                balls = r.b;
+                lasts = r.l;
+                done = r.d;
+                wind = r.w;
+                loadPlayer(r.t);
+                if (over) return showOnlineEnd();
+                popupEl.classList.add("hidden");
+                playing = true;
+                trail = [];
+                if (moved) cam = { x: ball.x + 60, y: ball.y, zoom: 2.4 };
+                if (moved || turned) banner = { text: `${moved ? `Hole ${r.h + 1} · Par ${hole.par} · ` : ""}${cur === match!.you ? "Your shot" : `${pname(cur)} to play`}`, t: 0 };
+                prepareShot();
+                run();
+            },
+            changed: () => { if (playing) updateStatus(); },
+            stopped: (text) => {
+                if (betweenTimer) clearTimeout(betweenTimer);
+                betweenTimer = null;
+                playing = false;
+                phase = "done";
+                popupMessageEl.textContent = text;
+                highScoreEl.textContent = "";
+                actionBtn.textContent = "Rematch";
+                popupEl.classList.remove("hidden");
+            },
+            left: () => {
+                match = null;
+                luck = Math.random;
+                stop();
+                playing = false;
+                phase = "done";
+                cards = [[]];
+                strokes = cards[0];
+                cur = 0;
+                holeIndex = 0;
+                hole = makeHole(0);
+                ball = { x: hole.tee.x, y: hole.tee.y, z: 0, vx: 0, vy: 0, vz: 0, spin: 0, rolling: false };
+                trail = [];
+                setMode("1p");
+                showBest();
+                statusEl.textContent = "Hole 1";
+                actionBtn.textContent = "Tee Off";
+                popupEl.classList.remove("hidden");
+                renderScorecard();
+                run();
+            },
+        }, [mode1Btn.parentElement!]);
+    }
+
     function endRound(): void {
+        if (match) {
+            if (match.settled(roundNow(), cur, true)) showOnlineEnd();
+            return;
+        }
         playing = false;
         phase = "done";
         clearGame(SAVE_ID);
@@ -703,7 +812,7 @@ export function mount(shadow: ShadowRoot): () => void {
     // --- Swinging ---------------------------------------------------------
 
     function swingPress(): void {
-        if (!playing) return;
+        if (!playing || !yourGo()) return;
         if (phase === "aim") {
             phase = "power";
             meter = 0;
@@ -719,7 +828,8 @@ export function mount(shadow: ShadowRoot): () => void {
         }
     }
 
-    function hit(pw: number, accuracy: number): void {
+    function hit(pw: number, accuracy: number, theirs = false): void {
+        if (!theirs) match?.shoot({ x: ball.x, y: ball.y, c: club, a: aim, d: aimDist, p: pw, k: accuracy });
         const s = lie();
         const v = launch(CLUBS[club], aim, pw, accuracy, s, aimDist / Math.max(1, maxReach()));
         last = { x: ball.x, y: ball.y };
@@ -949,7 +1059,7 @@ export function mount(shadow: ShadowRoot): () => void {
         ctx.arc(sx(hole.pin.x), sy(hole.pin.y), Math.max(2, CUP_R * z), 0, Math.PI * 2);
         ctx.fill();
         // Aim line + target ring
-        if (playing && (phase === "aim" || phase === "power" || phase === "accuracy")) drawAim();
+        if (playing && yourGo() && (phase === "aim" || phase === "power" || phase === "accuracy")) drawAim();
         // Ball trail
         if (trail.length > 1) {
             ctx.strokeStyle = "rgba(255, 255, 255, 0.5)";
@@ -1037,7 +1147,7 @@ export function mount(shadow: ShadowRoot): () => void {
 
         drawHud();
         drawMinimap();
-        if (playing && (phase === "power" || phase === "accuracy" || phase === "aim")) drawMeter();
+        if (playing && yourGo() && (phase === "power" || phase === "accuracy" || phase === "aim")) drawMeter();
         if (banner) {
             ctx.globalAlpha = Math.min(1, (130 - banner.t) / 25);
             ctx.font = canvasFont(26, 700);
@@ -1184,7 +1294,7 @@ export function mount(shadow: ShadowRoot): () => void {
 
     let aimDrag = false;
     canvas.addEventListener("pointerdown", (e) => {
-        if (!playing || phase !== "aim") return;
+        if (!playing || phase !== "aim" || !yourGo()) return;
         aimDrag = true;
         canvas.setPointerCapture(e.pointerId);
         aimAt(toWorld(e));
@@ -1202,7 +1312,7 @@ export function mount(shadow: ShadowRoot): () => void {
     canvas.addEventListener("pointerup", () => { aimDrag = false; });
 
     const onKey = (e: KeyboardEvent): void => {
-        if (!playing) return;
+        if (!playing || !yourGo()) return;
         if (e.code === "Space" || e.code === "Enter") {
             e.preventDefault();
             if (!e.repeat) swingPress();
@@ -1231,9 +1341,9 @@ export function mount(shadow: ShadowRoot): () => void {
     document.addEventListener("keydown", onKey);
 
     swingBtn.addEventListener("click", swingPress);
-    $<HTMLButtonElement>(shadow, "#clubPrev").addEventListener("click", () => { if (phase === "aim") setClub(club - 1); });
-    $<HTMLButtonElement>(shadow, "#clubNext").addEventListener("click", () => { if (phase === "aim") setClub(club + 1); });
-    actionBtn.addEventListener("click", newRound);
+    $<HTMLButtonElement>(shadow, "#clubPrev").addEventListener("click", () => { if (phase === "aim" && yourGo()) setClub(club - 1); });
+    $<HTMLButtonElement>(shadow, "#clubNext").addEventListener("click", () => { if (phase === "aim" && yourGo()) setClub(club + 1); });
+    actionBtn.addEventListener("click", () => (match ? void match.rematch() : newRound()));
     const mode1Btn = $<HTMLButtonElement>(shadow, "#mode1Btn");
     const mode2Btn = $<HTMLButtonElement>(shadow, "#mode2Btn");
     function setMode(m: "1p" | "2p"): void {
@@ -1247,8 +1357,10 @@ export function mount(shadow: ShadowRoot): () => void {
     setMode("1p");
 
     showBest();
-    const saved = loadGame<Saved>(SAVE_ID);
-    if (saved && typeof saved.hole === "number" && saved.hole < ROUND_HOLES) {
+    const room = takeOnlineRoom("fairway");
+    const saved = room ? null : loadGame<Saved>(SAVE_ID);
+    if (room) startOnline(room);
+    else if (saved && typeof saved.hole === "number" && saved.hole < ROUND_HOLES) {
         cards = saved.cards && saved.cards.length ? saved.cards : [saved.strokes];
         mode = cards.length > 1 ? "2p" : "1p";
         strokes = cards[0];
@@ -1266,6 +1378,7 @@ export function mount(shadow: ShadowRoot): () => void {
     }
 
     return () => {
+        match?.quit();
         stop();
         document.removeEventListener("keydown", onKey);
         destroyCanvas();

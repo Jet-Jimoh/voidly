@@ -21,7 +21,7 @@ export interface Level {
 }
 
 /** A dip filled with loose logs, up to road level. */
-function logPit(t: Track, len: number): Track {
+export function logPit(t: Track, len: number): Track {
     const depth = 1.1, r = 0.5, x0 = t.x + 1, y0 = t.y - depth;
     t.line(1, -depth).flat(len).line(1.4, depth);
     const n = Math.floor(len / (r * 2 + 0.02));
@@ -29,11 +29,11 @@ function logPit(t: Track, len: number): Track {
     return t;
 }
 
-function ball(t: Track, dir: 1 | -1): Track {
+export function ball(t: Track, dir: 1 | -1): Track {
     return t.add({ t: "pendulum", x: t.x + 2, y: t.y + 8, len: 6.4, r: 0.9, start: dir * 1.1 }).flat(4);
 }
 
-function mill(t: Track, arms: number, speed: number): Track {
+export function mill(t: Track, arms: number, speed: number): Track {
     return t.add({ t: "spinner", x: t.x + 3, y: t.y + 4.3, r: 3.9, arms, speed }).flat(6);
 }
 

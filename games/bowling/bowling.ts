@@ -3,6 +3,8 @@ import { canvasFont, setupResponsiveCanvas, CANVAS_COLORS } from "../../shared/c
 import { getHighScore, updateHighScore } from "../../shared/highscore";
 import { playSuccess, playFail, playPop } from "../../shared/sound";
 import { saveGame, loadGame, clearGame } from "../../shared/saved-game";
+import { takeOnlineRoom } from "../../shared/online";
+import { OnlineMatch, seeded } from "../../shared/online-match";
 
 // Ten-pin bowling, seen from behind the ball. Pick your spot on the
 // approach (←/→), set a hook (Q/E), then drag back from anywhere and let go
@@ -57,6 +59,9 @@ type PinState = "up" | "falling" | "down";
 interface Pin { n: number; x: number; z: number; vx: number; vz: number; state: PinState; tilt: number; tiltX: number; tiltZ: number }
 interface Ball { x: number; z: number; vx: number; vz: number; gutter: boolean; spin: number }
 type Phase = "aim" | "rolling" | "between" | "done";
+// Online with a friend (played as the 2-player game): a throw, and both cards after it.
+interface OnlineShot { x: number; p: number; a: number; h: number; r: string }
+interface OnlineLanes { rolls: number[][]; cur: number; up: number[] }
 interface Saved { mode: "1p" | "2p"; rolls: number[][]; cur: number; standing: number[] }
 
 /** Standard rack: pin 1 in front, 7-8-9-10 across the back (7 on the left). */
@@ -192,6 +197,8 @@ export function mount(shadow: ShadowRoot): () => void {
     const mode1Btn = $<HTMLButtonElement>(shadow, "#mode1Btn");
     const mode2Btn = $<HTMLButtonElement>(shadow, "#mode2Btn");
 
+    let match: OnlineMatch<OnlineShot, OnlineLanes> | null = null;
+    let luck: () => number = Math.random; // how the pins scatter, the same on both screens online
     let mode: "1p" | "2p" = "1p";
     let rolls: number[][] = [[]];
     let cur = 0;
@@ -219,7 +226,7 @@ export function mount(shadow: ShadowRoot): () => void {
     const keys = { left: false, right: false, aimL: false, aimR: false };
 
     const players = (): number => rolls.length;
-    const pname = (i: number): string => (players() > 1 ? `Player ${i + 1}` : "You");
+    const pname = (i: number): string => match ? match.nameOf(i) : (players() > 1 ? `Player ${i + 1}` : "You");
 
     // --- Flow -----------------------------------------------------------------
 
@@ -237,6 +244,10 @@ export function mount(shadow: ShadowRoot): () => void {
 
     function persist(): void {
         if (!playing) return;
+        if (match) {
+            match.settled(lanesNow(), cur);
+            return;
+        }
         saveGame<Saved>(SAVE_ID, { mode, rolls, cur, standing: pins.filter((p) => p.state === "up").map((p) => p.n) });
     }
 
@@ -245,6 +256,7 @@ export function mount(shadow: ShadowRoot): () => void {
     }
 
     function updateStatus(): void {
+        match?.status(cur);
         const nr = nextRoll(rolls[cur]);
         const tot = frameTotals(rolls[cur]).filter((v) => v !== null).pop() ?? 0;
         statusEl.textContent = `${players() > 1 ? `${pname(cur)} · ` : ""}Frame ${Math.min(10, nr.frame + 1)} · Ball ${nr.roll + 1} · Score ${tot}`;
@@ -263,7 +275,7 @@ export function mount(shadow: ShadowRoot): () => void {
                 return `<td class="frame${curCell}"><div class="boxes">${boxes}</div><div class="ftotal">${totals[f] ?? ""}</div></td>`;
             }).join("");
             const final = totals.filter((v) => v !== null).pop() ?? 0;
-            return `<tr><th>${players() > 1 ? `P${pi + 1}` : "You"}</th>${cells}<th>${final}</th></tr>`;
+            return `<tr><th>${match ? (match.you === pi ? "You" : "Them") : players() > 1 ? `P${pi + 1}` : "You"}</th>${cells}<th>${final}</th></tr>`;
         }).join("");
         scorecardEl.innerHTML = head + rows;
     }
@@ -293,13 +305,21 @@ export function mount(shadow: ShadowRoot): () => void {
         persist();
     }
 
-    function roll(power: number, aim: number): void {
-        if (phase !== "aim" || !playing) return;
+    /** You can bowl now (online, only on your turn). */
+    const canRoll = (): boolean => phase === "aim" && playing && (!match || match.yours(cur));
+
+    function roll(power: number, aim: number, theirs?: OnlineShot): void {
+        if (theirs ? !playing : !canRoll()) return;
+        if (match) {
+            const r = theirs?.r ?? String(Math.random());
+            if (!theirs) match.shoot({ x: ball.x, p: power, a: aim, h: hook, r });
+            luck = seeded(r);
+        } else luck = Math.random;
         const speed = MIN_SPEED + Math.max(0, Math.min(1, power)) * (MAX_SPEED - MIN_SPEED);
         const a = Math.max(-MAX_AIM, Math.min(MAX_AIM, aim));
         ball.vx = Math.sin(a) * speed;
         ball.vz = Math.cos(a) * speed;
-        ball.spin = hook;
+        ball.spin = theirs ? theirs.h : hook;
         phase = "rolling";
         rollT = 0;
         playPop();
@@ -333,9 +353,77 @@ export function mount(shadow: ShadowRoot): () => void {
         }, 1700);
     }
 
+    // --- Online with a friend ---
+
+    const lanesNow = (): OnlineLanes => ({ rolls: rolls.map((r) => [...r]), cur, up: pins.filter((p) => p.state === "up").map((p) => p.n) });
+
+    function showOnlineEnd(): void {
+        const [a, b] = rolls.map((r) => frameTotals(r)[9] ?? 0);
+        popupMessageEl.textContent = a === b ? `Tie game at ${a}!` : `${match!.wins(a > b ? 0 : 1)} ${Math.max(a, b)} to ${Math.min(a, b)}`;
+        highScoreEl.textContent = "";
+        actionBtn.textContent = "Rematch";
+        popupEl.classList.remove("hidden");
+        renderScorecard();
+        if (a !== b && match!.you !== (a > b ? 0 : 1)) playFail();
+        else playSuccess();
+    }
+
+    function startOnline(id: string): void {
+        mode = "2p";
+        match = new OnlineMatch<OnlineShot, OnlineLanes>(shadow, id, "bowling", {
+            start: () => newGame(),
+            shot: (shot) => {
+                ball.x = shot.x;
+                roll(shot.p, shot.a, shot);
+            },
+            state: (lanes, over) => {
+                stopTimers();
+                rolls = lanes.rolls.map((r) => [...r]);
+                cur = lanes.cur;
+                playing = !over;
+                if (over) {
+                    phase = "done";
+                    return showOnlineEnd();
+                }
+                popupEl.classList.add("hidden");
+                pins = rackPins().filter((p) => lanes.up.includes(p.n));
+                setupRoll(false);
+                run();
+            },
+            changed: updateStatus,
+            stopped: (text) => {
+                stopTimers();
+                playing = false;
+                phase = "done";
+                popupMessageEl.textContent = text;
+                highScoreEl.textContent = "";
+                actionBtn.textContent = "Rematch";
+                popupEl.classList.remove("hidden");
+            },
+            left: () => {
+                match = null;
+                stopTimers();
+                playing = false;
+                phase = "done";
+                setMode("1p");
+                rolls = [[]];
+                cur = 0;
+                showBest();
+                popupMessageEl.textContent = "Ten frames. Knock them all down.";
+                actionBtn.textContent = "Bowl";
+                popupEl.classList.remove("hidden");
+                updateStatus();
+            },
+        }, [mode1Btn.parentElement!]);
+    }
+
     function endGame(): void {
         playing = false;
         phase = "done";
+        if (match) {
+            if (match.settled(lanesNow(), cur, true)) showOnlineEnd();
+            return;
+        }
         clearGame(SAVE_ID);
         const finals = rolls.map((r) => frameTotals(r)[9] ?? 0);
         if (players() > 1) {
@@ -388,7 +476,7 @@ export function mount(shadow: ShadowRoot): () => void {
             const j = (1.7 * rv) / (1 / BALL_MASS + 1 / PIN_MASS);
             ball.vx -= (j / BALL_MASS) * nx;
             ball.vz -= (j / BALL_MASS) * nz;
-            p.vx += (j / PIN_MASS) * nx + (Math.random() - 0.5) * 0.4;
+            p.vx += (j / PIN_MASS) * nx + (luck() - 0.5) * 0.4;
             p.vz += (j / PIN_MASS) * nz;
             knock(p, p.vx, p.vz);
         }
@@ -792,7 +880,7 @@ export function mount(shadow: ShadowRoot): () => void {
         items.push({ z: ball.z, draw: drawBall });
         items.sort((a, b) => b.z - a.z);
         for (const it of items) it.draw();
-        if (playing && phase === "aim") drawAimGuide();
+        if (canRoll()) drawAimGuide();
         drawRackDiagram();
         // HUD
         if (playing || phase === "between") {
@@ -804,7 +892,7 @@ export function mount(shadow: ShadowRoot): () => void {
             const tot = frameTotals(rolls[cur]).filter((v) => v !== null).pop() ?? 0;
             ctx.fillStyle = CANVAS_COLORS.textPrimary;
             ctx.font = canvasFont(14, 700);
-            ctx.fillText(`${players() > 1 ? `P${cur + 1} · ` : ""}Frame ${Math.min(10, nr.frame + 1)} · Ball ${nr.roll + 1}`, 22, 33);
+            ctx.fillText(`${match ? `${match.nameOf(cur)} · ` : players() > 1 ? `P${cur + 1} · ` : ""}Frame ${Math.min(10, nr.frame + 1)} · Ball ${nr.roll + 1}`, 22, 33);
             ctx.font = canvasFont(12, 600);
             ctx.fillText(`Score ${tot}  ·  ${hook === 0 ? "straight" : `hook ${hook > 0 ? "right" : "left"} ×${Math.abs(hook)}`}`, 22, 53);
         }
@@ -837,7 +925,7 @@ export function mount(shadow: ShadowRoot): () => void {
     }
 
     canvas.addEventListener("pointerdown", (e) => {
-        if (!playing || phase !== "aim") return;
+        if (!canRoll()) return;
         canvas.setPointerCapture(e.pointerId);
         dragStart = toCanvas(e);
         pull = { x: 0, y: 0 };
@@ -872,7 +960,7 @@ export function mount(shadow: ShadowRoot): () => void {
         else if (e.code === "KeyE") setHook(hook + 1);
         else if (e.code === "Space") {
             e.preventDefault();
-            if (!e.repeat && phase === "aim") { charging = true; charge = 0; }
+            if (!e.repeat && canRoll()) { charging = true; charge = 0; }
         } else return;
         e.preventDefault();
     };
@@ -903,7 +991,7 @@ export function mount(shadow: ShadowRoot): () => void {
     $<HTMLButtonElement>(shadow, "#hookRightBtn").addEventListener("click", () => setHook(hook + 1));
     mode1Btn.addEventListener("click", () => setMode("1p"));
     mode2Btn.addEventListener("click", () => setMode("2p"));
-    actionBtn.addEventListener("click", newGame);
+    actionBtn.addEventListener("click", () => (match ? void match.rematch() : newGame()));
 
     // ?demo: test hook that simulates a whole roll instantly (for tuning).
     if (new URLSearchParams(location.search).has("demo")) {
@@ -926,8 +1014,10 @@ export function mount(shadow: ShadowRoot): () => void {
     setMode("1p");
     showBest();
     updateHookLabel();
-    const saved = loadGame<Saved>(SAVE_ID);
-    if (saved && Array.isArray(saved.rolls) && saved.rolls.length && !saved.rolls.every((r) => nextRoll(r).done)) {
+    const room = takeOnlineRoom("bowling");
+    const saved = room ? null : loadGame<Saved>(SAVE_ID);
+    if (room) startOnline(room);
+    else if (saved && Array.isArray(saved.rolls) && saved.rolls.length && !saved.rolls.every((r) => nextRoll(r).done)) {
         setMode(saved.mode);
         rolls = saved.rolls;
         cur = saved.cur;
@@ -943,6 +1033,7 @@ export function mount(shadow: ShadowRoot): () => void {
     run();
 
     return () => {
+        match?.quit();
         stopTimers();
         if (rafId !== null) cancelAnimationFrame(rafId);
         document.removeEventListener("keydown", onKeyDown);

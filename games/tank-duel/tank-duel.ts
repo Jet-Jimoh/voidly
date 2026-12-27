@@ -12,6 +12,8 @@ import type { Difficulty } from "../../shared/difficulty";
 import { createUpgradeShop, loadProgress, levelOf, addCoins, showWalletIn, type UpgradeDef } from "../../shared/upgrades";
 import { createTouchPad } from "../../shared/touch-pad";
 import { saveGame, loadGame, clearGame } from "../../shared/saved-game";
+import { takeOnlineRoom } from "../../shared/online";
+import { OnlineMatch } from "../../shared/online-match";
 
 // Turn-based artillery: two tanks on destructible hills. Set angle and
 // power (wind matters), fire, and blow craters in the ground — or in the
@@ -73,11 +75,11 @@ function clamp(v: number, min: number, max: number): number {
     return Math.min(Math.max(v, min), max);
 }
 
-export function generateTerrain(): number[] {
+export function generateTerrain(rand: () => number = Math.random): number[] {
     const ground: number[] = new Array(CANVAS_W);
-    const a1 = 30 + Math.random() * 30, f1 = 0.006 + Math.random() * 0.006, p1 = Math.random() * 10;
-    const a2 = 12 + Math.random() * 18, f2 = 0.02 + Math.random() * 0.02, p2 = Math.random() * 10;
-    const hill = 40 + Math.random() * 70; // a central hill so shots must arc
+    const a1 = 30 + rand() * 30, f1 = 0.006 + rand() * 0.006, p1 = rand() * 10;
+    const a2 = 12 + rand() * 18, f2 = 0.02 + rand() * 0.02, p2 = rand() * 10;
+    const hill = 40 + rand() * 70; // a central hill so shots must arc
     for (let x = 0; x < CANVAS_W; x++) {
         const center = Math.exp(-(((x - CANVAS_W / 2) / 140) ** 2)) * hill;
         ground[x] = clamp(340 + Math.sin(x * f1 + p1) * a1 + Math.sin(x * f2 + p2) * a2 - center, 170, 420);
@@ -136,6 +138,14 @@ export function simulateShot(
 }
 
 type Mode = "1p" | "2p";
+
+// Online with a friend (played as the 2-player game): a shot, and the battlefield
+// after it. The ground is packed two characters a column, in half pixels.
+interface OnlineShot { x: number; a: number; p: number }
+interface OnlineField { g: string; t: [number, number, number, number][]; c: number; w: number }
+const packGround = (g: number[]): string => g.map((v) => Math.round(clamp(v - 100, 0, 600) * 2).toString(36).padStart(2, "0")).join("");
+const unpackGround = (s: string): number[] => Array.from({ length: CANVAS_W }, (_, x) => parseInt(s.slice(x * 2, x * 2 + 2), 36) / 2 + 100);
+
 type Phase = "aim" | "flying" | "exploding" | "bot" | "over";
 interface Tally { p1: number; p2: number }
 
@@ -186,6 +196,7 @@ export function mount(shadow: ShadowRoot): () => void {
     const garageBtn = $<HTMLButtonElement>(shadow, "#garageBtn");
     const garage = createUpgradeShop(shadow, $<HTMLDivElement>(shadow, ".canvas-wrap"), { game: GAME_ID, title: "Garage", upgrades: UPGRADES, finishWhenMaxed: true, onBuy: () => showWalletIn(walletLineEl, GAME_ID) });
 
+    let match: OnlineMatch<OnlineShot, OnlineField> | null = null;
     let mode: Mode = "1p";
     // Upgrades are the progression, so the bot has one fixed skill level
     // (records keep their old ":medium" key).
@@ -287,13 +298,15 @@ export function mount(shadow: ShadowRoot): () => void {
     }
 
     function name(i: number): string {
+        if (match) return match.nameOf(i);
         return mode === "1p" ? (i === 0 ? "You" : "Bot") : `Player ${i + 1}`;
     }
 
     function updateTurnText(): void {
         if (phase === "over") return;
         const isBot = mode === "1p" && current === 1;
-        turnEl.textContent = isBot ? "Bot is aiming…" : mode === "1p" ? "Your turn" : `Player ${current + 1}'s turn`;
+        match?.status(current);
+        turnEl.textContent = match ? (match.you === current ? "Your turn" : `${match.other} is aiming…`) : isBot ? "Bot is aiming…" : mode === "1p" ? "Your turn" : `Player ${current + 1}'s turn`;
         turnEl.style.color = current === 0 ? "var(--accent-blue-light)" : "var(--accent-purple-light)";
     }
 
@@ -306,16 +319,18 @@ export function mount(shadow: ShadowRoot): () => void {
 
     // --- Game flow ------------------------------------------------------------
 
+    let luck: () => number = Math.random;
     function newWind(): void {
-        wind = Math.round((Math.random() * 2 - 1) * 10);
+        wind = Math.round((luck() * 2 - 1) * 10);
     }
 
-    function beginMatch(): void {
+    function beginMatch(rand?: () => number): void {
         stopAll();
-        ground = generateTerrain();
+        ground = generateTerrain(rand);
         tanks = makeTanks();
         settleTanks();
-        current = Math.random() < 0.5 ? 0 : 1;
+        current = match ? 0 : Math.random() < 0.5 ? 0 : 1;
+        if (rand) luck = rand;
         lastShot = [null, null];
         botFocus = 0;
         explosion = null;
@@ -353,12 +368,21 @@ export function mount(shadow: ShadowRoot): () => void {
     const SAVE_ID = "tank-duel";
     interface Saved { mode: Mode; difficulty: Difficulty; ground: number[]; tanks: Tank[]; current: number; wind: number; lastShot: typeof lastShot; botFocus: number }
     function persist(): void {
+        if (match) {
+            match.settled(fieldNow(), current);
+            return;
+        }
         saveGame<Saved>(SAVE_ID, { mode, difficulty, ground, tanks, current, wind, lastShot, botFocus });
     }
 
-    function fire(): void {
+    /** You can drive, aim and fire now (online, only on your turn). */
+    const canAct = (): boolean => phase === "aim" && (!match || match.yours(current));
+
+    function fire(theirs = false): void {
         if (phase !== "aim" && phase !== "bot") return;
+        if (match && !theirs && !canAct()) return;
         const t = tanks[current];
+        if (!theirs) match?.shoot({ x: t.x, a: t.angle, p: t.power });
         const tip = turretTip(t);
         const rad = (t.angle * Math.PI) / 180;
         shell = {
@@ -414,7 +438,80 @@ export function mount(shadow: ShadowRoot): () => void {
         startTurn();
     }
 
+    // --- Online with a friend ---
+
+    const fieldNow = (): OnlineField => ({ g: packGround(ground), t: tanks.map((t): [number, number, number, number] => [Math.round(t.x * 10) / 10, t.angle, t.power, t.hp]), c: current, w: wind });
+
+    function showOnlineEnd(): void {
+        const winner = tanks[0].hp <= 0 ? 1 : 0;
+        phase = "over";
+        playing = false;
+        stopAll();
+        turnEl.textContent = "";
+        showPopup(match!.wins(winner), "Rematch");
+        if (winner === match!.you) playSuccess();
+        else playFail();
+        render();
+    }
+
+    function startOnline(id: string): void {
+        mode = "2p";
+        tallyEl.textContent = "";
+        match = new OnlineMatch<OnlineShot, OnlineField>(shadow, id, "tank-duel", {
+            start: (rand) => {
+                beginMatch(rand);
+                quitBtn.classList.add("hidden");
+                modeHintEl.textContent = match!.you === 0 ? "You're the blue tank, on the left" : "You're the purple tank, on the right";
+            },
+            shot: ({ x, a, p }) => {
+                const t = tanks[current];
+                t.x = x;
+                t.angle = a;
+                t.power = p;
+                settleTanks();
+                phase = "aim";
+                fire(true);
+            },
+            state: (field, over) => {
+                ground = unpackGround(field.g);
+                field.t.forEach(([x, angle, power, hp], i) => Object.assign(tanks[i], { x, angle, power, hp, fuel: tanks[i].fuelMax }));
+                settleTanks();
+                current = field.c;
+                wind = field.w;
+                shell = null;
+                explosion = null;
+                if (over) return showOnlineEnd();
+                popupEl.classList.add("hidden");
+                if (!playing) {
+                    playing = true;
+                    lastTime = 0;
+                    rafId = requestAnimationFrame(frame);
+                }
+                beginTurnPhase();
+            },
+            changed: updateTurnText,
+            stopped: (text) => {
+                phase = "over";
+                playing = false;
+                stopAll();
+                turnEl.textContent = "";
+                showPopup(text, "Rematch");
+                render();
+            },
+            left: () => {
+                match = null;
+                luck = Math.random;
+                setMode("1p");
+            },
+        }, [mode1pBtn.parentElement!, garageBtn, walletLineEl]);
+    }
+
     function endMatch(winner: number): void {
+        if (match) {
+            phase = "over";
+            if (match.settled(fieldNow(), current, true)) showOnlineEnd();
+            return;
+        }
         clearGame(SAVE_ID);
         phase = "over";
         playing = false;
@@ -501,7 +598,7 @@ export function mount(shadow: ShadowRoot): () => void {
     // --- Simulation -----------------------------------------------------------
 
     function step(): void {
-        if (phase === "aim") {
+        if (canAct()) {
             const t = tanks[current];
             if (held.angle) t.angle = clamp(t.angle + held.angle * 0.8, 0, 180);
             if (held.power) t.power = clamp(t.power + held.power * 0.6, 10, 100);
@@ -625,7 +722,7 @@ export function mount(shadow: ShadowRoot): () => void {
 
         tanks.forEach((t, i) => drawTank(t, i));
 
-        if (phase === "aim") drawAimPreview();
+        if (canAct()) drawAimPreview();
 
         if (shell) {
             ctx.fillStyle = "rgba(251, 191, 36, 0.5)";
@@ -850,14 +947,15 @@ export function mount(shadow: ShadowRoot): () => void {
     document.addEventListener("keydown", onKeyDown);
     document.addEventListener("keyup", onKeyUp);
     window.addEventListener("blur", onBlur);
-    actionBtn.addEventListener("click", beginMatch);
+    actionBtn.addEventListener("click", () => (match ? void match.rematch() : beginMatch()));
     quitBtn.addEventListener("click", quit);
     mode1pBtn.addEventListener("click", () => setMode("1p"));
     mode2pBtn.addEventListener("click", () => setMode("2p"));
     garageBtn.addEventListener("click", () => garage.open());
     showWalletIn(walletLineEl, GAME_ID);
 
-    const saved = loadGame<Saved>(SAVE_ID);
+    const room = takeOnlineRoom("tank-duel");
+    const saved = room ? null : loadGame<Saved>(SAVE_ID);
     // Saves from before upgrades existed lack the new tank fields: fill them in.
     if (saved && saved.tanks?.length === 2) for (const t of saved.tanks) {
         t.maxHp ??= MAX_HP;
@@ -865,7 +963,8 @@ export function mount(shadow: ShadowRoot): () => void {
         t.fuelMax ??= MOVE_FUEL;
         t.repair ??= 0;
     }
-    if (saved && saved.tanks?.length === 2 && saved.ground?.length) {
+    if (room) startOnline(room);
+    else if (saved && saved.tanks?.length === 2 && saved.ground?.length) {
         setMode(saved.mode);
         tally = loadTally();
         renderTally();
@@ -889,6 +988,7 @@ export function mount(shadow: ShadowRoot): () => void {
     } else setMode("1p");
 
     return () => {
+        match?.quit();
         pad.destroy();
         stopAll();
         playing = false;

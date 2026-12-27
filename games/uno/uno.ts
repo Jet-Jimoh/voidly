@@ -1,6 +1,8 @@
 import { $ } from "../../src/dom";
 import { playFail, playPop, playSuccess, playThud } from "../../shared/sound";
 import { saveGame, loadGame, clearGame } from "../../shared/saved-game";
+import { takeOnlineRoom } from "../../shared/online";
+import { OnlineMatch } from "../../shared/online-match";
 import { botAt, botRating, wireBotPicker, type Bot } from "../../shared/bots";
 import { getRecord, reportMatch } from "../../shared/ranks";
 import * as U from "./engine";
@@ -8,6 +10,13 @@ import { COLORS, COLOR_NAME, SKILL, type Card, type Color, type Game } from "./e
 
 const SAVE_ID = "uno";
 const BOT_MS = 950;
+
+/** An online game as sent: cards by number, seats in the order the players joined, and what just happened. */
+interface OnlineTable { h: number[][]; d: number[]; p: number[]; c: Color; t: number; o: number; w: number | null; dr: number | null; si: number | null; say: string }
+const CARDS = U.deck();
+const cardsOf = (ids: number[]): Card[] => ids.map((id) => CARDS[id]);
+const idsOf = (cards: Card[]): number[] => cards.map((c) => c.id);
+const esc = (text: string): string => text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
 interface Saved { g: Game; level: number; log: string }
 
@@ -68,6 +77,8 @@ export function mount(shadow: ShadowRoot): () => void {
     let armed = false;
     let timer = 0;
     let pending: number | null = null;
+    let match: OnlineMatch<never, OnlineTable> | null = null;
+    let told = ""; // what your friend is told about your turn ("played red 5.")
     const picker = wireBotPicker(el("difficultyRow"), "uno", () => renderMenu());
 
     /** With more than one rival, the ones either side of your pick on the ladder join in. */
@@ -88,12 +99,15 @@ export function mount(shadow: ShadowRoot): () => void {
         el("record").textContent = r.n ? `Won ${r.w} of ${r.n}` : "First to empty their hand wins";
     }
 
+    /** It's your turn (and, online, your friend is there to play). */
+    const myTurn = (): boolean => !!g && g.turn === 0 && (!match || match.yours(match.you));
+
     function render(): void {
         if (!g) return;
-        const mine = g.turn === 0 && g.winner === null, can = new Set(mine ? U.playable(g).map((c) => c.id) : []);
+        const mine = myTurn() && g.winner === null, can = new Set(mine ? U.playable(g).map((c) => c.id) : []);
         foesEl.innerHTML = foes.map((b, k) => {
             const i = k + 1, n = g!.hands[i].length;
-            return `<div class="uno-foe${g!.turn === i ? " on" : ""}"><span class="who"><i>${b.icon}</i>${b.name}</span>
+            return `<div class="uno-foe${g!.turn === i ? " on" : ""}"><span class="who"><i>${b.icon}</i>${esc(b.name)}</span>
                 <span class="fan" style="--n:${Math.min(n, 12)}">${"<i></i>".repeat(Math.min(n, 12))}</span><b>${n === 1 ? "1 card!" : `${n} cards`}</b></div>`;
         }).join("");
         const top = U.top(g);
@@ -120,13 +134,18 @@ export function mount(shadow: ShadowRoot): () => void {
         drawBtn.classList.toggle("urge", mine && !can.size);
         drawBtn.firstElementChild!.textContent = g.owed ? `DRAW ${g.owed}` : "DRAW";
         keepBtn.classList.toggle("hidden", !mine || g.drew === null);
-        const late = g.silent === 0;
+        // (Online it has to be called before you play: afterwards it's already your friend's turn.)
+        const late = g.silent === 0 && !match;
         unoBtn.classList.toggle("hidden", !(late || (mine && g.hands[0].length === 2 && can.size > 0)));
         unoBtn.classList.toggle("armed", armed);
-        catchBtn.classList.toggle("hidden", !g.silent);
+        catchBtn.classList.toggle("hidden", !g.silent || (!!match && !mine));
     }
 
     function persist(): void {
+        if (match) {
+            send();
+            return;
+        }
         if (g && g.winner === null) saveGame<Saved>(SAVE_ID, { g, level: picker.level, log: messageEl.textContent ?? "" });
         else clearGame(SAVE_ID);
     }
@@ -141,11 +160,11 @@ export function mount(shadow: ShadowRoot): () => void {
     function next(text: string): void {
         if (!g) return;
         if (g.winner !== null) return finish();
-        say(text + prompt());
+        say(text + (match && g.turn !== 0 ? ` ${match.other}'s turn.` : prompt()));
         render();
         persist();
         window.clearTimeout(timer);
-        if (g.turn !== 0) timer = window.setTimeout(botTurn, BOT_MS);
+        if (g.turn !== 0 && !match) timer = window.setTimeout(botTurn, BOT_MS);
     }
 
     function afterPlay(who: number, card: Card, called: boolean): void {
@@ -153,11 +172,12 @@ export function mount(shadow: ShadowRoot): () => void {
         const left = g!.hands[who].length;
         g!.silent = left === 1 && !called ? who : null;
         const you = who === 0;
+        told = `played ${said(card)}${card.c ? "" : `, now ${COLOR_NAME[g!.color]}`}.${left === 1 && called ? " “Uno!”" : ""}`;
         next(`${nameOf(who)} played ${said(card)}${card.c ? "" : `, now ${COLOR_NAME[g!.color]}`}.${left === 1 && called ? ` ${you ? "You call" : `${nameOf(who)} calls`} “Uno!”` : ""}`);
     }
 
     function choose(c: Card): void {
-        if (!g || g.turn !== 0 || !U.canPlay(g, c)) return;
+        if (!g || !myTurn() || !U.canPlay(g, c)) return;
         if (!c.c && g.hands[0].length > 1) {
             pending = c.id;
             pickEl.classList.remove("hidden");
@@ -200,7 +220,80 @@ export function mount(shadow: ShadowRoot): () => void {
         }
     }
 
+    // --- Online with a friend ---
+
+    /** Your own seat is always 0 here; as sent, 0 is whoever went first. */
+    const seat = (i: number | null): number | null => (i === null || match!.you === 0 ? i : 1 - i);
+    const inOrder = <T>(two: T[]): T[] => (match!.you === 0 ? two : [two[1], two[0]]);
+
+    function send(over = false): void {
+        if (!g) return;
+        const table: OnlineTable = { h: inOrder(g.hands).map(idsOf), d: idsOf(g.draw), p: idsOf(g.pile), c: g.color, t: seat(g.turn)!, o: g.owed, w: seat(g.winner), dr: g.drew, si: seat(g.silent), say: told };
+        match!.settled(table, table.t, over);
+        render();
+    }
+
+    function onlineEnd(): void {
+        const won = g!.winner === 0;
+        if (won) playSuccess(); else playFail();
+        say("");
+        render();
+        el("popupMessage").textContent = won ? "🎉 You're out of cards. You win!" : `${match!.other} went out first. You had ${g!.hands[0].length} left.`;
+        timer = window.setTimeout(() => popup.classList.remove("hidden"), 700);
+    }
+
+    function startOnline(id: string): void {
+        btn("startBtn").textContent = "Rematch";
+        match = new OnlineMatch<never, OnlineTable>(shadow, id, "uno", {
+            start: (rand) => {
+                window.clearTimeout(timer);
+                foes = [{ ...botAt(1), icon: "🙂", name: match!.other }];
+                g = U.deal(2, false, 0, rand);
+                if (match!.you === 1) { g.hands.reverse(); g.turn = 1; }
+                armed = false;
+                pending = null;
+                popup.classList.add("hidden");
+                pickEl.classList.add("hidden");
+                say(g.turn === 0 ? "You go first. Match the colour or the number." : `${match!.other} goes first.`);
+                render();
+            },
+            state: (t, over) => {
+                const base = g ?? U.deal(2, false, 0);
+                g = { ...base, hands: inOrder(t.h).map(cardsOf), draw: cardsOf(t.d), pile: cardsOf(t.p), color: t.c, turn: seat(t.t)!, dir: 1, owed: t.o, winner: seat(t.w), drew: t.dr, silent: seat(t.si) };
+                armed = false;
+                if (over) return onlineEnd();
+                popup.classList.add("hidden");
+                playPop();
+                say(`${t.say ? `${match!.other} ${t.say}` : ""}${g.turn === 0 ? prompt() : ""}`);
+                render();
+            },
+            changed: () => {
+                if (foes[0] && match) foes[0].name = match.other;
+                match?.status(seat(g?.turn ?? 0)!);
+                render();
+            },
+            stopped: (text) => {
+                pickEl.classList.add("hidden");
+                el("popupMessage").textContent = text;
+                popup.classList.remove("hidden");
+            },
+            left: () => {
+                match = null;
+                g = null;
+                foes = rivals(players);
+                btn("startBtn").textContent = "Deal";
+                renderMenu("Match the colour or the number. Say “Uno!” on your last card.");
+                popup.classList.remove("hidden");
+            },
+        }, [el("difficultyRow"), el("seats"), el("record"), btn("quitBtn").parentElement!]);
+    }
+
     function finish(): void {
+        if (match) {
+            send(true);
+            onlineEnd();
+            return;
+        }
         const won = g!.winner === 0, rating = Math.round(foes.reduce((a, b) => a + botRating("uno", b.level), 0) / foes.length);
         clearGame(SAVE_ID);
         reportMatch("uno", picker.level, rating, won ? 1 : 0, foes.length);
@@ -234,36 +327,38 @@ export function mount(shadow: ShadowRoot): () => void {
     });
     pickEl.addEventListener("click", (e) => { if (e.target === pickEl) { pending = null; pickEl.classList.add("hidden"); } });
     drawBtn.addEventListener("click", () => {
-        if (!g || g.turn !== 0 || g.drew !== null) return;
+        if (!g || !myTurn() || g.drew !== null) return;
         g.silent = null;
         armed = false;
         const got = U.drawTurn(g);
         playThud();
+        told = `drew ${got.length === 1 ? "a card" : `${got.length} cards`}.`;
         if (g.drew !== null) {
             say(`You drew ${said(got[0])}. Play it or keep it.`);
             render();
             persist();
         } else next(`You drew ${got.length === 1 ? said(got[0]) : `${got.length} cards`}.`);
     });
-    keepBtn.addEventListener("click", () => { if (g && g.turn === 0 && g.drew !== null) { U.pass(g); next("You kept it."); } });
+    keepBtn.addEventListener("click", () => { if (g && myTurn() && g.drew !== null) { told = "drew a card and kept it."; U.pass(g); next("You kept it."); } });
     unoBtn.addEventListener("click", () => {
         if (!g) return;
         if (g.silent === 0) { g.silent = null; say("“Uno!” Just in time."); } else armed = !armed;
         render();
     });
     catchBtn.addEventListener("click", () => {
-        if (!g?.silent) return;
+        if (!g?.silent || (match && !myTurn())) return;
         const who = g.silent;
         g.silent = null;
         U.give(g, who, 2);
         playSuccess();
+        told = "caught you not calling Uno: 2 more cards!";
         say(`You caught ${nameOf(who)}! They draw 2.${prompt()}`);
         render();
         persist();
     });
     shadow.querySelectorAll<HTMLElement>("#seats [data-n]").forEach((b) => b.addEventListener("click", () => { players = Number(b.dataset.n); renderMenu(); }));
     stackBtn.addEventListener("click", () => { stacking = !stacking; renderMenu(); });
-    btn("startBtn").addEventListener("click", start);
+    btn("startBtn").addEventListener("click", () => (match ? void match.rematch() : start()));
     btn("quitBtn").addEventListener("click", () => {
         window.clearTimeout(timer);
         clearGame(SAVE_ID);
@@ -272,9 +367,11 @@ export function mount(shadow: ShadowRoot): () => void {
         popup.classList.remove("hidden");
     });
 
-    const saved = loadGame<Saved>(SAVE_ID);
+    const room = takeOnlineRoom("uno");
+    const saved = room ? null : loadGame<Saved>(SAVE_ID);
     renderMenu("Match the colour or the number. Say “Uno!” on your last card.");
-    if (saved?.g?.hands?.length) {
+    if (room) startOnline(room);
+    else if (saved?.g?.hands?.length) {
         g = saved.g;
         players = g.hands.length;
         stacking = g.stacking;
@@ -288,5 +385,8 @@ export function mount(shadow: ShadowRoot): () => void {
         if (g.turn !== 0) timer = window.setTimeout(botTurn, BOT_MS);
     }
 
-    return () => window.clearTimeout(timer);
+    return () => {
+        match?.quit();
+        window.clearTimeout(timer);
+    };
 }

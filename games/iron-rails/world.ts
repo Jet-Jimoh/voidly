@@ -74,6 +74,11 @@ const D2R = Math.PI / 180;
 export const projX = (lon: number): number => (lon - LON0) * D2R * R_KM * K;
 export const projY = (lat: number): number => -1.25 * Math.log(Math.tan(Math.PI / 4 + 0.4 * lat * D2R)) * R_KM * K;
 
+/** Once round the world, in map units. The map repeats after this far. */
+export const WRAP = projX(360) - projX(0);
+/** The short way from one x to another, going over the edge of the map if that's nearer. */
+export const across = (from: number, to: number): number => to - from - WRAP * Math.round((to - from) / WRAP);
+
 const ALPHA = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
 
 function decodeArcs(s: string, q: number): Float64Array[] {
@@ -151,12 +156,14 @@ export function buildWorld(d: WorldData): World {
     }
     for (const r of regions) {
         // The name sits among the region's cities, pulled towards the biggest.
+        // (Measured from the first one, as some regions lie on both edges of the map.)
         let sw = 0;
+        const x0 = r.cities.length ? cities[r.cities[0]].x : 0;
         for (const c of r.cities) {
             const wgt = 1 + cities[c].size;
-            r.lx += cities[c].x * wgt; r.ly += cities[c].y * wgt; sw += wgt;
+            r.lx += across(x0, cities[c].x) * wgt; r.ly += cities[c].y * wgt; sw += wgt;
         }
-        r.lx /= sw; r.ly /= sw;
+        r.lx = x0 + r.lx / sw; r.ly /= sw;
     }
     // Every region edge goes into the bands it spans, tagged with its region.
     const nb = Math.ceil((box.y1 - box.y0) / BAND) + 1;
@@ -189,8 +196,15 @@ export function buildWorld(d: WorldData): World {
 let parity = new Uint8Array(0);
 const touched: number[] = [];
 
-/** The region at a map point, or -1 for water. Exact: a ray cast against the edges in its band. */
+/** The region at a map point, or -1 for water. Any x will do: the map goes round and round. */
 export function regionAt(w: World, x: number, y: number): number {
+    const on = across(0, x), r = lookUp(w, on, y);
+    // A few islands stick out just past the right-hand edge.
+    return r < 0 && on + WRAP <= w.box.x1 ? lookUp(w, on + WRAP, y) : r;
+}
+
+/** Exact: a ray cast against the edges in its band. */
+function lookUp(w: World, x: number, y: number): number {
     const b = Math.floor((y - w.bandY0) / BAND);
     if (b < 0 || b >= w.bands.length) return -1;
     if (parity.length < w.regions.length) parity = new Uint8Array(w.regions.length);

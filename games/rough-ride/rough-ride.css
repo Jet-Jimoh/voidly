@@ -128,3 +128,6 @@ canvas#gameCanvas {
     .level-grid { max-height: none; grid-template-columns: repeat(auto-fill, minmax(50px, 1fr)); }
     #popupMessage { font-size: 1.05rem; }
 }
+
+/* After a player-made level there's no level list to pick from. */
+.game-popup.custom .level-grid { display: none; }

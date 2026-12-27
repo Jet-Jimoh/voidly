@@ -3,6 +3,8 @@ import { canvasFont, setupResponsiveCanvas, CANVAS_COLORS } from "../../shared/c
 import { playSuccess, playFail, playPop } from "../../shared/sound";
 import { wireDifficultyButtons, type Difficulty } from "../../shared/difficulty";
 import { saveGame, loadGame, clearGame } from "../../shared/saved-game";
+import { takeOnlineRoom } from "../../shared/online";
+import { OnlineMatch, seeded } from "../../shared/online-match";
 
 // Top-down 8-ball pool. Drag back from anywhere and release to shoot (the
 // further you pull, the harder the hit). Solids vs stripes: the first legal
@@ -293,6 +295,10 @@ export function freeSpot(balls: Ball[], x: number, y: number): { x: number; y: n
 
 type Mode = "bot" | "2p";
 
+// Online with a friend (played as the 2-player game): a shot, and the table after it.
+interface OnlineShot { a: number; p: number; x: number; y: number; r: string }
+interface OnlineTable { b: [number, number, number, number][]; t: number; g: [Group | null, Group | null]; k: boolean; h: boolean; w?: number; why?: string }
+
 const TEMPLATE = `
 <div class="page-shell">
     <h1>Pool</h1>
@@ -354,6 +360,8 @@ export function mount(shadow: ShadowRoot): () => void {
     let rafId: number | null = null;
     let lastTime = 0;
     let accumulator = 0;
+    let match: OnlineMatch<OnlineShot, OnlineTable> | null = null;
+    let shotRand: () => number = Math.random; // the break's luck, the same on both screens online
 
     const highlightDifficulty = wireDifficultyButtons(
         {
@@ -368,8 +376,10 @@ export function mount(shadow: ShadowRoot): () => void {
         }
     );
 
-    const name = (p: number): string => (mode === "bot" ? (p === 0 ? "You" : "Bot") : `Player ${p + 1}`);
+    const name = (p: number): string => match ? match.nameOf(p) : (mode === "bot" ? (p === 0 ? "You" : "Bot") : `Player ${p + 1}`);
     const isBotTurn = (): boolean => mode === "bot" && turn === 1;
+    const canPlay = (): boolean => playing && !rolling && (match ? match.yours(turn) : !isBotTurn());
+    const winText = (p: number): string => match ? match.wins(p) : `${name(p)} ${mode === "bot" && p === 0 ? "win" : "wins"}!`;
     const tallyKey = (): string => `${TALLY_KEY_PREFIX}:${mode === "bot" ? difficulty : "2p"}`;
 
     function loadTally(): { p1: number; p2: number } {
@@ -395,6 +405,7 @@ export function mount(shadow: ShadowRoot): () => void {
 
     function updateStatus(): void {
         if (!playing) return;
+        match?.status(turn);
         const g = groups[turn];
         const label = g ? ` (${g}${remaining(g) === 0 ? " cleared: sink the 8" : ""})` : isBreak ? " to break" : " (table open)";
         statusEl.textContent = `${name(turn)}${label}${ballInHand ? " · ball in hand" : ""}`;
@@ -409,6 +420,10 @@ export function mount(shadow: ShadowRoot): () => void {
     const SAVE_ID = "pool";
     interface Saved { mode: Mode; difficulty: Difficulty; balls: Ball[]; turn: number; groups: [Group | null, Group | null]; isBreak: boolean; ballInHand: boolean }
     function persist(): void {
+        if (match) {
+            match.settled(tableNow(), turn);
+            return;
+        }
         if (playing) saveGame<Saved>(SAVE_ID, { mode, difficulty, balls, turn, groups, isBreak, ballInHand });
     }
 
@@ -430,8 +445,8 @@ export function mount(shadow: ShadowRoot): () => void {
         render();
     }
 
-    function newGame(): void {
-        balls = rack();
+    function newGame(rand: () => number = Math.random): void {
+        balls = rack(rand);
         turn = 0;
         groups = [null, null];
         isBreak = true;
@@ -452,8 +467,13 @@ export function mount(shadow: ShadowRoot): () => void {
         persist();
     }
 
-    function shoot(angle: number, power: number): void {
+    function shoot(angle: number, power: number, theirs?: OnlineShot): void {
         const cue = balls[0];
+        if (match) {
+            const r = theirs?.r ?? String(Math.random());
+            if (!theirs) match.shoot({ a: angle, p: power, x: cue.x, y: cue.y, r });
+            shotRand = seeded(r);
+        } else shotRand = Math.random;
         cue.vx = Math.cos(angle) * power;
         cue.vy = Math.sin(angle) * power;
         ev = { firstHit: null, pocketed: [], cushionAfterHit: false, breakSpread: isBreak };
@@ -464,6 +484,11 @@ export function mount(shadow: ShadowRoot): () => void {
 
     function endGame(winner: number, why: string): void {
         playing = false;
+        if (match) {
+            const table = { ...tableNow(), w: winner, why };
+            if (match.settled(table, turn, true)) showOnlineEnd(winner, why);
+            return;
+        }
         clearGame(SAVE_ID);
         const t = loadTally();
         if (winner === 0) t.p1++;
@@ -471,12 +496,70 @@ export function mount(shadow: ShadowRoot): () => void {
         try { localStorage.setItem(tallyKey(), JSON.stringify(t)); } catch { /* ignore */ }
         if (mode === "bot" && winner === 1) playFail();
         else playSuccess();
-        popupMessageEl.textContent = `${why} ${name(winner)} ${mode === "bot" && winner === 0 ? "win" : "wins"}!`;
+        popupMessageEl.textContent = `${why} ${winText(winner)}`;
         tallyEl.textContent = mode === "bot" ? `You ${t.p1} – ${t.p2} Bot (${difficulty})` : `Player 1: ${t.p1} | Player 2: ${t.p2}`;
         actionBtn.textContent = "Play Again";
         popupEl.classList.remove("hidden");
         statusEl.textContent = `${name(winner)} ${mode === "bot" && winner === 0 ? "win" : "wins"}`;
         render();
+    }
+
+    // --- Online with a friend ---
+
+    const tableNow = (): OnlineTable => ({ b: balls.map((b) => [b.id, Math.round(b.x * 100) / 100, Math.round(b.y * 100) / 100, b.sunk ? 1 : 0]), t: turn, g: [...groups], k: isBreak, h: ballInHand });
+
+    function showOnlineEnd(winner: number, why: string): void {
+        playing = false;
+        if (match?.you === winner) playSuccess();
+        else playFail();
+        popupMessageEl.textContent = `${why} ${winText(winner)}`;
+        tallyEl.textContent = "";
+        actionBtn.textContent = "Rematch";
+        popupEl.classList.remove("hidden");
+        statusEl.textContent = winText(winner);
+        render();
+    }
+
+    function startOnline(id: string): void {
+        mode = "2p";
+        match = new OnlineMatch<OnlineShot, OnlineTable>(shadow, id, "pool", {
+            start: (rand) => newGame(rand),
+            shot: (shot) => {
+                balls[0].x = shot.x;
+                balls[0].y = shot.y;
+                shoot(shot.a, shot.p, shot);
+            },
+            state: (table, over) => {
+                balls = table.b.map(([bid, x, y, sunk]) => ({ id: bid, x, y, vx: 0, vy: 0, sunk: sunk === 1 }));
+                ({ t: turn, g: groups, k: isBreak, h: ballInHand } = table);
+                rolling = false;
+                aimStart = null;
+                placing = false;
+                if (over) return showOnlineEnd(table.w ?? 0, table.why ?? "");
+                popupEl.classList.add("hidden");
+                if (!playing) {
+                    playing = true;
+                    lastTime = 0;
+                    rafId = requestAnimationFrame(frame);
+                }
+                updateStatus();
+            },
+            changed: updateStatus,
+            stopped: (text) => {
+                playing = false;
+                popupMessageEl.textContent = text;
+                tallyEl.textContent = "";
+                actionBtn.textContent = "Rematch";
+                popupEl.classList.remove("hidden");
+                statusEl.textContent = "";
+                render();
+            },
+            left: () => {
+                match = null;
+                mode = "bot";
+                showIntro();
+            },
+        }, [modeBotBtn.parentElement!, difficultyRow]);
     }
 
     /** All balls stopped: apply the 8-ball rules to the shot that just finished. */
@@ -580,7 +663,7 @@ export function mount(shadow: ShadowRoot): () => void {
     function step(): void {
         if (messageT > 0) messageT--;
         if (rolling) {
-            if (!stepTable(balls, ev)) {
+            if (!stepTable(balls, ev, shotRand)) {
                 rolling = false;
                 resolveShot();
             }
@@ -668,7 +751,7 @@ export function mount(shadow: ShadowRoot): () => void {
         }
 
         // Aim guide (behind the balls)
-        const human = playing && !rolling && !isBotTurn();
+        const human = canPlay();
         if (human && aimStart && !placing) drawAimGuide();
 
         for (const b of balls) if (!b.sunk) drawBall(b);
@@ -862,7 +945,7 @@ export function mount(shadow: ShadowRoot): () => void {
     }
 
     canvas.addEventListener("pointerdown", (e) => {
-        if (!playing || rolling || isBotTurn()) return;
+        if (!canPlay()) return;
         canvas.setPointerCapture(e.pointerId);
         const p = toLogical(e);
         const c = balls[0];
@@ -888,7 +971,7 @@ export function mount(shadow: ShadowRoot): () => void {
         pull = { x: p.x - aimStart.x, y: p.y - aimStart.y };
     });
     canvas.addEventListener("pointerup", () => {
-        if (aimStart && !placing && playing && !rolling && !isBotTurn()) {
+        if (aimStart && !placing && canPlay()) {
             const len = Math.hypot(pull.x, pull.y);
             if (len >= MIN_PULL) shoot(Math.atan2(-pull.y, -pull.x), (Math.min(len, MAX_PULL) / MAX_PULL) * MAX_POWER);
         }
@@ -898,13 +981,15 @@ export function mount(shadow: ShadowRoot): () => void {
     });
     canvas.addEventListener("pointercancel", () => { aimStart = null; placing = false; });
 
-    actionBtn.addEventListener("click", newGame);
+    actionBtn.addEventListener("click", () => (match ? void match.rematch() : newGame()));
     modeBotBtn.addEventListener("click", () => { mode = "bot"; showIntro(); });
     mode2pBtn.addEventListener("click", () => { mode = "2p"; showIntro(); });
 
-    const saved = loadGame<Saved>(SAVE_ID);
+    const room = takeOnlineRoom("pool");
+    const saved = room ? null : loadGame<Saved>(SAVE_ID);
     highlightDifficulty(difficulty);
-    if (saved && saved.balls?.length === 16) {
+    if (room) startOnline(room);
+    else if (saved && saved.balls?.length === 16) {
         mode = saved.mode;
         difficulty = saved.difficulty;
         highlightDifficulty(difficulty);
@@ -920,6 +1005,7 @@ export function mount(shadow: ShadowRoot): () => void {
     } else showIntro();
 
     return () => {
+        match?.quit();
         playing = false;
         if (rafId !== null) cancelAnimationFrame(rafId);
         destroyCanvas();

@@ -19,6 +19,9 @@ const KEEP_DAYS = 14; // older messages are deleted
 const MIN_GAP_MS = 1500;
 const BURST = 6; // at most this many messages…
 const BURST_WINDOW_MS = 30000; // …in this long
+// Private chats are real conversations, so they can go a lot quicker.
+const PRIVATE_GAP_MS = 300;
+const PRIVATE_BURST = 25;
 
 // Rude words are starred out (the arcade is for all ages). Matches whole
 // words and common stretched spellings ("fuuu**"). Words below but are tabed far so they don't show up in the editor normaly.
@@ -118,31 +121,41 @@ export class ChatService extends BaseService {
         return new ApiResponse(true, true, `${msg.name} can't post for ${h} hour${h === 1 ? '' : 's'}.`);
     }
 
-    /** Posts a message as `username`, or as Anonymous when there isn't one. */
-    async post(rawText: unknown, viewer: ChatViewer): Promise<ApiResponse<ChatMessage>> {
-        const { username, posterKey } = viewer;
+    /** What someone typed, ready to post (rude words starred out), or why they can't post it. Counts towards their limit. */
+    async check(raw: unknown, posterKey: string, isPrivate = false): Promise<{ text?: string; problem?: string }> {
         const muted = await this.mutedUntil(posterKey);
         if (muted) {
             const mins = Math.ceil((muted - Date.now()) / 60000);
-            return new ApiResponse(false, null, `You've been muted by an admin. Try again in ${mins >= 120 ? Math.round(mins / 60) + ' hours' : mins + ' min'}.`);
+            return { problem: `You've been muted by an admin. Try again in ${mins >= 120 ? Math.round(mins / 60) + ' hours' : mins + ' min'}.` };
         }
-        const text = this.clean(rawText);
-        if (!text) {
-            return new ApiResponse(false, null, 'Type a message first.');
-        }
-        if (text.length > CHAT_MAX_LENGTH) {
-            return new ApiResponse(false, null, `Messages can be up to ${CHAT_MAX_LENGTH} characters.`);
-        }
-        const wait = this.floodWait(posterKey);
-        if (wait) {
-            return new ApiResponse(false, null, `Slow down a little. Try again in ${Math.ceil(wait / 1000)}s.`);
-        }
+        const text = this.clean(raw);
+        if (!text) return { problem: 'Type a message first.' };
+        if (text.length > CHAT_MAX_LENGTH) return { problem: `Messages can be up to ${CHAT_MAX_LENGTH} characters.` };
+        const wait = isPrivate ? this.floodWait('private:' + posterKey, PRIVATE_GAP_MS, PRIVATE_BURST) : this.floodWait(posterKey);
+        if (wait) return { problem: `Slow down a little. Try again in ${Math.ceil(wait / 1000)}s.` };
+        return { text: this.star(text) };
+    }
+
+    private star(text: string): string {
+        return text.replace(RUDE_PATTERN, (w) => w[0] + '*'.repeat(w.length - 1));
+    }
+
+    /** Tidies a short name someone typed (e.g. for a private chat). */
+    tidy(raw: unknown): string {
+        return this.star(this.clean(raw));
+    }
+
+    /** Posts a message as `username`, or as Anonymous when there isn't one. */
+    async post(rawText: unknown, viewer: ChatViewer): Promise<ApiResponse<ChatMessage>> {
+        const { username, posterKey } = viewer;
+        const checked = await this.check(rawText, posterKey);
+        if (!checked.text) return new ApiResponse(false, null, checked.problem);
 
         const message: ChatMessage = {
             name: username ? viewer.display || username : ANONYMOUS,
             signedIn: !!username,
             ...(username ? { user: username } : {}),
-            text: text.replace(RUDE_PATTERN, (w) => w[0] + '*'.repeat(w.length - 1)),
+            text: checked.text,
             at: Date.now(),
         };
         const saved = await this.chatRepository.add({ ...message, posterKey } as ChatMessage);
@@ -163,14 +176,14 @@ export class ChatService extends BaseService {
     }
 
     /** How long this poster must wait before posting again (0 = they can post now). */
-    private floodWait(key: string): number {
+    private floodWait(key: string, gap = MIN_GAP_MS, burst = BURST): number {
         const now = Date.now();
         const times = (shared.recent.get(key) || []).filter((t) => now - t < BURST_WINDOW_MS);
         let wait = 0;
-        if (times.length && now - times[times.length - 1] < MIN_GAP_MS) {
-            wait = MIN_GAP_MS - (now - times[times.length - 1]);
+        if (times.length && now - times[times.length - 1] < gap) {
+            wait = gap - (now - times[times.length - 1]);
         }
-        else if (times.length >= BURST) {
+        else if (times.length >= burst) {
             wait = BURST_WINDOW_MS - (now - times[0]);
         }
         if (!wait) {

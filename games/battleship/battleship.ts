@@ -4,6 +4,8 @@ import { botAt, botRating, tallyName, wireBotPicker } from "../../shared/bots";
 import { reportMatch } from "../../shared/ranks";
 import { pickShot, type Seen } from "./battleship-bot";
 import { saveGame, loadGame, clearGame } from "../../shared/saved-game";
+import { takeOnlineRoom } from "../../shared/online";
+import { OnlineMatch, seeded } from "../../shared/online-match";
 
 const SIZE = 10;
 const SHIP_SIZES = [5, 4, 3, 3, 2];
@@ -65,6 +67,10 @@ export function mount(shadow: ShadowRoot): () => void {
     let gameOver = false;
     let playerTurn = true;
     let botTimer: ReturnType<typeof setTimeout> | null = null;
+    // Online with a friend: every shot so far, by each player, as row * 10 + column.
+    let match: OnlineMatch<never, { s: [number[], number[]] }> | null = null;
+    let waters = ""; // what both fleets are laid out from
+    let shots: [number[], number[]] = [[], []];
 
     const picker = wireBotPicker($<HTMLDivElement>(shadow, "#difficultyRow"), "battleship", () => {
         tally = loadTally();
@@ -99,16 +105,16 @@ export function mount(shadow: ShadowRoot): () => void {
         return Array.from({ length: SIZE }, () => Array<CellState>(SIZE).fill("empty"));
     }
 
-    function placeFleetRandomly(): Fleet {
+    function placeFleetRandomly(rand: () => number = Math.random): Fleet {
         const grid = createEmptyGrid();
         const ships: Ship[] = [];
 
         for (const size of SHIP_SIZES) {
             let placed = false;
             while (!placed) {
-                const horizontal = Math.random() < 0.5;
-                const row = Math.floor(Math.random() * SIZE);
-                const col = Math.floor(Math.random() * SIZE);
+                const horizontal = rand() < 0.5;
+                const row = Math.floor(rand() * SIZE);
+                const col = Math.floor(rand() * SIZE);
                 const cells: [number, number][] = [];
                 let valid = true;
 
@@ -206,6 +212,7 @@ export function mount(shadow: ShadowRoot): () => void {
     const packFleet = (f: Fleet): SavedFleet => ({ grid: f.grid, ships: f.ships.map((sh) => ({ size: sh.size, cells: sh.cells, hits: [...sh.hits] })) });
     const unpackFleet = (f: SavedFleet): Fleet => ({ grid: f.grid, ships: f.ships.map((sh) => ({ size: sh.size, cells: sh.cells, hits: new Set(sh.hits) })) });
     function persist(): void {
+        if (match) return; // the game lives on the server
         if (gameOver) return clearGame(SAVE_ID);
         saveGame<Saved>(SAVE_ID, { player: packFleet(playerFleet), bot: packFleet(botFleet), playerTurn, level: picker.level });
     }
@@ -231,6 +238,67 @@ export function mount(shadow: ShadowRoot): () => void {
         renderTally();
         renderFleet(playerBoardEl, playerFleet, true);
         renderFleet(enemyBoardEl, botFleet, true);
+    }
+
+    // --- Online with a friend ---
+
+    /** Lays both fleets out afresh and plays every shot so far onto them. */
+    function layOut(): void {
+        const fleets = [0, 1].map((p) => placeFleetRandomly(seeded(`${waters}:${p}`)));
+        shots.forEach((list, by) => list.forEach((n) => fireAt(fleets[1 - by], Math.floor(n / SIZE), n % SIZE)));
+        playerFleet = fleets[match!.you];
+        botFleet = fleets[1 - match!.you];
+    }
+    const toFire = (): 0 | 1 => (shots[0].length > shots[1].length ? 1 : 0);
+
+    function onlineTurn(note = ""): void {
+        playerTurn = match!.yours(toFire());
+        match!.status(toFire());
+        if (gameOver) return;
+        messageEl.textContent = `${note ? note + " " : ""}${toFire() === match!.you ? "Your turn: fire at Enemy Waters." : `${match!.other} is aiming…`}`;
+        messageEl.style.color = "var(--text-secondary)";
+    }
+
+    function onlineEnd(won: boolean): void {
+        gameOver = true;
+        messageEl.textContent = won ? `🎉 You sank ${match!.other}'s fleet!` : `💥 ${match!.other} sank your fleet.`;
+        messageEl.style.color = won ? "var(--success)" : "var(--danger)";
+        if (won) playSuccess();
+        else playFail();
+        renderFleet(playerBoardEl, playerFleet, true);
+        renderFleet(enemyBoardEl, botFleet, true);
+    }
+
+    function startOnline(id: string): void {
+        match = new OnlineMatch<never, { s: [number[], number[]] }>(shadow, id, "battleship", {
+            start: (rand) => {
+                waters = String(rand());
+                shots = [[], []];
+                gameOver = false;
+                layOut();
+                renderAll();
+                onlineTurn();
+            },
+            state: ({ s: all }, over) => {
+                shots = [[...all[0]], [...all[1]]];
+                layOut();
+                renderAll();
+                if (over) return onlineEnd(isFleetSunk(botFleet));
+                const last = shots[1 - match!.you].slice(-1)[0];
+                const cell = last === undefined ? "" : playerFleet.grid[Math.floor(last / SIZE)][last % SIZE];
+                onlineTurn(cell === "sunk" ? `${match!.other} sank one of your ships!` : cell === "hit" ? `${match!.other} hit you!` : cell === "miss" ? `${match!.other} missed.` : "");
+            },
+            changed: () => { playerTurn = !gameOver && match!.yours(toFire()); match!.status(toFire()); },
+            stopped: (text) => {
+                gameOver = true;
+                messageEl.textContent = text;
+                messageEl.style.color = "var(--text-secondary)";
+            },
+            left: () => {
+                match = null;
+                newGame();
+            },
+        }, [tallyEl, $<HTMLDivElement>(shadow, "#difficultyRow"), restartBtn.parentElement!]);
     }
 
     function botMove(): void {
@@ -272,6 +340,16 @@ export function mount(shadow: ShadowRoot): () => void {
             messageEl.style.color = "var(--text-secondary)";
         }
 
+        if (match) {
+            shots[match.you].push(row * SIZE + col);
+            const won = isFleetSunk(botFleet);
+            const note = messageEl.textContent ?? "";
+            match.settled({ s: shots }, toFire(), won);
+            if (won) onlineEnd(true);
+            else onlineTurn(note);
+            return;
+        }
+
         if (isFleetSunk(botFleet)) {
             endGame(true);
             return;
@@ -299,8 +377,10 @@ export function mount(shadow: ShadowRoot): () => void {
     buildBoard(playerBoardEl);
     buildBoard(enemyBoardEl, onEnemyCellClick);
     renderTally();
-    const saved = loadGame<Saved>(SAVE_ID);
-    if (saved && saved.player?.grid) {
+    const room = takeOnlineRoom("battleship");
+    const saved = room ? null : loadGame<Saved>(SAVE_ID);
+    if (room) startOnline(room);
+    else if (saved && saved.player?.grid) {
         playerFleet = unpackFleet(saved.player);
         botFleet = unpackFleet(saved.bot);
         playerTurn = saved.playerTurn;
@@ -315,6 +395,7 @@ export function mount(shadow: ShadowRoot): () => void {
     } else newGame();
 
     return () => {
+        match?.quit();
         if (botTimer) clearTimeout(botTimer);
     };
 }

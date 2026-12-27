@@ -1,6 +1,7 @@
-// Friends and game invites. While signed in, checks every so often for
-// friend requests and invites (the account button shows a count, and an
-// invite pops up with Join / No thanks).
+// Friends and game invites. While signed in, asks the server for friend
+// requests, invites and unread private messages; the server holds the question
+// open until something changes, so they show up straight away. (The account
+// button shows a count, and an invite pops up with Join / No thanks.)
 
 import { apiFetch } from "./api";
 import { isSignedIn, onAuthChange } from "./auth";
@@ -9,9 +10,13 @@ import { collectionOf } from "./games-list";
 import { setOnlineRoom } from "../shared/online";
 import { ONLINE_GAMES, type FriendView, type RoomView, type SocialPulse } from "../model/social.model";
 
-const PULSE_MS = 20000;
+const PULSE_MS = 20000; // between checks when the server can't hold one open
 const events = new EventTarget();
 let pulse: SocialPulse = { requests: 0, invites: [] };
+let asked = 0; // the answer to anything but the newest question is ignored
+let pulseTimer = 0;
+/** The question being held open, if any. Browsers only allow a few requests at once, so old ones mustn't pile up. */
+let holding: AbortController | null = null;
 const shownInvites = new Set<string>();
 const inviteToasts = new Map<string, HTMLElement>(); // invite id → its pop-up
 
@@ -67,9 +72,17 @@ export async function answerInvite(room: RoomView, join: boolean): Promise<void>
     openGame(ONLINE_GAMES[room.game]?.path ?? "/");
 }
 
-async function checkPulse(): Promise<void> {
-    if (!isSignedIn() || document.hidden) return;
-    const r = await apiFetch<SocialPulse>("/social/pulse");
+/** Checks now, then keeps listening. `since` is where the last answer left off. */
+async function checkPulse(since?: number): Promise<void> {
+    window.clearTimeout(pulseTimer);
+    if (!isSignedIn() || document.hidden) return; // started again when that changes
+    const mine = ++asked;
+    holding?.abort();
+    holding = new AbortController();
+    const r = await apiFetch<SocialPulse>(`/social/pulse${since === undefined ? "" : `?since=${since}`}`, { signal: holding.signal });
+    if (mine !== asked) return;
+    const stamp = r?.success ? r.data?.stamp : undefined;
+    pulseTimer = window.setTimeout(() => void checkPulse(stamp), stamp === undefined ? PULSE_MS : 200);
     if (!r?.success || !r.data) return;
     pulse = r.data;
     events.dispatchEvent(new Event("change"));
@@ -129,11 +142,12 @@ function inviteToast(inv: RoomView): void {
 }
 
 export function initSocial(): void {
-    setInterval(() => void checkPulse(), PULSE_MS);
     document.addEventListener("visibilitychange", () => {
         if (!document.hidden) void checkPulse();
     });
     onAuthChange(() => {
+        asked++;
+        holding?.abort();
         pulse = { requests: 0, invites: [] };
         events.dispatchEvent(new Event("change"));
         void checkPulse();

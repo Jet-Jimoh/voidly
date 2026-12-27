@@ -249,3 +249,206 @@
 .account-error.note {
     color: #86efac;
 }
+
+/* Everyone / Private tabs */
+.chat-tabs {
+    display: flex;
+    gap: var(--space-xs);
+}
+
+.chat-tabs button {
+    position: relative;
+    flex: 1;
+    padding: 6px 10px;
+    font-size: 0.85rem;
+    background: rgba(255, 255, 255, 0.08);
+    color: var(--text-primary);
+    box-shadow: none;
+}
+
+.chat-tabs button[aria-selected="true"] {
+    background: var(--accent-purple);
+    color: #fff;
+}
+
+/* On the private tab, the public room's parts step aside. */
+.chat-panel.private > #chatMessages,
+.chat-panel.private > #chatForm,
+.chat-panel.private > #chatError,
+.chat-panel.private > #chatPostingAs,
+.chat-panel.private > .chat-hidden-note {
+    display: none;
+}
+
+.chat-private {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-xs);
+    text-align: left;
+}
+
+.chat-private.menu-hidden {
+    display: none;
+}
+
+.chat-private > * {
+    flex-shrink: 0;
+}
+
+/* The site's usual button and input margins would push these past the edge. */
+.chat-private button,
+.chat-private input {
+    margin: 0;
+    box-sizing: border-box;
+}
+
+.chat-private > .chat-messages {
+    flex: 1 1 0;
+}
+
+.pm-head {
+    display: flex;
+    align-items: center;
+    gap: var(--space-xs);
+}
+
+.pm-title {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.pm-back,
+.pm-people {
+    padding: 4px 12px;
+    font-size: 0.85rem;
+    box-shadow: none;
+}
+
+.pm-row,
+.pm-hit,
+.pm-person {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    box-sizing: border-box;
+    padding: 7px 9px;
+    border-radius: 10px;
+    background: rgba(255, 255, 255, 0.06);
+    color: var(--text-primary);
+    box-shadow: none;
+    font-weight: normal;
+    text-align: left;
+}
+
+.pm-row:hover,
+.pm-hit:hover {
+    background: rgba(255, 255, 255, 0.14);
+}
+
+.pm-row.unread {
+    background: rgba(139, 92, 246, 0.25);
+}
+
+.pm-names {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+}
+
+.pm-names > * {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.pm-names small,
+.pm-side small {
+    color: var(--text-secondary);
+    font-size: 0.75rem;
+}
+
+.pm-side {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 3px;
+}
+
+.pm-count {
+    min-width: 17px;
+    padding: 0 4px;
+    box-sizing: border-box;
+    border-radius: 9px;
+    background: var(--danger, #ef4444);
+    color: #fff;
+    font-size: 0.68rem;
+    font-weight: bold;
+    line-height: 17px;
+    text-align: center;
+}
+
+.pm-person button {
+    padding: 3px 9px;
+    font-size: 0.75rem;
+    box-shadow: none;
+}
+
+.pm-new {
+    width: 100%;
+    margin: 0;
+}
+
+.pm-find {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-height: 0;
+}
+
+.chat-private > .pm-find {
+    flex: 0 1 auto;
+}
+
+.pm-hits {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    max-height: 200px;
+    overflow-y: auto;
+}
+
+.pm-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+}
+
+.pm-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 3px 5px 3px 10px;
+    border-radius: 14px;
+    background: rgba(139, 92, 246, 0.35);
+    font-size: 0.85rem;
+}
+
+.pm-chip button {
+    padding: 0 5px;
+    background: none;
+    box-shadow: none;
+    color: inherit;
+    font-size: 0.75rem;
+}
+
+.pm-older {
+    align-self: center;
+    font-size: 0.8rem;
+}

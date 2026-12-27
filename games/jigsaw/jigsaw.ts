@@ -5,15 +5,18 @@
 // you can build bits of the picture on the table and move them as one.
 // Drag the table to look around, pinch or scroll to zoom.
 //
-// The puzzle on the table survives a reload (not a trip to the homepage).
+// The unfinished puzzle is kept until you finish it or start another, so it's
+// still on the table next time (on any device, once you're signed in).
 // Fastest times per size go on the leaderboards.
 
 import { PICTURES, SIZE as PIC_SIZE, paintPicture, type Picture } from "./pictures";
-import { saveGame, loadGame, clearGame } from "../../shared/saved-game";
+import { storeKeep, loadKeep, dropKeep } from "../../shared/keep-save";
 import { getHighScore, updateHighScore } from "../../shared/highscore";
 import { playClick, playSuccess } from "../../shared/sound";
 
-const SAVE_ID = "jigsaw";
+const SAVE_ID = "jigsaw-table";
+/** Where the puzzle was kept when it only survived a reload. */
+const OLD_SAVE_KEY = "voidly-progress:save:jigsaw";
 const PROGRESS_KEY = "voidly-progress:jigsaw";
 /** Your own photo stays on this device only (too big to sync with the account). */
 const PHOTO_KEY = "voidly-jigsaw-photo";
@@ -63,6 +66,7 @@ const HTML = `
         <canvas id="cv"></canvas>
         <div class="jg-zoom hidden" id="zoom"><button id="zoomIn" aria-label="Zoom in">+</button><button id="zoomOut" aria-label="Zoom out">−</button></div>
         <div class="jg-picker" id="picker">
+            <button class="jg-resume hidden" id="resumeBtn"></button>
             <h2>Pick a picture</h2>
             <div class="jg-pics" id="pics"></div>
             <h2>How many pieces?</h2>
@@ -338,7 +342,7 @@ export function mount(shadow: ShadowRoot): () => void {
     function save(): void {
         if (!playing || finished) return;
         const state: Save = { pic: picId, n, seed, secs, ghost, edges: edgesOnly, groups: groups.map((g) => [Math.round(g.x * 10) / 10, Math.round(g.y * 10) / 10, g.locked ? 1 : 0, ...g.pieces]) };
-        saveGame(SAVE_ID, state);
+        storeKeep(SAVE_ID, state);
     }
 
     function showStats(): void {
@@ -510,8 +514,8 @@ export function mount(shadow: ShadowRoot): () => void {
     $<HTMLButtonElement>("#tidyBtn").addEventListener("click", () => { layout(); save(); fit(); });
     $<HTMLButtonElement>("#fitBtn").addEventListener("click", () => fit());
     $<HTMLButtonElement>("#newBtn").addEventListener("click", () => {
-        if (placedCount() > 0 && !finished && !window.confirm("Leave this puzzle? It won't be kept.")) return;
-        clearGame(SAVE_ID);
+        // The puzzle stays on the table until another one is started.
+        save();
         openPicker();
     });
 
@@ -567,7 +571,7 @@ export function mount(shadow: ShadowRoot): () => void {
     function win(): void {
         finished = true;
         playing = false;
-        clearGame(SAVE_ID);
+        dropKeep(SAVE_ID);
         playSuccess();
         const key = `jigsaw:best-time-sec:${n}`;
         const before = getHighScore(key);
@@ -639,14 +643,46 @@ export function mount(shadow: ShadowRoot): () => void {
         facts.classList.add("hidden"); tools.classList.add("hidden"); zoomEl.classList.add("hidden");
         picker.classList.remove("hidden");
         app.dataset.screen = "pick";
+        const left = kept();
+        resumeBtn.classList.toggle("hidden", !left);
+        if (left) {
+            const name = left.pic === "photo" ? "My photo" : PICTURES.find((p) => p.id === left.pic)?.name ?? "";
+            const placed = left.groups.reduce((a, g) => a + (g[2] === 1 ? g.length - 3 : 0), 0);
+            const away = left.pic === "photo" && !photo();
+            resumeBtn.disabled = away;
+            resumeBtn.textContent = away
+                ? `Your unfinished ${left.n}×${left.n} photo puzzle is on the device that has the photo`
+                : `Keep going: ${name} ${left.n}×${left.n}, ${placed} of ${left.n * left.n} placed, ${fmt(left.secs)}`;
+        }
         renderPicker();
         draw();
     }
 
+    /** The unfinished puzzle, if there is one and it makes sense. */
+    function kept(): Save | null {
+        const s = loadKeep<Save>(SAVE_ID);
+        const ok = s && SIZES.includes(s.n) && Array.isArray(s.groups) && s.groups.reduce((a, g) => a + g.length - 3, 0) === s.n * s.n;
+        return ok ? s : null;
+    }
+
+    async function resume(s: Save): Promise<void> {
+        if (await begin(s.pic, s.n, s)) return;
+        // A photo puzzle needs the photo, which stays on the device it was added on.
+        if (alive) openPicker();
+    }
+    const resumeBtn = $<HTMLButtonElement>("#resumeBtn");
+    resumeBtn.addEventListener("click", () => {
+        const s = kept();
+        if (s) void resume(s);
+    });
+
     $<HTMLButtonElement>("#startBtn").addEventListener("click", async () => {
+        const left = kept();
+        const placed = left ? left.groups.reduce((a, g) => a + (g[2] === 1 ? g.length - 3 : 0), 0) : 0;
+        // Pieces placed in the frame, or joined together on the table.
+        if (left && (placed > 0 || left.groups.length < left.n * left.n) && !window.confirm("Start a new puzzle? The one you haven't finished will be put away for good.")) return;
         progress.pic = choice.pic; progress.n = choice.n;
         storeProgress(progress);
-        clearGame(SAVE_ID);
         const btn = $<HTMLButtonElement>("#startBtn");
         btn.disabled = true;
         btn.textContent = "Cutting pieces…";
@@ -683,11 +719,14 @@ export function mount(shadow: ShadowRoot): () => void {
     });
 
     // ---- start: resume the puzzle on the table, or show the picker ----
-    const saved = loadGame<Save>(SAVE_ID);
+    try {
+        const old = JSON.parse(localStorage.getItem(OLD_SAVE_KEY) || "null") as { state?: Save } | null;
+        if (old?.state && !kept()) storeKeep(SAVE_ID, old.state);
+        localStorage.removeItem(OLD_SAVE_KEY);
+    } catch { /* nothing to move over */ }
     openPicker();
-    if (saved && SIZES.includes(saved.n) && Array.isArray(saved.groups) && saved.groups.reduce((a, g) => a + g.length - 3, 0) === saved.n * saved.n) {
-        void begin(saved.pic, saved.n, saved).then((ok) => { if (!ok) { clearGame(SAVE_ID); openPicker(); } });
-    }
+    const saved = kept();
+    if (saved) void resume(saved);
 
     // The "Reset progress" button (added after mount) goes at the bottom of the picker.
     const moveReset = setTimeout(() => {
@@ -697,6 +736,7 @@ export function mount(shadow: ShadowRoot): () => void {
 
     const onVis = (): void => { if (document.visibilityState === "hidden") save(); };
     document.addEventListener("visibilitychange", onVis);
+    window.addEventListener("pagehide", save);
 
     return () => {
         save();
@@ -705,6 +745,7 @@ export function mount(shadow: ShadowRoot): () => void {
         clearTimeout(moveReset);
         ro.disconnect();
         document.removeEventListener("visibilitychange", onVis);
+        window.removeEventListener("pagehide", save);
         if (frameReq) cancelAnimationFrame(frameReq);
     };
 }

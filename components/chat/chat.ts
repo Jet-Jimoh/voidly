@@ -10,6 +10,7 @@ import { getCurrentUser, isSignedIn, onAuthChange } from "../../src/auth";
 import { PAUSE_REQUEST } from "../../shared/pause";
 import type { ChatMessage, ChatUpdate } from "../../model/chat.model";
 import { linkToProfile } from "../../src/profile";
+import { initPrivateChats } from "./private";
 
 const OPEN_POLL_MS = 3000;
 const CLOSED_POLL_MS = 60000;
@@ -59,7 +60,26 @@ export function initChatPanel(): void {
     hiddenNote.className = "chat-hidden-note menu-hidden";
     postingAs.after(hiddenNote);
 
+    // Everyone / Private
+    const tabAll = $<HTMLButtonElement>(document, "#chatTabAll");
+    const tabPrivate = $<HTMLButtonElement>(document, "#chatTabPrivate");
+    const privateBadge = $<HTMLSpanElement>(document, "#chatPrivateBadge");
+    const privates = initPrivateChats($<HTMLDivElement>(document, "#chatPrivate"), () => updateBadge());
+    let onPrivate = false;
+    function setTab(priv: boolean): void {
+        onPrivate = priv;
+        panel.classList.toggle("private", priv);
+        tabAll.setAttribute("aria-selected", String(!priv));
+        tabPrivate.setAttribute("aria-selected", String(priv));
+        privates.show(priv && isOpen());
+        if (!priv && isOpen()) {
+            list.scrollTop = list.scrollHeight;
+            markSeen();
+        } else updateBadge();
+    }
+
     const isOpen = (): boolean => panel.classList.contains("open");
+    const reading = (): boolean => isOpen() && !onPrivate; // the public room is on screen
     const seen = (): number => Number(localStorage.getItem(SEEN_KEY)) || 0;
     const markSeen = (): void => {
         try { localStorage.setItem(SEEN_KEY, String(newest)); } catch { /* storage unavailable */ }
@@ -103,7 +123,10 @@ export function initChatPanel(): void {
     }
 
     function updateBadge(): void {
-        const unread = isOpen() ? 0 : messages.filter((m) => m.at > seen() && !isHidden(m)).length;
+        const privately = privates.unread();
+        privateBadge.textContent = privately > 9 ? "9+" : String(privately);
+        privateBadge.classList.toggle("menu-hidden", privately === 0);
+        const unread = (reading() ? 0 : messages.filter((m) => m.at > seen() && !isHidden(m)).length) + (isOpen() ? 0 : privately);
         badge.textContent = unread > 9 ? "9+" : String(unread);
         badge.classList.toggle("menu-hidden", unread === 0);
         menuBadge.textContent = badge.textContent;
@@ -233,7 +256,7 @@ export function initChatPanel(): void {
             rerender();
         }
         if (nearBottom || fresh.some((m) => m.mine)) list.scrollTop = list.scrollHeight;
-        if (isOpen()) markSeen();
+        if (reading()) markSeen();
         else updateBadge();
     }
 
@@ -272,7 +295,7 @@ export function initChatPanel(): void {
                 setStatus("down");
             }
         }
-        timer = window.setTimeout(poll, isOpen() ? OPEN_POLL_MS : CLOSED_POLL_MS);
+        timer = window.setTimeout(poll, reading() ? OPEN_POLL_MS : CLOSED_POLL_MS);
     }
 
     async function send(event: Event): Promise<void> {
@@ -295,7 +318,7 @@ export function initChatPanel(): void {
         input.focus();
     }
 
-    function openPanel(): void {
+    function openPanel(tab?: boolean): void {
         // Pause whatever game is running so it doesn't carry on behind the chat.
         document.dispatchEvent(new Event(PAUSE_REQUEST));
         panel.classList.add("open");
@@ -309,11 +332,11 @@ export function initChatPanel(): void {
             p.textContent = "Loading messages…";
             list.replaceChildren(p);
         }
-        list.scrollTop = list.scrollHeight;
-        markSeen();
+        // Straight to your private messages if that's what's waiting.
+        setTab(tab ?? (onPrivate || privates.unread() > 0));
         void poll();
         // Focusing pops up the keyboard on phones; only do it where there's a real one.
-        if (window.matchMedia("(pointer: fine)").matches) input.focus();
+        if (!onPrivate && window.matchMedia("(pointer: fine)").matches) input.focus();
     }
 
     function closePanel(): void {
@@ -321,6 +344,7 @@ export function initChatPanel(): void {
         backdrop.classList.remove("visible");
         panel.setAttribute("aria-hidden", "true");
         input.blur();
+        privates.show(false);
         clearError();
         void poll(); // reschedules at the slower closed rate
     }
@@ -335,6 +359,14 @@ export function initChatPanel(): void {
 
     toggleBtn.addEventListener("click", () => (isOpen() ? closePanel() : openPanel()));
     closeBtn.addEventListener("click", closePanel);
+    tabAll.addEventListener("click", () => setTab(false));
+    tabPrivate.addEventListener("click", () => setTab(true));
+    // The 💬 buttons elsewhere on the site
+    document.addEventListener("voidly-message", (e) => {
+        document.dispatchEvent(new Event("voidly-close-panels"));
+        openPanel(true);
+        privates.talkTo((e as CustomEvent<string>).detail);
+    });
     backdrop.addEventListener("click", closePanel);
     document.addEventListener("keydown", (e) => {
         if (e.key === "Escape" && isOpen()) closePanel();

@@ -1,7 +1,7 @@
 import { loadKeep, storeKeep } from "../../shared/keep-save";
 import { texture, vignette } from "../../shared/realism";
 import { playPop, playSuccess, playFail } from "../../shared/sound";
-import { buildWorld, regionAt, ringOf, simplifyArcs, type Box, type World, type WorldData } from "./world";
+import { WRAP, across, buildWorld, projX, regionAt, ringOf, simplifyArcs, type Box, type World, type WorldData } from "./world";
 import { Railway, newSave, money, nextSpec, spec, AWAY_SHARE, AWAY_MAX_S, type Save, type Check } from "./sim";
 import { GOALS } from "./goals";
 
@@ -76,6 +76,7 @@ function smoothArc(a: Float64Array, rounds: number): Float64Array {
     }
     return pts;
 }
+const DATE_LINE = projX(180);
 const ART = new Map<number, MapArt>();
 
 function artFor(w: World, lod: number): MapArt {
@@ -120,7 +121,12 @@ function artFor(w: World, lod: number): MapArt {
             t.box.x0 = Math.min(t.box.x0, x0); t.box.x1 = Math.max(t.box.x1, x1);
             t.box.y0 = Math.min(t.box.y0, y0); t.box.y1 = Math.max(t.box.y1, y1);
             t.path.moveTo(a[st * 2], a[st * 2 + 1]);
-            for (let k = st + 1; k <= en; k++) t.path.lineTo(a[k * 2], a[k * 2 + 1]);
+            for (let k = st + 1; k <= en; k++) {
+                // The map data is cut in two along 180°, right through Chukotka: that's no coast.
+                const cut = kd === 0 && Math.abs(a[k * 2] - DATE_LINE) < 3 && Math.abs(a[k * 2 - 2] - DATE_LINE) < 3;
+                if (cut) t.path.moveTo(a[k * 2], a[k * 2 + 1]);
+                else t.path.lineTo(a[k * 2], a[k * 2 + 1]);
+            }
         }
     });
     const [coast, borders, countries] = tiles.map((m) => [...m.values()]);
@@ -146,10 +152,12 @@ const LINE_STYLE = [
     { w: 4.4, c: "#2c79b5" },
     { w: 5.4, c: "#cf3b34" },
     { w: 6, c: "#7c3fd1" },
+    { w: 7, c: "#1f8f86" },
     // Ferries, whatever their size
     { w: 2.4, c: "#eaf6fa" },
 ];
-const MAGLEV = 5, FERRY = 6;
+const MAGLEV = 5, VACUUM = 6, FERRY = 7;
+const HYDROFOIL = 4; // of the ferries
 const styleOf = (e: { lvl: number; ferry: boolean }): number => (e.ferry ? FERRY : e.lvl);
 const SIZE_NAME = ["", "Town", "Small city", "City", "Big city", "Metropolis"];
 
@@ -233,8 +241,8 @@ function start(shadow: ShadowRoot, data: WorldData): () => void {
     };
     const clampCam = (): void => {
         const b = w.box, f = fitScale();
-        cam.s = Math.min(MAX_ZOOM, Math.max(f * 0.85, cam.s));
-        cam.x = Math.min(b.x1 + 200, Math.max(b.x0 - 200, cam.x));
+        // Zoomed right out you see the world once, never twice. Sideways it goes on for ever.
+        cam.s = Math.min(MAX_ZOOM, Math.max(f * 0.85, cw / WRAP, cam.s));
         cam.y = Math.min(b.y1 + 200, Math.max(b.y0 - 200, cam.y));
     };
     const fit = (): void => {
@@ -247,14 +255,29 @@ function start(shadow: ShadowRoot, data: WorldData): () => void {
     const home = (): void => {
         const mine = [...rw.open].flatMap((r) => w.regions[r].cities);
         if (!mine.length) { fit(); return; }
-        const xs = mine.map((c) => w.cities[c].x), ys = mine.map((c) => w.cities[c].y);
+        // Start after the widest gap, in case the railway goes over the edge of the map.
+        const row = mine.map((c) => w.cities[c].x).sort((a, b) => a - b);
+        let from = 0, gap = row[0] + WRAP - row[row.length - 1];
+        for (let k = 1; k < row.length; k++) if (row[k] - row[k - 1] > gap) { gap = row[k] - row[k - 1]; from = k; }
+        const xs = row.map((x, k) => (k < from ? x + WRAP : x)), ys = mine.map((c) => w.cities[c].y);
         const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
         cam.x = (x0 + x1) / 2;
         cam.y = (y0 + y1) / 2;
         cam.s = Math.min(cw / (x1 - x0 + 700), ch / (y1 - y0 + 600));
         clampCam();
     };
-    const sx = (x: number): number => (x - cam.x) * cam.s + cw / 2;
+    /** Where something is on screen: the map repeats, so whichever copy is nearest the middle. */
+    const sx = (x: number): number => across(cam.x, x) * cam.s + cw / 2;
+    /** Calls `fn` for each copy of a line that's in view, with its two ends on screen. */
+    const eachCopy = (e: { a: number; b: number }, fn: (ax: number, ay: number, bx: number, by: number) => void): void => {
+        const a = w.cities[e.a], b = w.cities[e.b];
+        const x = sx(a.x), dx = across(a.x, b.x) * cam.s, ay = sy(a.y), by = sy(b.y);
+        if (Math.max(ay, by) < -20 || Math.min(ay, by) > ch + 20) return;
+        for (const k of [-1, 0, 1]) {
+            const ax = x + k * WRAP * cam.s, bx = ax + dx;
+            if (Math.max(ax, bx) >= -20 && Math.min(ax, bx) <= cw + 20) fn(ax, ay, bx, by);
+        }
+    };
     const sy = (y: number): number => (y - cam.y) * cam.s + ch / 2;
     const wx = (x: number): number => (x - cw / 2) / cam.s + cam.x;
     const wy = (y: number): number => (y - ch / 2) / cam.s + cam.y;
@@ -307,14 +330,12 @@ function start(shadow: ShadowRoot, data: WorldData): () => void {
     };
     const lineAt = (px: number, py: number): number => {
         let best = -1, bd = 9;
-        rw.edges.forEach((e, i) => {
-            const a = w.cities[e.a], b = w.cities[e.b];
-            const ax = sx(a.x), ay = sy(a.y), bx = sx(b.x), by = sy(b.y);
+        rw.edges.forEach((e, i) => eachCopy(e, (ax, ay, bx, by) => {
             const l2 = (bx - ax) ** 2 + (by - ay) ** 2;
             const t = Math.max(0, Math.min(1, ((px - ax) * (bx - ax) + (py - ay) * (by - ay)) / (l2 || 1)));
             const d = Math.hypot(px - (ax + (bx - ax) * t), py - (ay + (by - ay) * t));
             if (d < bd) { bd = d; best = i; }
-        });
+        }));
         return best;
     };
     const regionAtScreen = (px: number, py: number): number => regionAt(w, wx(px), wy(py));
@@ -424,13 +445,13 @@ function start(shadow: ShadowRoot, data: WorldData): () => void {
                 <ul class="ir-help">
                 <li><b>Lay track:</b> tap a city, then another (or drag from one to the other). Lines go straight, so they can only cross regions you've unlocked. Water needs a pricey bridge or tunnel.</li>
                 <li><b>Earn:</b> every pair of connected cities sends passengers, more between big cities and fast lines. Money comes in by the second.</li>
-                <li><b>Upgrade:</b> a line can only carry so much. Red lines are full: tap one to double it, electrify it, and later make it high-speed, then maglev.</li>
-                <li><b>Ferries:</b> join two cities by the sea. They cost far less than a long bridge and reach any island, but they are slow and carry few people. Build track between the same cities to replace one.</li>
+                <li><b>Upgrade:</b> a line can only carry so much. Red lines are full: tap one to double it, electrify it, and later make it high-speed, then maglev, then a vacuum train.</li>
+                <li><b>Ferries:</b> join two cities by the sea. They cost far less than a long bridge and reach any island, but they are slow and carry few people. Bigger and faster ones come later, up to the hydrofoil. Build track between the same cities to replace one.</li>
                 <li><b>Grow:</b> cities where everyone gets a seat grow, which brings more passengers, so keep upgrading.</li>
                 <li><b>Expand:</b> tap a pale region next to yours to unlock it, or an island across the sea. Each one costs more than the last. Crossing into a new country costs extra.</li>
                 <li><b>The world:</b> start anywhere. The borders are real ones; big countries are split into their states or provinces.</li>
                 <li>Your railway is saved for good and keeps earning a little while the game is closed (up to 8 hours).</li>
-                <li>Drag to move the map, pinch or scroll to zoom.</li>
+                <li>Drag to move the map, pinch or scroll to zoom. The world is round: keep going sideways and you come back to where you started, so Alaska is next door to Russia.</li>
                 </ul>`;
         }
     };
@@ -578,9 +599,9 @@ function start(shadow: ShadowRoot, data: WorldData): () => void {
         const same = cam.x === layerCam.x && cam.y === layerCam.y && cam.s === layerCam.s;
         const k = cam.s / layerCam.s;
         const dx = (cw / 2) * (1 - k) + (layerCam.x - cam.x) * cam.s, dy = (ch / 2) * (1 - k) + (layerCam.y - cam.y) * cam.s;
-        const far = k > 1.6 || k < 0.6 || Math.hypot(dx, dy) > Math.max(cw, ch) * 0.35;
+        const far = k > 1.6 || k < 0.6 || Math.hypot(dx, dy) > Math.max(cw, ch) * 0.12;
         ctx.setTransform(1, 0, 0, 1, 0, 0);
-        if (key !== mapKey || (!same && (now - camMovedAt > 140 || (far && now - paintedAt > 300)))) {
+        if (key !== mapKey || (!same && (now - camMovedAt > 140 || (far && now - paintedAt > 120)))) {
             mapKey = key;
             if (mapLayer.width !== canvas.width || mapLayer.height !== canvas.height) {
                 mapLayer.width = canvas.width;
@@ -595,16 +616,29 @@ function start(shadow: ShadowRoot, data: WorldData): () => void {
         if (same) { ctx.drawImage(mapLayer, 0, 0); return; }
         ctx.fillStyle = "#a8cbd3";
         ctx.fillRect(0, 0, canvas.width, canvas.height);
-        ctx.setTransform(k, 0, 0, k, dx * dpr, dy * dpr);
-        ctx.drawImage(mapLayer, 0, 0);
+        // Zoomed out, the same painting also fills in the part that has just come round.
+        for (const n of [-1, 1, 0]) {
+            const x = dx + n * WRAP * cam.s;
+            if (x > cw || x + cw * k < 0) continue;
+            ctx.setTransform(k, 0, 0, k, x * dpr, dy * dpr);
+            ctx.drawImage(mapLayer, 0, 0);
+        }
     };
     const paintMap = (ctx: CanvasRenderingContext2D): void => {
         const art = artFor(w, lod());
         // What's on screen, in map units, so off-screen outlines can be skipped
         const vx0 = wx(-20), vx1 = wx(cw + 20), vy0 = wy(-20), vy1 = wy(ch + 20);
-        const seen = (b: Box): boolean => b.x1 >= vx0 && b.x0 <= vx1 && b.y1 >= vy0 && b.y0 <= vy1;
-        const coast = art.coast.filter((t) => seen(t.box)).map((t) => t.path);
-        const strokeAll = (paths: Path2D[]): void => { for (const p of paths) ctx.stroke(p); };
+        // The copies of the world in view (two when you're looking across the edge of the map)
+        const copies: number[] = [];
+        for (let k = Math.ceil((vx0 - w.box.x1) / WRAP); k * WRAP + w.box.x0 <= vx1; k++) copies.push(k * WRAP);
+        const seen = (b: Box, off: number): boolean => b.x1 + off >= vx0 && b.x0 + off <= vx1 && b.y1 >= vy0 && b.y0 <= vy1;
+        const onMap = (off: number): void => ctx.setTransform(dpr * s, 0, 0, dpr * s, dpr * (ox + off * s), dpr * oy);
+        const strokeAll = (tiles: { box: Box; path: Path2D }[]): void => {
+            for (const off of copies) {
+                onMap(off);
+                for (const t of tiles) if (seen(t.box, off)) ctx.stroke(t.path);
+            }
+        };
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
         ctx.fillStyle = "#a8cbd3";
         ctx.fillRect(0, 0, cw, ch);
@@ -616,17 +650,16 @@ function start(shadow: ShadowRoot, data: WorldData): () => void {
         ctx.fillStyle = texture(ctx, "water", { tint: "#e8f8ff", scale: 1.6, dx: ox, dy: oy });
         ctx.fillRect(0, 0, cw, ch);
         ctx.restore();
-        ctx.setTransform(dpr * s, 0, 0, dpr * s, dpr * ox, dpr * oy);
         // Engraved ripple lines following the coast, as on an old chart
         ctx.lineJoin = "round";
         for (const k of [4, 2.5, 1]) {
             ctx.strokeStyle = `rgba(60, 100, 115, ${0.06 + (4 - k) * 0.03})`;
             ctx.lineWidth = (k * 7) / s;
-            strokeAll(coast);
+            strokeAll(art.coast);
             if (k === 1) break;
             ctx.strokeStyle = "rgba(200, 230, 235, 0.35)";
             ctx.lineWidth = (k * 7 - 3) / s;
-            strokeAll(coast);
+            strokeAll(art.coast);
         }
         // Land casts a soft shadow onto the sea
         ctx.save();
@@ -635,15 +668,19 @@ function start(shadow: ShadowRoot, data: WorldData): () => void {
         ctx.shadowOffsetX = 2 * dpr;
         ctx.shadowOffsetY = 3 * dpr;
         ctx.fillStyle = "#e4dcc6";
-        ctx.fill(art.land, "evenodd");
+        for (const off of copies) { onMap(off); ctx.fill(art.land, "evenodd"); }
         ctx.restore();
         ctx.save();
-        ctx.clip(art.land, "evenodd");
+        const land = new Path2D();
+        for (const off of copies) land.addPath(art.land, new DOMMatrix([s, 0, 0, s, ox + off * s, oy]));
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.clip(land, "evenodd");
         ctx.fillStyle = "#e4dcc6";
-        ctx.fill(art.land, "evenodd");
+        ctx.fill(land, "evenodd");
         const isStart = !started();
         for (const reg of w.regions) {
-            if (!seen(reg.box)) continue;
+            const where = copies.filter((off) => seen(reg.box, off));
+            if (!where.length) continue;
             const r = reg.i, path = art.regions[r];
             let fill = "";
             if (rw.open.has(r)) {
@@ -652,7 +689,7 @@ function start(shadow: ShadowRoot, data: WorldData): () => void {
             } else if (isStart) fill = `hsl(${hue(reg.country)} 30% ${80 + (r % 3) * 3}%)`;
             else if (rw.canUnlock(r)) fill = "#f1e8cf";
             if (pick?.kind === "region" && pick.r === r) fill = rw.open.has(r) ? `hsl(${hue(reg.country)} 60% 60%)` : "#fff4d0";
-            if (fill) { ctx.globalAlpha = 0.85; ctx.fillStyle = fill; ctx.fill(path, "evenodd"); ctx.globalAlpha = 1; }
+            if (fill) { ctx.globalAlpha = 0.85; ctx.fillStyle = fill; for (const off of where) { onMap(off); ctx.fill(path, "evenodd"); } ctx.globalAlpha = 1; }
         }
         // Parchment grain over all the land (drawn in screen space so it stays fine at any zoom)
         ctx.save();
@@ -668,16 +705,16 @@ function start(shadow: ShadowRoot, data: WorldData): () => void {
         ctx.lineJoin = "round";
         ctx.strokeStyle = "rgba(90, 64, 38, 0.35)";
         ctx.lineWidth = 0.9 / s;
-        strokeAll(art.borders.filter((t) => seen(t.box)).map((t) => t.path));
+        strokeAll(art.borders);
         ctx.strokeStyle = "rgba(90, 50, 30, 0.75)";
         ctx.lineWidth = 1.8 / s;
         ctx.setLineDash([5 / s, 3 / s]);
-        strokeAll(art.countries.filter((t) => seen(t.box)).map((t) => t.path));
+        strokeAll(art.countries);
         ctx.setLineDash([]);
         ctx.restore();
         ctx.strokeStyle = "#6f8f97";
         ctx.lineWidth = 1.1 / s;
-        strokeAll(coast);
+        strokeAll(art.coast);
         // Aged-paper vignette
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
         vignette(ctx, cw, ch, 0.28);
@@ -741,18 +778,16 @@ function start(shadow: ShadowRoot, data: WorldData): () => void {
         // Lines and trains, gathered into a few paths so a big railway still draws fast.
         const t = now / 1000;
         const halo = LINE_STYLE.map(() => new Path2D()), base = LINE_STYLE.map(() => new Path2D()), inner = LINE_STYLE.map(() => new Path2D());
-        const trains = [new Path2D(), new Path2D()], ships = new Path2D();
-        let picked = null as [number, number, number, number, number] | null;
+        const trains = [new Path2D(), new Path2D()], ships = new Path2D(), foils = new Path2D();
+        let picked: Path2D | null = null, pickedW = 0;
         const zoomedOut = s < 0.1;
-        rw.edges.forEach((e, i) => {
-            const a = w.cities[e.a], b = w.cities[e.b];
-            const ax = sx(a.x), ay = sy(a.y), bx = sx(b.x), by = sy(b.y);
-            if (Math.max(ax, bx) < -20 || Math.min(ax, bx) > cw + 20 || Math.max(ay, by) < -20 || Math.min(ay, by) > ch + 20) return;
+        const pickedPath = new Path2D();
+        rw.edges.forEach((e, i) => eachCopy(e, (ax, ay, bx, by) => {
             const lv = spec(e), st = styleOf(e), full = e.load / lv.cap;
             if (full > 1) { halo[st].moveTo(ax, ay); halo[st].lineTo(bx, by); }
             base[st].moveTo(ax, ay); base[st].lineTo(bx, by);
             inner[st].moveTo(ax, ay); inner[st].lineTo(bx, by);
-            if (pick?.kind === "line" && pick.e === i) picked = [ax, ay, bx, by, st];
+            if (pick?.kind === "line" && pick.e === i) { picked = pickedPath; pickedPath.moveTo(ax, ay); pickedPath.lineTo(bx, by); pickedW = LINE_STYLE[st].w + 8; }
             // Trains: more of them on busier lines, faster on better ones.
             const len = Math.hypot(bx - ax, by - ay);
             if (len < 14) return;
@@ -760,19 +795,19 @@ function start(shadow: ShadowRoot, data: WorldData): () => void {
             const speed = (lv.speed / 3600) * 60; // map km per real second, sped up
             const dx = (bx - ax) / len, dy = (by - ay) / len;
             const hl = zoomedOut ? 3 : 4.5, hw = zoomedOut ? 1.5 : 2;
-            const path = trains[e.lvl >= 3 ? 1 : 0];
+            const path = trains[e.lvl >= 3 ? 1 : 0], hulls = e.lvl >= HYDROFOIL ? foils : ships;
             for (let k = 0; k < n; k++) {
                 let u = ((t * speed) / e.km + k / n) % 1;
                 if (k % 2) u = 1 - u;
                 const x = ax + (bx - ax) * u, y = ay + (by - ay) * u;
                 if (e.ferry) { // a hull with a pointed bow, facing the way it sails
                     const f = k % 2 ? -1 : 1, fx = dx * f, fy = dy * f;
-                    ships.moveTo(x + fx * (hl + 3), y + fy * (hl + 3));
-                    ships.lineTo(x + fx * 1.5 - fy * (hw + 1), y + fy * 1.5 + fx * (hw + 1));
-                    ships.lineTo(x - fx * hl - fy * (hw + 1), y - fy * hl + fx * (hw + 1));
-                    ships.lineTo(x - fx * hl + fy * (hw + 1), y - fy * hl - fx * (hw + 1));
-                    ships.lineTo(x + fx * 1.5 + fy * (hw + 1), y + fy * 1.5 - fx * (hw + 1));
-                    ships.closePath();
+                    hulls.moveTo(x + fx * (hl + 3), y + fy * (hl + 3));
+                    hulls.lineTo(x + fx * 1.5 - fy * (hw + 1), y + fy * 1.5 + fx * (hw + 1));
+                    hulls.lineTo(x - fx * hl - fy * (hw + 1), y - fy * hl + fx * (hw + 1));
+                    hulls.lineTo(x - fx * hl + fy * (hw + 1), y - fy * hl - fx * (hw + 1));
+                    hulls.lineTo(x + fx * 1.5 + fy * (hw + 1), y + fy * 1.5 - fx * (hw + 1));
+                    hulls.closePath();
                     continue;
                 }
                 path.moveTo(x - dx * hl - dy * hw, y - dy * hl + dx * hw);
@@ -781,15 +816,14 @@ function start(shadow: ShadowRoot, data: WorldData): () => void {
                 path.lineTo(x - dx * hl + dy * hw, y - dy * hl - dx * hw);
                 path.closePath();
             }
-        });
+        }));
         ctx.lineCap = "round";
         ctx.strokeStyle = `rgba(235, 90, 40, ${0.35 + 0.25 * Math.sin(t * 4)})`;
         for (let l = 1; l < LINE_STYLE.length; l++) { ctx.lineWidth = LINE_STYLE[l].w + 7; ctx.stroke(halo[l]); }
         if (picked) {
-            const [ax, ay, bx, by, l] = picked;
             ctx.strokeStyle = "#f3b33d";
-            ctx.lineWidth = LINE_STYLE[l].w + 8;
-            ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(bx, by); ctx.stroke();
+            ctx.lineWidth = pickedW;
+            ctx.stroke(picked);
         }
         if (!zoomedOut) { // wooden sleepers under the better lines
             ctx.lineCap = "butt";
@@ -809,8 +843,8 @@ function start(shadow: ShadowRoot, data: WorldData): () => void {
         ctx.stroke(inner[FERRY]);
         ctx.setLineDash([]);
         ctx.strokeStyle = "#2a1d12";
-        for (let l = 1; l <= MAGLEV; l++) { ctx.lineWidth = LINE_STYLE[l].w + 2; ctx.stroke(base[l]); }
-        for (let l = 1; l <= MAGLEV; l++) {
+        for (let l = 1; l <= VACUUM; l++) { ctx.lineWidth = LINE_STYLE[l].w + 2; ctx.stroke(base[l]); }
+        for (let l = 1; l <= VACUUM; l++) {
             ctx.strokeStyle = l === 2 ? "#d9c9a8" : LINE_STYLE[l].c;
             ctx.lineWidth = l === 2 ? 1.2 : LINE_STYLE[l].w;
             if (l === 1) ctx.setLineDash([5, 3]);
@@ -821,6 +855,17 @@ function start(shadow: ShadowRoot, data: WorldData): () => void {
         ctx.strokeStyle = "#b9f3ff";
         ctx.lineWidth = 1.6;
         ctx.stroke(inner[MAGLEV]);
+        // Vacuum trains: a glass tube, shining, with a ring every so often
+        ctx.strokeStyle = "rgba(226, 255, 250, 0.85)";
+        ctx.lineWidth = 3;
+        ctx.stroke(inner[VACUUM]);
+        ctx.lineCap = "butt";
+        ctx.strokeStyle = "#0f4f4a";
+        ctx.lineWidth = LINE_STYLE[VACUUM].w;
+        ctx.setLineDash([1.6, 10]);
+        ctx.stroke(inner[VACUUM]);
+        ctx.setLineDash([]);
+        ctx.lineCap = "round";
         ctx.lineWidth = 1;
         ctx.strokeStyle = "#1a120b";
         ctx.fillStyle = "#fff3d6";
@@ -829,7 +874,9 @@ function start(shadow: ShadowRoot, data: WorldData): () => void {
         ctx.fill(trains[1]);
         ctx.fillStyle = "#e4572e";
         ctx.fill(ships);
-        if (!zoomedOut) { ctx.stroke(trains[0]); ctx.stroke(trains[1]); ctx.stroke(ships); }
+        ctx.fillStyle = "#ffd23f";
+        ctx.fill(foils);
+        if (!zoomedOut) { ctx.stroke(trains[0]); ctx.stroke(trains[1]); ctx.stroke(ships); ctx.stroke(foils); }
 
         // A line being dragged or about to be built.
         const preview = (a: number, x: number, y: number, ok: boolean): void => {
@@ -843,7 +890,7 @@ function start(shadow: ShadowRoot, data: WorldData): () => void {
             const b = cityAt(dragLine.x, dragLine.y);
             preview(dragLine.a, b >= 0 ? sx(w.cities[b].x) : dragLine.x, b >= 0 ? sy(w.cities[b].y) : dragLine.y, b >= 0 && (rw.check(dragLine.a, b).ok || rw.checkFerry(dragLine.a, b).ok));
         }
-        if (pick?.kind === "pair") preview(pick.a, sx(w.cities[pick.b].x), sy(w.cities[pick.b].y), pick.check.ok || pick.ferry.ok);
+        if (pick?.kind === "pair") preview(pick.a, sx(w.cities[pick.a].x) + across(w.cities[pick.a].x, w.cities[pick.b].x) * s, sy(w.cities[pick.b].y), pick.check.ok || pick.ferry.ok);
 
         // Cities: also gathered into a few paths.
         const faded = new Path2D(), rings = new Path2D(), dots = [new Path2D(), new Path2D(), new Path2D()];

@@ -179,3 +179,9 @@ body.game-open:not(.side-tiles) .app-card:not(.in-grid) {
     cursor: grabbing;
     opacity: 0.9;
 }
+
+/* The level builder uses the whole window: the card and the game tiles step aside. */
+body.level-hub-open .app-card,
+body.level-hub-open .related {
+    display: none;
+}

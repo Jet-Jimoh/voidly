@@ -4,6 +4,8 @@ import { shadeColor, softShadow, sphereGradient, texture } from "../../shared/re
 import { playSuccess, playFail, playPop } from "../../shared/sound";
 import { wireDifficultyButtons, type Difficulty } from "../../shared/difficulty";
 import { saveGame, loadGame, clearGame } from "../../shared/saved-game";
+import { takeOnlineRoom } from "../../shared/online";
+import { OnlineMatch } from "../../shared/online-match";
 
 // Gameplay always stays in this portrait coordinate space — goals fixed at
 // y=0 and y=CANVAS_H — regardless of display orientation. On wide screens
@@ -80,6 +82,11 @@ const FORMATIONS: FormationSlot[][] = [
 
 type Owner = 1 | 2;
 type Mode = "1p" | "2p";
+
+// Online with a friend (played as the 2-player game): a launch, and the pitch after it.
+interface OnlineShot { i: number; vx: number; vy: number }
+interface OnlinePitch { p: number[][]; b: [number, number]; t: Owner; s: [number, number] }
+
 type Phase = "aiming" | "dragging" | "simulating" | "bot-thinking" | "gameover";
 
 interface Body {
@@ -213,6 +220,8 @@ export function mount(shadow: ShadowRoot): () => void {
             showPopup("Ready?", "Start");
         }
     );
+    let match: OnlineMatch<OnlineShot, OnlinePitch> | null = null;
+    let luck: () => number = Math.random; // which formation comes next
     let pieces: Piece[] = makePieces();
     const ball: Body = { x: CANVAS_W / 2, y: CANVAS_H / 2, vx: 0, vy: 0, r: BALL_R };
     let currentPlayer: Owner = 1;
@@ -260,7 +269,7 @@ export function mount(shadow: ShadowRoot): () => void {
         const centerX = CANVAS_W / 2;
         const result: Piece[] = [];
 
-        const formation = FORMATIONS[Math.floor(Math.random() * FORMATIONS.length)];
+        const formation = FORMATIONS[Math.floor(luck() * FORMATIONS.length)];
         for (const { fromOwnGoal, dx } of formation) {
             const x = centerX + dx;
             result.push({ x, y: CANVAS_H - fromOwnGoal, vx: 0, vy: 0, r: PIECE_R, owner: 1 });
@@ -295,7 +304,8 @@ export function mount(shadow: ShadowRoot): () => void {
 
     function updateTurnIndicator(): void {
         if (phase === "gameover") return;
-        turnEl.textContent = mode === "1p"
+        match?.status(currentPlayer - 1);
+        turnEl.textContent = match ? (match.you === currentPlayer - 1 ? "Your turn" : `${match.other}'s turn`) : mode === "1p"
             ? (currentPlayer === 1 ? "Your turn" : "Bot's turn")
             : `Player ${currentPlayer}'s turn`;
         turnEl.style.color = currentPlayer === 1 ? "var(--accent-blue-light)" : "var(--accent-purple-light)";
@@ -391,8 +401,12 @@ export function mount(shadow: ShadowRoot): () => void {
     }
 
     function endGame(winner: Owner): void {
-        clearGame(SAVE_ID);
         phase = "gameover";
+        if (match) {
+            if (match.settled(pitchNow(), currentPlayer - 1, true)) showOnlineEnd();
+            return;
+        }
+        clearGame(SAVE_ID);
         if (winner === 1) tally.p1++;
         else tally.p2++;
         saveTally();
@@ -431,6 +445,10 @@ export function mount(shadow: ShadowRoot): () => void {
     const SAVE_ID = "shuffle-soccer";
     interface Saved { mode: Mode; difficulty: Difficulty; pieces: Piece[]; ball: { x: number; y: number }; currentPlayer: Owner; score: { p1: number; p2: number } }
     function persist(): void {
+        if (match) {
+            match.settled(pitchNow(), currentPlayer - 1);
+            return;
+        }
         saveGame<Saved>(SAVE_ID, { mode, difficulty, pieces, ball: { x: ball.x, y: ball.y }, currentPlayer, score });
     }
 
@@ -439,7 +457,7 @@ export function mount(shadow: ShadowRoot): () => void {
         if (scorer === 1) score.p1++;
         else score.p2++;
 
-        const label = mode === "1p" ? (scorer === 1 ? "You" : "Bot") : `Player ${scorer}`;
+        const label = match ? match.nameOf(scorer - 1) : mode === "1p" ? (scorer === 1 ? "You" : "Bot") : `Player ${scorer}`;
         messageEl.textContent = `⚽ Goal! ${label} scored!`;
         messageEl.style.color = "var(--success)";
         playPop();
@@ -455,6 +473,70 @@ export function mount(shadow: ShadowRoot): () => void {
         }
 
         switchTurn();
+    }
+
+    // --- Online with a friend ---
+
+    const pitchNow = (): OnlinePitch => ({ p: pieces.map((p) => [Math.round(p.x * 100) / 100, Math.round(p.y * 100) / 100, p.owner]), b: [Math.round(ball.x * 100) / 100, Math.round(ball.y * 100) / 100], t: currentPlayer, s: [score.p1, score.p2] });
+
+    function showOnlineEnd(): void {
+        const winner = score.p1 > score.p2 ? 0 : 1;
+        showPopup(`${match!.wins(winner)} ${score.p1}-${score.p2}`, "Rematch");
+        quitBtn.classList.add("hidden");
+        if (winner === match!.you) playSuccess();
+        else playFail();
+    }
+
+    function startOnline(id: string): void {
+        setMode("2p");
+        const quiet = (): void => { hidePopup(); quitBtn.classList.add("hidden"); };
+        match = new OnlineMatch<OnlineShot, OnlinePitch>(shadow, id, "shuffle-soccer", {
+            start: (rand) => {
+                luck = rand;
+                newRound();
+                quiet();
+                modeHintEl.textContent = match!.you === 0 ? "You're blue: drag a piece back and release to shoot. First to 3 wins" : "You're purple: drag a piece back and release to shoot. First to 3 wins";
+                tallyEl.textContent = "";
+            },
+            shot: ({ i, vx, vy }) => {
+                const piece = pieces[i];
+                if (piece) launchPiece(piece, vx, vy);
+            },
+            state: (pitch, over) => {
+                if (rafId !== null) { cancelAnimationFrame(rafId); rafId = null; }
+                pieces = pitch.p.map(([x, y, owner]) => ({ x, y, vx: 0, vy: 0, r: PIECE_R, owner: owner as Owner }));
+                resetBall();
+                [ball.x, ball.y] = pitch.b;
+                score = { p1: pitch.s[0], p2: pitch.s[1] };
+                currentPlayer = pitch.t;
+                renderScore();
+                phase = over ? "gameover" : "aiming";
+                if (over) showOnlineEnd();
+                else quiet();
+                updateTurnIndicator();
+                render();
+            },
+            changed: updateTurnIndicator,
+            stopped: (text) => {
+                phase = "gameover";
+                if (rafId !== null) { cancelAnimationFrame(rafId); rafId = null; }
+                turnEl.textContent = "";
+                showPopup(text, "Rematch");
+            },
+            left: () => {
+                match = null;
+                luck = Math.random;
+                setMode("2p");
+            },
+        }, [mode1pBtn.parentElement!, difficultyRowEl]);
+    }
+
+    function launchPiece(piece: Piece, vx: number, vy: number): void {
+        piece.vx = vx;
+        piece.vy = vy;
+        phase = "simulating";
+        if (rafId !== null) cancelAnimationFrame(rafId);
+        simulationTick();
     }
 
     function finishTurn(): void {
@@ -613,7 +695,7 @@ export function mount(shadow: ShadowRoot): () => void {
     // A plastic playing piece from above: a shaded rim, a groove, a domed top
     // in the team colour, a white badge and a glossy highlight.
     function drawPiece(p: Piece, renderX: number, renderY: number): void {
-        const isActive = (phase === "aiming" || phase === "dragging") && p.owner === currentPlayer;
+        const isActive = (phase === "aiming" || phase === "dragging") && p.owner === currentPlayer && (!match || match.yours(currentPlayer - 1));
         const base = TEAM[p.owner];
         const lifted = draggingPiece === p;
         const r = p.r;
@@ -730,6 +812,7 @@ export function mount(shadow: ShadowRoot): () => void {
     function handlePointerDown(event: PointerEvent): void {
         if (phase !== "aiming") return;
         if (mode === "1p" && currentPlayer === 2) return;
+        if (match && !match.yours(currentPlayer - 1)) return;
 
         const pos = pointerToLogical(event);
         const candidate = pieces.find(
@@ -782,12 +865,9 @@ export function mount(shadow: ShadowRoot): () => void {
         }
 
         const power = Math.min(pullDist, MAX_PULL) / MAX_PULL;
-        piece.vx = (-pullX / pullDist) * power * MAX_LAUNCH_SPEED;
-        piece.vy = (-pullY / pullDist) * power * MAX_LAUNCH_SPEED;
-
-        phase = "simulating";
-        if (rafId !== null) cancelAnimationFrame(rafId);
-        simulationTick();
+        const vx = (-pullX / pullDist) * power * MAX_LAUNCH_SPEED, vy = (-pullY / pullDist) * power * MAX_LAUNCH_SPEED;
+        match?.shoot({ i: pieces.indexOf(piece), vx, vy });
+        launchPiece(piece, vx, vy);
     }
 
     function newRound(): void {
@@ -844,7 +924,7 @@ export function mount(shadow: ShadowRoot): () => void {
     canvas.addEventListener("pointermove", handlePointerMove);
     canvas.addEventListener("pointerup", handlePointerUp);
     canvas.addEventListener("pointercancel", handlePointerUp);
-    actionBtn.addEventListener("click", beginRun);
+    actionBtn.addEventListener("click", () => (match ? void match.rematch() : beginRun()));
     quitBtn.addEventListener("click", quit);
     mode1pBtn.addEventListener("click", () => setMode("1p"));
     mode2pBtn.addEventListener("click", () => setMode("2p"));
@@ -855,8 +935,10 @@ export function mount(shadow: ShadowRoot): () => void {
     renderTally();
     updateTurnIndicator();
     render();
-    const saved = loadGame<Saved>(SAVE_ID);
-    if (saved && saved.pieces?.length) {
+    const room = takeOnlineRoom("shuffle-soccer");
+    const saved = room ? null : loadGame<Saved>(SAVE_ID);
+    if (room) startOnline(room);
+    else if (saved && saved.pieces?.length) {
         setMode(saved.mode);
         difficulty = saved.difficulty;
         highlightDifficulty(difficulty);
@@ -876,6 +958,7 @@ export function mount(shadow: ShadowRoot): () => void {
     }
 
     return () => {
+        match?.quit();
         if (botTimer) clearTimeout(botTimer);
         if (rafId !== null) cancelAnimationFrame(rafId);
         canvas.removeEventListener("pointerdown", handlePointerDown);

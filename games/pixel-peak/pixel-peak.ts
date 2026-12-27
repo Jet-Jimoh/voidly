@@ -12,6 +12,9 @@ import { autoSave } from "../../shared/auto-save";
 import { loadGame } from "../../shared/saved-game";
 import { createPause } from "../../shared/pause";
 import { markComplete } from "../../src/completion";
+import { createLevelHub, linkedLevel } from "../../components/level-hub/level-hub";
+import type { PeakLevel } from "../../model/level.model";
+import { blankPeak, editPeak, peakThumb } from "./builder";
 
 // Tile platformer: run and jump a little cube hero to the exit portal.
 // Spikes and pits restart the level, walkers can be stomped from above,
@@ -1224,228 +1227,35 @@ export function worldOf(i: number): number {
 }
 const gemCount = (mask: number | undefined): number => ((mask ?? 0) & 1) + (((mask ?? 0) >> 1) & 1) + (((mask ?? 0) >> 2) & 1);
 
-const TEMPLATE = `
-<div class="page-shell">
-    <h1>Pixel Peak</h1>
-    <p id="hint">←/→ or A/D to run · Space / ↑ / W to jump (hold for higher) · stomp walkers, dodge spikes, reach the portal · find the 3 hidden gems in every level.</p>
-    <p id="levelLine">Level 1</p>
-    <div class="canvas-wrap">
-        <canvas id="gameCanvas" width="${CANVAS_W}" height="${CANVAS_H}"></canvas>
-        <div class="game-popup" id="popup">
-            <div class="game-popup-card">
-                <p id="popupMessage">Ready?</p>
-                <p id="popupSub" class="high-score"></p>
-                <button id="actionBtn" class="btn-danger">Start</button>
-                <p class="levels-label">Levels</p>
-                <div class="level-grid" id="levelGrid"></div>
-            </div>
-        </div>
-    </div>
-</div>
-`;
+/** The hero: a squishy cube with eyes (stretches when jumping, squashes on landing). */
+function drawHero(ctx: CanvasRenderingContext2D, hero: Hero): void {
+    const stretch = hero.grounded ? 1 : Math.max(0.85, Math.min(1.15, 1 - hero.vy * 0.015));
+    const hw = HERO_W / stretch, hh = HERO_H * stretch;
+    const hx = hero.x + (HERO_W - hw) / 2, hy = hero.y + (HERO_H - hh);
+    bubblyRect(ctx, hx, hy, hw, hh, { fill: diagonalGradient(ctx, hx, hy, hw, hh, "#a5f3fc", CANVAS_COLORS.blue), radius: 7, lineWidth: 2.5 });
+    ctx.fillStyle = "#f2f0fb";
+    const ey = hy + hh * 0.3;
+    const exo = hero.facing > 0 ? hw * 0.55 : hw * 0.15;
+    ctx.fillRect(hx + exo, ey, 4, 6);
+    ctx.fillRect(hx + exo + 6, ey, 4, 6);
+    ctx.fillStyle = "#0a0817";
+    ctx.fillRect(hx + exo + (hero.facing > 0 ? 2 : 0), ey + 2, 2, 3);
+    ctx.fillRect(hx + exo + 6 + (hero.facing > 0 ? 2 : 0), ey + 2, 2, 3);
+}
 
-export function mount(shadow: ShadowRoot): () => void {
-    shadow.innerHTML += TEMPLATE;
+export interface View {
+    /** Width shown; the height is always 450. */
+    w: number;
+    world: World;
+    hero: Hero | null;
+    camera: { x: number; y: number };
+    frames: number;
+    /** Which world's colours to use (0-based). */
+    theme: number;
+}
 
-    const canvas = $<HTMLCanvasElement>(shadow, "#gameCanvas");
-    const { ctx, destroy: destroyCanvas } = setupResponsiveCanvas(canvas, CANVAS_W, CANVAS_H, () => render(), { min: 0.72, max: 2.4, keep: "h", onShape: (w) => { CANVAS_W = w; } });
-    const pause = createPause(shadow, $<HTMLDivElement>(shadow, ".canvas-wrap"), {
-        isActive: () => running,
-        levels: {
-            count: () => LEVELS.length,
-            current: () => levelIndex,
-            open: (i) => i <= progress.unlocked,
-            mark: (i) => "◆".repeat(gemCount(progress.gems?.[i])),
-            pick: (i) => { stop(); levelIndex = i; deaths = 0; nextAction = "start"; buildLevelGrid(); start(); },
-            grid: () => { buildLevelGrid(); return levelGridEl; },
-        },
-    });
-    const levelLineEl = $<HTMLParagraphElement>(shadow, "#levelLine");
-    const popupEl = $<HTMLDivElement>(shadow, "#popup");
-    const popupMessageEl = $<HTMLParagraphElement>(shadow, "#popupMessage");
-    const popupSubEl = $<HTMLParagraphElement>(shadow, "#popupSub");
-    const actionBtn = $<HTMLButtonElement>(shadow, "#actionBtn");
-    const levelGridEl = $<HTMLDivElement>(shadow, "#levelGrid");
-
-    let progress = loadProgress();
-    let levelIndex = Math.min(progress.unlocked, LEVELS.length - 1);
-    let world = parseLevel(LEVELS[levelIndex].map);
-    let hero = createHero(world);
-    const input: Input = { left: false, right: false, jump: false, jumpPressed: false };
-    let running = false;
-    let rafId: number | null = null;
-    let lastTime = 0;
-    let accumulator = 0;
-    let frames = 0;
-    let deaths = 0;
-    let nextAction: "start" | "retry" | "next" = "start";
-    const camera = { x: 0, y: 0 };
-
-    function loadProgress(): Progress {
-        try {
-            const raw = localStorage.getItem(PROGRESS_KEY);
-            if (raw) {
-                const p = JSON.parse(raw) as Progress;
-                const loaded = { unlocked: p.unlocked ?? 0, coins: Array.isArray(p.coins) ? p.coins : [], gems: Array.isArray(p.gems) ? p.gems : [] };
-                // New levels were added after the old last one: if you'd already
-                // cleared your furthest level, open the next.
-                if (loaded.coins[loaded.unlocked] !== undefined && loaded.coins[loaded.unlocked] !== null && loaded.unlocked < LEVELS.length - 1) loaded.unlocked++;
-                return loaded;
-            }
-        } catch {
-            // fall through
-        }
-        return { unlocked: 0, coins: [], gems: [] };
-    }
-
-    function saveProgress(): void {
-        try {
-            localStorage.setItem(PROGRESS_KEY, JSON.stringify(progress));
-        } catch {
-            // ignore
-        }
-    }
-
-    function buildLevelGrid(): void {
-        levelGridEl.innerHTML = "";
-        LEVELS.forEach((lv, i) => {
-            const wi = WORLD_START.indexOf(i);
-            if (wi >= 0) {
-                const head = document.createElement("div");
-                head.className = "world-head";
-                const lastOfWorld = (WORLD_START[wi + 1] ?? LEVELS.length) - 1;
-                const gems = Array.from({ length: lastOfWorld - i + 1 }, (_, k) => gemCount(progress.gems?.[i + k])).reduce((a, b) => a + b, 0);
-                const locked = i > progress.unlocked;
-                head.textContent = `World ${wi + 1} · ${WORLD_NAMES[wi]}${locked ? " 🔒 finish the world before" : ` · ◆ ${gems}/${(lastOfWorld - i + 1) * 3} gems`}`;
-                levelGridEl.appendChild(head);
-            }
-            const btn = document.createElement("button");
-            btn.className = "level-btn";
-            const total = parseLevel(lv.map).coins.length;
-            const got = progress.coins[i];
-            const g = gemCount(progress.gems?.[i]);
-            const n = i - WORLD_START[worldOf(i)] + 1;
-            btn.textContent = `${n}. ${lv.name}${got !== undefined ? ` · ${got}/${total} coins · ${"◆".repeat(g)}${"◇".repeat(3 - g)}` : ""}`;
-            btn.disabled = i > progress.unlocked;
-            btn.classList.toggle("active", i === levelIndex);
-            btn.addEventListener("click", () => selectLevel(i));
-            levelGridEl.appendChild(btn);
-        });
-    }
-
-    function selectLevel(i: number): void {
-        stop();
-        levelIndex = i;
-        resetLevel();
-        nextAction = "start";
-        deaths = 0;
-        const g = gemCount(progress.gems?.[i]);
-        showPopup(`World ${worldOf(i) + 1} · Level ${i - WORLD_START[worldOf(i)] + 1}: ${LEVELS[i].name}`, `Gems found: ${"◆".repeat(g)}${"◇".repeat(3 - g)}`, "Start");
-        buildLevelGrid();
-    }
-
-    function resetLevel(): void {
-        world = parseLevel(LEVELS[levelIndex].map);
-        hero = createHero(world);
-        frames = 0;
-        camera.x = Math.max(0, hero.x - 250);
-        camera.y = Math.max(0, world.rows * TILE - CANVAS_H);
-        levelLineEl.textContent = `World ${worldOf(levelIndex) + 1} · Level ${levelIndex - WORLD_START[worldOf(levelIndex)] + 1}: ${LEVELS[levelIndex].name}`;
-        render();
-    }
-
-    function showPopup(message: string, sub: string, label: string): void {
-        popupMessageEl.textContent = message;
-        popupSubEl.textContent = sub;
-        actionBtn.textContent = label;
-        popupEl.classList.remove("hidden");
-    }
-
-    function start(): void {
-        if (nextAction === "next") {
-            levelIndex = Math.min(levelIndex + 1, LEVELS.length - 1);
-            deaths = 0;
-            buildLevelGrid();
-        }
-        resetLevel();
-        popupEl.classList.add("hidden");
-        running = true;
-        lastTime = 0;
-        accumulator = 0;
-        if (rafId !== null) cancelAnimationFrame(rafId);
-        rafId = requestAnimationFrame(frame);
-    }
-
-    function stop(): void {
-        running = false;
-        if (rafId !== null) cancelAnimationFrame(rafId);
-        rafId = null;
-    }
-
-    function step(): void {
-        frames++;
-        const wasAir = !hero.grounded;
-        const vyBefore = hero.vy;
-        const status = stepHero(hero, world, input);
-        input.jumpPressed = false;
-        if (hero.vy < -JUMP_V + 1 && vyBefore >= 0) playPop();
-        if (wasAir && hero.grounded && vyBefore > 6) playPop();
-        if (status === "dead") {
-            stop();
-            deaths++;
-            playFail();
-            // Straight back to the start of the level.
-            nextAction = "retry";
-            window.setTimeout(() => { if (!running && popupEl.classList.contains("hidden")) start(); }, 450);
-        } else if (status === "won") {
-            stop();
-            playSuccess();
-            const got = world.coins.filter((c) => c.taken).length;
-            progress.coins[levelIndex] = Math.max(progress.coins[levelIndex] ?? 0, got);
-            let mask = 0;
-            world.gems.forEach((gm, k) => { if (gm.taken) mask |= 1 << k; });
-            progress.gems = progress.gems ?? [];
-            progress.gems[levelIndex] = (progress.gems[levelIndex] ?? 0) | mask;
-            if (levelIndex === progress.unlocked && progress.unlocked < LEVELS.length - 1) progress.unlocked++;
-            saveProgress();
-            buildLevelGrid();
-            const last = levelIndex === LEVELS.length - 1;
-            const worldDone = WORLD_START.includes(levelIndex + 1);
-            nextAction = last ? "retry" : "next";
-            if (last) markComplete();
-            const gotGems = world.gems.filter((gm) => gm.taken).length;
-            const title = last ? `You conquered ${WORLD_NAMES[WORLD_NAMES.length - 1]}!` : worldDone ? `World ${worldOf(levelIndex) + 1} complete! On to ${WORLD_NAMES[worldOf(levelIndex) + 1]}` : "Level complete!";
-            showPopup(title, `${(frames / 60).toFixed(1)}s · ${got}/${world.coins.length} coins · ${"◆".repeat(gotGems)}${"◇".repeat(world.gems.length - gotGems)} gems${gotGems < world.gems.length ? " (some still hidden!)" : ""}`, last ? "Play Again" : "Next Level");
-        }
-    }
-
-    function frame(time: number): void {
-        if (!running) return;
-        if (pause.paused) {
-            lastTime = 0;
-            rafId = requestAnimationFrame(frame);
-            return;
-        }
-        if (lastTime === 0) lastTime = time;
-        accumulator += Math.min(time - lastTime, 100);
-        lastTime = time;
-        let n = 0;
-        while (accumulator >= STEP_MS && n < 5 && running) {
-            step();
-            accumulator -= STEP_MS;
-            n++;
-        }
-        const worldW = world.cols * TILE, worldH = world.rows * TILE;
-        const tx = Math.max(0, Math.min(worldW - CANVAS_W, hero.x - CANVAS_W * 0.35));
-        const ty = Math.max(0, Math.min(Math.max(0, worldH - CANVAS_H), hero.y - CANVAS_H * 0.5));
-        camera.x += (tx - camera.x) * 0.15;
-        camera.y += (ty - camera.y) * 0.1;
-        render();
-        if (running) rafId = requestAnimationFrame(frame);
-    }
-
-    // --- Rendering --------------------------------------------------------
-
+/** Draws levels: the sky, everything in the level, and the hero. Used by the game and the level builder. */
+export function makePainter(ctx: CanvasRenderingContext2D): (view: View) => void {
     const snow = Array.from({ length: 70 }, () => ({ x: Math.random() * CANVAS_W, y: Math.random() * CANVAS_H, s: 0.4 + Math.random() * 1.2, r: 1 + Math.random() * 2 }));
 
     // Letter Land: every letter (each separate clump of blocks above the
@@ -1453,7 +1263,7 @@ export function mount(shadow: ShadowRoot): () => void {
     const TOY = [["#fca5a5", "#ef4444", "#991b1b"], ["#fde047", "#eab308", "#854d0e"], ["#86efac", "#22c55e", "#166534"], ["#93c5fd", "#3b82f6", "#1e3a8a"], ["#d8b4fe", "#a855f7", "#581c87"], ["#f9a8d4", "#ec4899", "#831843"], ["#fdba74", "#f97316", "#7c2d12"], ["#5eead4", "#14b8a6", "#134e4a"]];
     let toyFor: World | null = null;
     let toyMap: (string[] | null)[][] = [];
-    function letterColors(): (string[] | null)[][] {
+    function letterColors(world: World): (string[] | null)[][] {
         if (toyFor === world) return toyMap;
         toyFor = world;
         const ground = world.rows - 2;
@@ -1476,8 +1286,8 @@ export function mount(shadow: ShadowRoot): () => void {
         return toyMap;
     }
 
-    function render(): void {
-        const frost = worldOf(levelIndex) === 1, ember = worldOf(levelIndex) === 2, letters = worldOf(levelIndex) === 3, clouds = worldOf(levelIndex) === 4;
+    return ({ w: CANVAS_W, world, hero, camera, frames, theme }) => {
+        const frost = theme === 1, ember = theme === 2, letters = theme === 3, clouds = theme === 4;
         const sky = ctx.createLinearGradient(0, 0, 0, CANVAS_H);
         sky.addColorStop(0, frost ? "#0b1a3a" : ember ? "#1c0806" : letters ? "#0e1b3d" : clouds ? "#2f55c4" : "#0c0a28");
         sky.addColorStop(1, frost ? "#4f7fb8" : ember ? "#9a3412" : letters ? "#2a8a9a" : clouds ? "#e9a3c9" : "#3a2b78");
@@ -1564,7 +1374,7 @@ export function mount(shadow: ShadowRoot): () => void {
         ctx.save();
         ctx.translate(-Math.round(camera.x), -Math.round(camera.y));
         const c0 = Math.max(0, Math.floor(camera.x / TILE)), c1 = Math.min(world.cols - 1, Math.ceil((camera.x + CANVAS_W) / TILE));
-        const blockColor = letters ? letterColors() : null;
+        const blockColor = letters ? letterColors(world) : null;
         for (let r = 0; r < world.rows; r++) {
             for (let c = c0; c <= c1; c++) {
                 const t = world.tiles[r][c];
@@ -1708,21 +1518,252 @@ export function mount(shadow: ShadowRoot): () => void {
             ctx.fillRect(w.x + eye + 4, w.y + 6, 3, 4);
         }
 
-        // Hero: a squishy cube with eyes (stretches when jumping, squashes on landing)
-        const stretch = hero.grounded ? 1 : Math.max(0.85, Math.min(1.15, 1 - hero.vy * 0.015));
-        const hw = HERO_W / stretch, hh = HERO_H * stretch;
-        const hx = hero.x + (HERO_W - hw) / 2, hy = hero.y + (HERO_H - hh);
-        bubblyRect(ctx, hx, hy, hw, hh, { fill: diagonalGradient(ctx, hx, hy, hw, hh, "#a5f3fc", CANVAS_COLORS.blue), radius: 7, lineWidth: 2.5 });
-        ctx.fillStyle = "#f2f0fb";
-        const ey = hy + hh * 0.3;
-        const exo = hero.facing > 0 ? hw * 0.55 : hw * 0.15;
-        ctx.fillRect(hx + exo, ey, 4, 6);
-        ctx.fillRect(hx + exo + 6, ey, 4, 6);
-        ctx.fillStyle = "#0a0817";
-        ctx.fillRect(hx + exo + (hero.facing > 0 ? 2 : 0), ey + 2, 2, 3);
-        ctx.fillRect(hx + exo + 6 + (hero.facing > 0 ? 2 : 0), ey + 2, 2, 3);
+        if (hero) drawHero(ctx, hero);
         ctx.restore();
+    };
+}
 
+const TEMPLATE = `
+<div class="page-shell">
+    <h1>Pixel Peak</h1>
+    <p id="hint">←/→ or A/D to run · Space / ↑ / W to jump (hold for higher) · stomp walkers, dodge spikes, reach the portal · find the 3 hidden gems in every level.</p>
+    <p id="levelLine">Level 1</p>
+    <div class="canvas-wrap">
+        <canvas id="gameCanvas" width="${CANVAS_W}" height="${CANVAS_H}"></canvas>
+        <div class="game-popup" id="popup">
+            <div class="game-popup-card">
+                <p id="popupMessage">Ready?</p>
+                <p id="popupSub" class="high-score"></p>
+                <button id="actionBtn" class="btn-danger">Start</button>
+                <button id="hubBtn" class="btn-secondary">🛠️ Level builder</button>
+                <p class="levels-label">Levels</p>
+                <div class="level-grid" id="levelGrid"></div>
+            </div>
+        </div>
+    </div>
+</div>
+`;
+
+export function mount(shadow: ShadowRoot): () => void {
+    shadow.innerHTML += TEMPLATE;
+
+    const canvas = $<HTMLCanvasElement>(shadow, "#gameCanvas");
+    const { ctx, destroy: destroyCanvas } = setupResponsiveCanvas(canvas, CANVAS_W, CANVAS_H, () => render(), { min: 0.72, max: 2.4, keep: "h", onShape: (w) => { CANVAS_W = w; } });
+    const pause = createPause(shadow, $<HTMLDivElement>(shadow, ".canvas-wrap"), {
+        isActive: () => running,
+        levels: {
+            count: () => LEVELS.length,
+            current: () => (custom ? -1 : levelIndex),
+            open: (i) => i <= progress.unlocked,
+            mark: (i) => "◆".repeat(gemCount(progress.gems?.[i])),
+            pick: (i) => { stop(); custom = null; levelIndex = i; deaths = 0; nextAction = "start"; buildLevelGrid(); start(); },
+            grid: () => { buildLevelGrid(); return levelGridEl; },
+        },
+        menu: { label: "🛠️ Level builder", open: () => openHub() },
+    });
+    const levelLineEl = $<HTMLParagraphElement>(shadow, "#levelLine");
+    const popupEl = $<HTMLDivElement>(shadow, "#popup");
+    const popupMessageEl = $<HTMLParagraphElement>(shadow, "#popupMessage");
+    const popupSubEl = $<HTMLParagraphElement>(shadow, "#popupSub");
+    const actionBtn = $<HTMLButtonElement>(shadow, "#actionBtn");
+    const levelGridEl = $<HTMLDivElement>(shadow, "#levelGrid");
+    const hubBtn = $<HTMLButtonElement>(shadow, "#hubBtn");
+
+    let progress = loadProgress();
+    let levelIndex = Math.min(progress.unlocked, LEVELS.length - 1);
+    let world = parseLevel(LEVELS[levelIndex].map);
+    let hero = createHero(world);
+    const input: Input = { left: false, right: false, jump: false, jumpPressed: false };
+    let running = false;
+    let rafId: number | null = null;
+    let lastTime = 0;
+    let accumulator = 0;
+    let frames = 0;
+    let deaths = 0;
+    let nextAction: "start" | "retry" | "next" = "start";
+    const camera = { x: 0, y: 0 };
+    /** The player-made level being played, instead of one of the game's own. */
+    let custom: { name: string; data: PeakLevel; by: string } | null = null;
+
+    function loadProgress(): Progress {
+        try {
+            const raw = localStorage.getItem(PROGRESS_KEY);
+            if (raw) {
+                const p = JSON.parse(raw) as Progress;
+                const loaded = { unlocked: p.unlocked ?? 0, coins: Array.isArray(p.coins) ? p.coins : [], gems: Array.isArray(p.gems) ? p.gems : [] };
+                // New levels were added after the old last one: if you'd already
+                // cleared your furthest level, open the next.
+                if (loaded.coins[loaded.unlocked] !== undefined && loaded.coins[loaded.unlocked] !== null && loaded.unlocked < LEVELS.length - 1) loaded.unlocked++;
+                return loaded;
+            }
+        } catch {
+            // fall through
+        }
+        return { unlocked: 0, coins: [], gems: [] };
+    }
+
+    function saveProgress(): void {
+        try {
+            localStorage.setItem(PROGRESS_KEY, JSON.stringify(progress));
+        } catch {
+            // ignore
+        }
+    }
+
+    function buildLevelGrid(): void {
+        levelGridEl.innerHTML = "";
+        LEVELS.forEach((lv, i) => {
+            const wi = WORLD_START.indexOf(i);
+            if (wi >= 0) {
+                const head = document.createElement("div");
+                head.className = "world-head";
+                const lastOfWorld = (WORLD_START[wi + 1] ?? LEVELS.length) - 1;
+                const gems = Array.from({ length: lastOfWorld - i + 1 }, (_, k) => gemCount(progress.gems?.[i + k])).reduce((a, b) => a + b, 0);
+                const locked = i > progress.unlocked;
+                head.textContent = `World ${wi + 1} · ${WORLD_NAMES[wi]}${locked ? " 🔒 finish the world before" : ` · ◆ ${gems}/${(lastOfWorld - i + 1) * 3} gems`}`;
+                levelGridEl.appendChild(head);
+            }
+            const btn = document.createElement("button");
+            btn.className = "level-btn";
+            const total = parseLevel(lv.map).coins.length;
+            const got = progress.coins[i];
+            const g = gemCount(progress.gems?.[i]);
+            const n = i - WORLD_START[worldOf(i)] + 1;
+            btn.textContent = `${n}. ${lv.name}${got !== undefined ? ` · ${got}/${total} coins · ${"◆".repeat(g)}${"◇".repeat(3 - g)}` : ""}`;
+            btn.disabled = i > progress.unlocked;
+            btn.classList.toggle("active", i === levelIndex);
+            btn.addEventListener("click", () => selectLevel(i));
+            levelGridEl.appendChild(btn);
+        });
+    }
+
+    function selectLevel(i: number): void {
+        stop();
+        custom = null;
+        levelIndex = i;
+        resetLevel();
+        nextAction = "start";
+        deaths = 0;
+        const g = gemCount(progress.gems?.[i]);
+        showPopup(`World ${worldOf(i) + 1} · Level ${i - WORLD_START[worldOf(i)] + 1}: ${LEVELS[i].name}`, `Gems found: ${"◆".repeat(g)}${"◇".repeat(3 - g)}`, "Start");
+        buildLevelGrid();
+    }
+
+    function resetLevel(): void {
+        world = parseLevel(custom ? custom.data.map : LEVELS[levelIndex].map);
+        hero = createHero(world);
+        frames = 0;
+        camera.x = Math.max(0, hero.x - 250);
+        camera.y = Math.max(0, world.rows * TILE - CANVAS_H);
+        levelLineEl.textContent = custom ? `${custom.name} by ${custom.by}` : `World ${worldOf(levelIndex) + 1} · Level ${levelIndex - WORLD_START[worldOf(levelIndex)] + 1}: ${LEVELS[levelIndex].name}`;
+        render();
+    }
+
+    function showPopup(message: string, sub: string, label: string): void {
+        popupMessageEl.textContent = message;
+        popupSubEl.textContent = sub;
+        actionBtn.textContent = label;
+        hubBtn.textContent = custom ? "← Back to the level builder" : "🛠️ Level builder";
+        popupEl.classList.toggle("custom", !!custom);
+        popupEl.classList.remove("hidden");
+    }
+
+    function start(): void {
+        if (nextAction === "next") {
+            levelIndex = Math.min(levelIndex + 1, LEVELS.length - 1);
+            deaths = 0;
+            buildLevelGrid();
+        }
+        resetLevel();
+        popupEl.classList.add("hidden");
+        running = true;
+        lastTime = 0;
+        accumulator = 0;
+        if (rafId !== null) cancelAnimationFrame(rafId);
+        rafId = requestAnimationFrame(frame);
+    }
+
+    function stop(): void {
+        running = false;
+        if (rafId !== null) cancelAnimationFrame(rafId);
+        rafId = null;
+    }
+
+    function step(): void {
+        frames++;
+        const wasAir = !hero.grounded;
+        const vyBefore = hero.vy;
+        const status = stepHero(hero, world, input);
+        input.jumpPressed = false;
+        if (hero.vy < -JUMP_V + 1 && vyBefore >= 0) playPop();
+        if (wasAir && hero.grounded && vyBefore > 6) playPop();
+        if (status === "dead") {
+            stop();
+            deaths++;
+            playFail();
+            // Straight back to the start of the level.
+            nextAction = "retry";
+            window.setTimeout(() => { if (!running && popupEl.classList.contains("hidden")) start(); }, 450);
+        } else if (status === "won") {
+            stop();
+            playSuccess();
+            const got = world.coins.filter((c) => c.taken).length;
+            if (custom) {
+                nextAction = "retry";
+                hub.won(frames / 60);
+                const gems = world.gems.length ? ` · ◆ ${world.gems.filter((gm) => gm.taken).length}/${world.gems.length} gems` : "";
+                showPopup(`You beat ${custom.name}!`, `${(frames / 60).toFixed(1)}s · ${got}/${world.coins.length} coins${gems}`, "Play Again");
+                return;
+            }
+            progress.coins[levelIndex] = Math.max(progress.coins[levelIndex] ?? 0, got);
+            let mask = 0;
+            world.gems.forEach((gm, k) => { if (gm.taken) mask |= 1 << k; });
+            progress.gems = progress.gems ?? [];
+            progress.gems[levelIndex] = (progress.gems[levelIndex] ?? 0) | mask;
+            if (levelIndex === progress.unlocked && progress.unlocked < LEVELS.length - 1) progress.unlocked++;
+            saveProgress();
+            buildLevelGrid();
+            const last = levelIndex === LEVELS.length - 1;
+            const worldDone = WORLD_START.includes(levelIndex + 1);
+            nextAction = last ? "retry" : "next";
+            if (last) markComplete();
+            const gotGems = world.gems.filter((gm) => gm.taken).length;
+            const title = last ? `You conquered ${WORLD_NAMES[WORLD_NAMES.length - 1]}!` : worldDone ? `World ${worldOf(levelIndex) + 1} complete! On to ${WORLD_NAMES[worldOf(levelIndex) + 1]}` : "Level complete!";
+            showPopup(title, `${(frames / 60).toFixed(1)}s · ${got}/${world.coins.length} coins · ${"◆".repeat(gotGems)}${"◇".repeat(world.gems.length - gotGems)} gems${gotGems < world.gems.length ? " (some still hidden!)" : ""}`, last ? "Play Again" : "Next Level");
+        }
+    }
+
+    function frame(time: number): void {
+        if (!running) return;
+        if (pause.paused) {
+            lastTime = 0;
+            rafId = requestAnimationFrame(frame);
+            return;
+        }
+        if (lastTime === 0) lastTime = time;
+        accumulator += Math.min(time - lastTime, 100);
+        lastTime = time;
+        let n = 0;
+        while (accumulator >= STEP_MS && n < 5 && running) {
+            step();
+            accumulator -= STEP_MS;
+            n++;
+        }
+        const worldW = world.cols * TILE, worldH = world.rows * TILE;
+        const tx = Math.max(0, Math.min(worldW - CANVAS_W, hero.x - CANVAS_W * 0.35));
+        const ty = Math.max(0, Math.min(Math.max(0, worldH - CANVAS_H), hero.y - CANVAS_H * 0.5));
+        camera.x += (tx - camera.x) * 0.15;
+        camera.y += (ty - camera.y) * 0.1;
+        render();
+        if (running) rafId = requestAnimationFrame(frame);
+    }
+
+    // --- Rendering --------------------------------------------------------
+
+    const paint = makePainter(ctx);
+
+    function render(): void {
+        paint({ w: CANVAS_W, world, hero, camera, frames, theme: custom ? custom.data.world : worldOf(levelIndex) });
         ctx.fillStyle = CANVAS_COLORS.textPrimary;
         ctx.font = canvasFont(14, 700);
         const gHave = world.gems.filter((gm) => gm.taken).length;
@@ -1732,6 +1773,7 @@ export function mount(shadow: ShadowRoot): () => void {
     // --- Input ------------------------------------------------------------
 
     function onKey(event: KeyboardEvent, down: boolean): void {
+        if (hub.isOpen) return;
         switch (event.code) {
             case "ArrowLeft": case "KeyA": input.left = down; break;
             case "ArrowRight": case "KeyD": input.right = down; break;
@@ -1768,17 +1810,35 @@ export function mount(shadow: ShadowRoot): () => void {
     buildLevelGrid();
     selectLevel(levelIndex);
 
+    // Player-made levels: nothing here touches your progress through the game's own.
+    const hub = createLevelHub(shadow, {
+        game: "pixel-peak",
+        blank: blankPeak,
+        thumb: (el, data) => peakThumb(el, data as PeakLevel),
+        edit: (box, data, changed) => editPeak(box, data as PeakLevel, changed),
+        play: (name, data, by) => { stop(); custom = { name, data: data as PeakLevel, by }; deaths = 0; nextAction = "start"; start(); },
+        leave: () => selectLevel(levelIndex),
+    });
+    function openHub(): void {
+        stop();
+        onBlur();
+        popupEl.classList.remove("hidden");
+        hub.open();
+    }
+    hubBtn.addEventListener("click", openHub);
+
     // Survive a reload: back into the level you were climbing, paused.
     const saved = loadGame<{ level: number; deaths: number }>("pixel-peak");
-    if (saved && Number.isInteger(saved.level) && saved.level >= 0 && saved.level <= Math.min(progress.unlocked, LEVELS.length - 1)) {
+    if (saved && !linkedLevel() && Number.isInteger(saved.level) && saved.level >= 0 && saved.level <= Math.min(progress.unlocked, LEVELS.length - 1)) {
         levelIndex = saved.level; deaths = saved.deaths | 0; nextAction = "start"; buildLevelGrid();
         start();
         pause.pause();
     }
-    const keeper = autoSave("pixel-peak", () => (popupEl.classList.contains("hidden") ? { level: levelIndex, deaths } : null));
+    const keeper = autoSave("pixel-peak", () => (popupEl.classList.contains("hidden") && !custom ? { level: levelIndex, deaths } : null));
 
     return () => {
         keeper.stop();
+        hub.destroy();
         pause.destroy();
         pad.destroy();
         stop();

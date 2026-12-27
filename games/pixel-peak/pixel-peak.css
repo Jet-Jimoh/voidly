@@ -93,3 +93,9 @@ canvas {
 .game-popup-card .world-head {
     font-size: 0.8rem;
 }
+
+/* After a player-made level there's no level list to pick from. */
+.game-popup.custom .levels-label,
+.game-popup.custom .level-grid {
+    display: none;
+}

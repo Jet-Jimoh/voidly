@@ -8,7 +8,7 @@
 // busy lines need upgrading. Well-served cities grow, which means more
 // passengers, which means more upgrades: the railway is never quite done.
 
-import { type World, regionAt, km as cityKm } from "./world";
+import { across, type World, regionAt, km as cityKm } from "./world";
 
 export interface Line {
     a: string;
@@ -40,6 +40,7 @@ export const LEVELS = [
     { name: "Electric", cap: 40, speed: 180, perKm: 2600, regions: 15 },
     { name: "High-speed", cap: 100, speed: 300, perKm: 8000, regions: 40 },
     { name: "Maglev", cap: 260, speed: 500, perKm: 26000, regions: 80 },
+    { name: "Vacuum train", cap: 650, speed: 1000, perKm: 80000, regions: 140 },
 ];
 /** Ferries: cheap over water and able to go far, but slow and small. */
 export const FERRIES = [
@@ -47,6 +48,7 @@ export const FERRIES = [
     { name: "Ferry", cap: 5, speed: 40, perKm: 150, regions: 0 },
     { name: "Big ferry", cap: 14, speed: 50, perKm: 500, regions: 3 },
     { name: "Fast ferry", cap: 35, speed: 80, perKm: 1500, regions: 20 },
+    { name: "Hydrofoil", cap: 90, speed: 130, perKm: 5000, regions: 60 },
 ];
 const FERRY_PORTS = 30_000;
 /** Reaches even the loneliest islands (Hawaii is 4,000 km out). */
@@ -276,11 +278,11 @@ export class Railway {
         const w = this.world, ca = w.cities[a], cb = w.cities[b];
         const fail = (why: string, k = 0, wt = 0): Check => ({ ok: false, why, km: k, water: wt, cost: 0 });
         if (a === b) return fail("Pick a different city.");
-        const dist = cityKm(w, a, b);
-        const steps = Math.max(2, Math.ceil(Math.hypot(cb.x - ca.x, cb.y - ca.y) / 6));
+        const dist = cityKm(w, a, b), dx = across(ca.x, cb.x);
+        const steps = Math.max(2, Math.ceil(Math.hypot(dx, cb.y - ca.y) / 6));
         let water = 0, blocked = -1;
         for (let k = 1; k < steps; k++) {
-            const x = ca.x + ((cb.x - ca.x) * k) / steps, y = ca.y + ((cb.y - ca.y) * k) / steps;
+            const x = ca.x + (dx * k) / steps, y = ca.y + ((cb.y - ca.y) * k) / steps;
             const r = regionAt(w, x, y);
             if (r < 0) water += dist / steps;
             else if (!this.open.has(r) && blocked < 0) blocked = r;
@@ -300,13 +302,13 @@ export class Railway {
 
     /** Can a ferry sail from a to b? Both need the sea close by, in each other's direction; ships go round any islands between. */
     checkFerry(a: number, b: number): Check {
-        const w = this.world, ca = w.cities[a], cb = w.cities[b], dist = cityKm(w, a, b);
+        const w = this.world, ca = w.cities[a], cb = w.cities[b], dist = cityKm(w, a, b), dx = across(ca.x, cb.x);
         const fail = (why: string): Check => ({ ok: false, why, km: dist, water: 0, cost: 0 });
         if (a === b) return fail("Pick a different city.");
-        const steps = Math.max(4, Math.ceil(Math.hypot(cb.x - ca.x, cb.y - ca.y) / 3));
+        const steps = Math.max(4, Math.ceil(Math.hypot(dx, cb.y - ca.y) / 3));
         let wet = 0, first = -1, last = -1;
         for (let k = 0; k <= steps; k++) {
-            if (regionAt(w, ca.x + ((cb.x - ca.x) * k) / steps, ca.y + ((cb.y - ca.y) * k) / steps) >= 0) continue;
+            if (regionAt(w, ca.x + (dx * k) / steps, ca.y + ((cb.y - ca.y) * k) / steps) >= 0) continue;
             wet++;
             if (first < 0) first = k;
             last = k;
